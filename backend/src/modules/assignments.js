@@ -58,13 +58,22 @@ router.post('/', requirePerm('assignment.manage'), async (req, res) => {
   if (exam.status !== 'published') throw badRequest('EXAM_NOT_PUBLISHED');
   const classes = [];
   for (const id of d.classIds) classes.push(await getAccessibleClass(req, id, { manage: true }));
+  for (const cls of classes) {
+    const enrollment = await query(
+      `SELECT count(*)::int AS count FROM class_enrollments WHERE class_id = $1 AND status = 'active'`,
+      [cls.id],
+    );
+    if (enrollment.rows[0].count === 0) {
+      throw badRequest('CLASS_HAS_NO_STUDENTS', undefined, { classId: cls.id, className: cls.name });
+    }
+  }
 
   const created = await tx(async (c) => {
     const out = [];
     for (const cls of classes) {
       const { rows } = await c.query(
-        `INSERT INTO assignments(workspace_id, exam_id, class_id, title, instructions, mode, start_at, due_at, allow_late, show_result, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        `INSERT INTO assignments(workspace_id, exam_id, class_id, title, instructions, mode, start_at, due_at, allow_late, show_result, status, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PUBLISHED',$11) RETURNING *`,
         [req.ws.id, exam.id, cls.id, d.title || exam.title, d.instructions ?? null, d.mode, d.startAt ?? null, d.dueAt ?? null, d.allowLate, d.showResult, req.user.id],
       );
       const a = rows[0];

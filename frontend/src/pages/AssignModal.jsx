@@ -73,7 +73,10 @@ export default function AssignModal({ open, onClose, onDone, examId, classId }) 
               {!classes ? <Spinner small /> : classes.length === 0 ? <p className="small muted">{t('classes.empty')}</p> : (
                 <div className="row-wrap">
                   {classes.map((c) => (
-                    <button key={c.id} className={`chip ${f.classIds.includes(c.id) ? 'active' : ''}`} onClick={() => toggleClass(c.id)}>{c.name}</button>
+                    <button key={c.id} className={`chip ${f.classIds.includes(c.id) ? 'active' : ''}`} onClick={() => toggleClass(c.id)}
+                      disabled={Number(c.student_count) === 0} title={Number(c.student_count) === 0 ? t('errors.CLASS_HAS_NO_STUDENTS') : undefined}>
+                      {c.name} · {t('classes.nStudents', { n: c.student_count })}
+                    </button>
                   ))}
                 </div>
               )}

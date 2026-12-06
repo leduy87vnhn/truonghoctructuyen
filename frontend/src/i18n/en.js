@@ -271,7 +271,7 @@ export default {
     INVITE_EMAIL_MISMATCH: 'This invitation is for a different email', MEMBER_NOT_FOUND: 'Member not found', CANNOT_CHANGE_SELF: 'You cannot change yourself',
     CANNOT_CHANGE_OWNER: 'The organization owner cannot be changed', CANNOT_CHANGE_PORTAL_ROLE: 'Student / parent roles cannot be changed',
     NOT_STAFF_MEMBER: 'This person is not staff in the organization', TARGET_WORKSPACE_DENIED: 'No permission in the target workspace', SAME_WORKSPACE: 'Target is the current workspace',
-    CLASS_NOT_FOUND: 'Class not found', CLASS_ACCESS_DENIED: 'You are not assigned to this class', CLASS_CODE_INVALID: 'Wrong class code',
+    CLASS_NOT_FOUND: 'Class not found', CLASS_ACCESS_DENIED: 'You are not assigned to this class', CLASS_CODE_INVALID: 'Wrong class code', CLASS_HAS_NO_STUDENTS: 'This class has no students. Add students before assigning work.',
     STUDENT_NOT_FOUND: 'Student not found', STUDENT_CODE_INVALID: 'Wrong student ID or already linked',
     FILE_REQUIRED: 'Please choose a file', FILE_TYPE_NOT_ALLOWED: 'File type not supported', FILE_TOO_LARGE: 'File too large', UPLOAD_ERROR: 'Upload failed',
     HEADER_NOT_FOUND: 'Header row with a "Full name" column not found', NO_ROWS: 'The file contains no students', TOO_MANY_ROWS: 'Max 1000 students per import',

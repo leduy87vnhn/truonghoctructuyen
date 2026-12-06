@@ -271,7 +271,7 @@ export default {
     INVITE_EMAIL_MISMATCH: 'Lời mời này dành cho email khác', MEMBER_NOT_FOUND: 'Không tìm thấy thành viên', CANNOT_CHANGE_SELF: 'Không thể thay đổi chính mình',
     CANNOT_CHANGE_OWNER: 'Không thể thay đổi chủ sở hữu tổ chức', CANNOT_CHANGE_PORTAL_ROLE: 'Không thể đổi vai trò của học sinh / phụ huynh',
     NOT_STAFF_MEMBER: 'Người này không phải giáo viên của tổ chức', TARGET_WORKSPACE_DENIED: 'Bạn không có quyền ở không gian đích', SAME_WORKSPACE: 'Không gian đích trùng không gian hiện tại',
-    CLASS_NOT_FOUND: 'Không tìm thấy lớp', CLASS_ACCESS_DENIED: 'Bạn không được phân công lớp này', CLASS_CODE_INVALID: 'Mã lớp không đúng',
+    CLASS_NOT_FOUND: 'Không tìm thấy lớp', CLASS_ACCESS_DENIED: 'Bạn không được phân công lớp này', CLASS_CODE_INVALID: 'Mã lớp không đúng', CLASS_HAS_NO_STUDENTS: 'Lớp chưa có học sinh. Hãy thêm học sinh trước khi giao bài.',
     STUDENT_NOT_FOUND: 'Không tìm thấy học sinh', STUDENT_CODE_INVALID: 'Mã học sinh không đúng hoặc đã được liên kết',
     FILE_REQUIRED: 'Vui lòng chọn file', FILE_TYPE_NOT_ALLOWED: 'Định dạng file không được hỗ trợ', FILE_TOO_LARGE: 'File quá lớn', UPLOAD_ERROR: 'Tải file thất bại',
     HEADER_NOT_FOUND: 'Không tìm thấy dòng tiêu đề có cột "Họ tên"', NO_ROWS: 'File không có dữ liệu học sinh', TOO_MANY_ROWS: 'Tối đa 1000 học sinh mỗi lần nhập',
