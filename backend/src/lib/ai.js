@@ -150,8 +150,24 @@ function normalizeQuestion(q, type, difficulty, points) {
  * sections: [{ type, count, points }] — points là điểm cho MỖI câu của phần đó.
  * sourceText: (tùy chọn) nội dung bài học / tài liệu để AI ra đề bám sát.
  */
-export async function generateExam({ title, subject, gradeLevel, topic, sections, difficulty, notes, sourceText, locale = 'vi' }) {
+export async function generateExam({ title, subject, gradeLevel, topic, sections, difficultyCounts, notes, sourceText, locale = 'vi' }) {
   const total = sections.reduce((s, x) => s + x.count, 0);
+  const remaining = { ...difficultyCounts };
+  const difficultyPlan = [];
+  while (difficultyPlan.length < total) {
+    for (const level of ['easy', 'medium', 'hard']) {
+      if (remaining[level] > 0) {
+        difficultyPlan.push(level);
+        remaining[level]--;
+      }
+    }
+  }
+  let planOffset = 0;
+  const sectionPlans = sections.map((section) => {
+    const plan = difficultyPlan.slice(planOffset, planOffset + section.count);
+    planOffset += section.count;
+    return plan;
+  });
   const system = `You are an expert teacher who designs well-balanced tests and exercises for school students.
 Questions must be accurate, unambiguous, age-appropriate, cover different aspects of the topic, and must not repeat each other.
 Write everything (content, options, explanation, rubric) in ${langName(locale)}. Plain text only; for math use simple notation like x^2, sqrt(x), a/b.
@@ -161,9 +177,9 @@ Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","option
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
 Topic / scope: ${topic}
-Overall difficulty: ${difficulty || 'mixed (about 40% easy, 40% medium, 20% hard)'}
+Exact difficulty totals: ${difficultyCounts.easy} easy, ${difficultyCounts.medium} medium, ${difficultyCounts.hard} hard.
 ${notes ? `Additional requirements: ${notes}\n` : ''}Sections (keep this exact order and exact question counts):
-${sections.map((s, i) => `${i + 1}. type "${s.type}" — ${s.count} questions, ${s.points} point(s) each — ${TYPE_SPEC[s.type]}`).join('\n')}
+${sections.map((s, i) => `${i + 1}. type "${s.type}" — ${s.count} questions, ${s.points} point(s) each — difficulty sequence: ${sectionPlans[i].join(', ')} — ${TYPE_SPEC[s.type]}`).join('\n')}
 ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${sourceText.slice(0, 15000)}\n"""` : ''}`;
   const data = await chatJson(
     [
@@ -176,8 +192,8 @@ ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${s
   sections.forEach((s, i) => {
     // Ưu tiên khớp theo thứ tự phần; dự phòng theo loại câu hỏi
     const sec = data.sections?.[i]?.type === s.type ? data.sections[i] : data.sections?.find((x) => x.type === s.type) || data.sections?.[i];
-    for (const q of (sec?.questions || []).slice(0, s.count)) {
-      const n = normalizeQuestion(q, s.type, difficulty, s.points);
+    for (const [questionIndex, q] of (sec?.questions || []).slice(0, s.count).entries()) {
+      const n = normalizeQuestion(q, s.type, sectionPlans[i][questionIndex], s.points);
       if (n.content) out.push(n);
     }
   });

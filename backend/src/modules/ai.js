@@ -37,7 +37,11 @@ const genExamSchema = z.object({
   subject: z.string().trim().max(100).nullish(),
   gradeLevel: z.string().trim().max(50).nullish(),
   topic: z.string().trim().min(2).max(1000),
-  difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']).nullish(),
+  difficultyCounts: z.object({
+    easy: z.number().int().min(0).max(40),
+    medium: z.number().int().min(0).max(40),
+    hard: z.number().int().min(0).max(40),
+  }),
   notes: z.string().max(2000).nullish(),
   sourceText: z.string().max(15000).nullish(),
   sections: z
@@ -45,12 +49,16 @@ const genExamSchema = z.object({
     .min(1)
     .max(5)
     .refine((s) => s.reduce((n, x) => n + x.count, 0) <= 40, { message: 'Max 40 questions' }),
+}).superRefine((data, ctx) => {
+  const questionTotal = data.sections.reduce((sum, section) => sum + section.count, 0);
+  const difficultyTotal = data.difficultyCounts.easy + data.difficultyCounts.medium + data.difficultyCounts.hard;
+  if (difficultyTotal !== questionTotal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['difficultyCounts'], message: 'Difficulty counts must equal question count' });
 });
 
 // Tạo nguyên đề bằng AI (bản nháp để giáo viên xem/sửa, chưa lưu)
 router.post('/generate-exam', requirePerm('ai.use', 'exam.manage'), async (req, res) => {
   const d = validate(genExamSchema, req.body);
-  const questions = await generateExam({ ...d, difficulty: d.difficulty === 'mixed' ? null : d.difficulty, locale: localeOf(req) });
+  const questions = await generateExam({ ...d, locale: localeOf(req) });
   res.json({
     questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic.slice(0, 200) })),
     requested: d.sections.reduce((n, s) => n + s.count, 0),

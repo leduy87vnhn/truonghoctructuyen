@@ -32,7 +32,7 @@ export default function AIExamGenerator() {
   const [info, setInfo] = useState({ ...emptyExamInfo(), kind: 'test', durationMinutes: 45 });
   const [topic, setTopic] = useState('');
   const [sourceText, setSourceText] = useState('');
-  const [difficulty, setDifficulty] = useState('mixed');
+  const [difficultyCounts, setDifficultyCounts] = useState({ easy: 6, medium: 7, hard: 3 });
   const [notes, setNotes] = useState('');
   const [sections, setSections] = useState(PRESETS.mixed);
   const [busy, setBusy] = useState(false);
@@ -40,6 +40,7 @@ export default function AIExamGenerator() {
   const [editing, setEditing] = useState(null); // { index, form }
 
   const qCount = sections.reduce((s, x) => s + (Number(x.count) || 0), 0);
+  const difficultyTotal = Object.values(difficultyCounts).reduce((sum, value) => sum + (Number(value) || 0), 0);
   const total = sections.reduce((s, x) => s + (Number(x.count) || 0) * (Number(x.points) || 0), 0);
   const draftTotal = drafts?.reduce((s, q) => s + Number(q.points || 0), 0) || 0;
   const setSec = (i, patch) => setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -52,7 +53,7 @@ export default function AIExamGenerator() {
         subject: info.subject || null,
         gradeLevel: info.gradeLevel || null,
         topic,
-        difficulty,
+        difficultyCounts: Object.fromEntries(Object.entries(difficultyCounts).map(([key, value]) => [key, Number(value) || 0])),
         notes: notes || null,
         sourceText: sourceText || null,
         sections: sections.map((s) => ({ type: s.type, count: Number(s.count), points: Number(s.points) })),
@@ -115,11 +116,16 @@ export default function AIExamGenerator() {
             <Field label={t('aiExam.source')} hint={t('aiExam.sourceHint')}>
               <textarea className="textarea" value={sourceText} onChange={(e) => setSourceText(e.target.value)} maxLength={15000} placeholder={t('aiExam.sourcePh')} />
             </Field>
-            <Field label={t('questions.difficulty')}>
-              <div className="chips">
-                {['mixed', 'easy', 'medium', 'hard'].map((d) => (
-                  <button key={d} className={`chip ${difficulty === d ? 'active' : ''}`} onClick={() => setDifficulty(d)}>{d === 'mixed' ? t('aiExam.mixed') : t(`difficulty.${d}`)}</button>
+            <Field label="Phân bổ độ khó" hint="Tổng số câu Dễ, Trung bình và Khó phải bằng tổng số câu trong ma trận đề.">
+              <div className="grid-3">
+                {['easy', 'medium', 'hard'].map((level) => (
+                  <Field key={level} label={t(`difficulty.${level}`)}>
+                    <input className="input" type="number" min="0" max="40" value={difficultyCounts[level]} onChange={(e) => setDifficultyCounts({ ...difficultyCounts, [level]: e.target.value })} />
+                  </Field>
                 ))}
+              </div>
+              <div className={`small ${difficultyTotal === qCount ? 'text-success' : 'form-error'}`}>
+                Đã phân bổ {difficultyTotal}/{qCount} câu.
               </div>
             </Field>
           </div>
@@ -130,7 +136,14 @@ export default function AIExamGenerator() {
               <Badge tone={total === 10 ? 'green' : 'orange'}>{t('aiExam.summary', { q: qCount, p: Math.round(total * 100) / 100 })}</Badge>
             </div>
             <div className="chips">
-              {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => setSections(PRESETS[k])}>{t(`aiExam.preset.${k}`)}</button>)}
+              {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => {
+                const next = PRESETS[k];
+                const count = next.reduce((sum, section) => sum + section.count, 0);
+                const easy = Math.round(count * 0.4);
+                const hard = Math.round(count * 0.2);
+                setSections(next);
+                setDifficultyCounts({ easy, medium: count - easy - hard, hard });
+              }}>{t(`aiExam.preset.${k}`)}</button>)}
             </div>
             {sections.map((s, i) => (
               <div key={i} className="card-flat stack-sm" style={{ padding: 12 }}>
@@ -151,7 +164,7 @@ export default function AIExamGenerator() {
           </div>
 
           <div className="sticky-bottom">
-            <button className="btn btn-gradient btn-lg btn-block" onClick={generate} disabled={busy || topic.trim().length < 2 || qCount < 1 || qCount > 40 || !status.data?.enabled}>
+            <button className="btn btn-gradient btn-lg btn-block" onClick={generate} disabled={busy || topic.trim().length < 2 || qCount < 1 || qCount > 40 || difficultyTotal !== qCount || !status.data?.enabled}>
               {busy ? <><Spinner small /> {t('aiExam.generating')}</> : <><Sparkles size={18} /> {t('aiExam.generate', { n: qCount })}</>}
             </button>
           </div>
