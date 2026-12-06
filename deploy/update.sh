@@ -5,7 +5,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WEB_ROOT="${WEB_ROOT:-/var/www/truonghoctructuyen}"
 cd "$ROOT"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -26,10 +25,6 @@ fi
 
 step "Build giao diện"
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
-
-step "Chép giao diện sang $WEB_ROOT"
-mkdir -p "$WEB_ROOT"
-rsync -a --delete frontend/dist/ "$WEB_ROOT/"
 
 step "Cài thư viện backend"
 (cd backend && npm ci --omit=dev --no-audit --no-fund)

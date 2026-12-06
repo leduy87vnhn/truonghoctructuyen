@@ -8,7 +8,7 @@ Máy ảo `hbsf-web` (Ubuntu 24.04, IP nội bộ `172.20.0.2`). OPNsense chuy�
 
 ```
 Trình duyệt → https://lophoctructuyen.com.vn ─► nginx (cổng 80/443)
-                                     ├─ giao diện: file tĩnh /var/www/truonghoctructuyen
+                                     ├─ giao diện: frontend/dist trong repository
                                      └─ /api, /uploads ─► 127.0.0.1:8601  pm2 "teacher-api" (Node.js)
                                                                             └─► PostgreSQL 127.0.0.1:8507
 Mobile app (sau này) → 103.116.104.4:8601 (gọi thẳng API)
@@ -45,7 +45,7 @@ Trên máy ảo đã có trang **bangdiemtructuyen** chạy bằng pm2 (`scorebo
 |---|---|
 | [ecosystem.config.cjs](../ecosystem.config.cjs) | Cấu hình pm2, chỉ có `teacher-api` (cổng 8601) |
 | [deploy/nginx/truonghoctructuyen.conf](../deploy/nginx/truonghoctructuyen.conf) | Site nginx cổng 8602 |
-| [deploy/update.sh](../deploy/update.sh) | Script cập nhật: pull, build, chép giao diện, reload backend, kiểm tra |
+| [deploy/update.sh](../deploy/update.sh) | Script cập nhật: pull, build giao diện tại chỗ, reload backend, kiểm tra |
 | `backend/.env` | Chỉ 1 dòng: `APP_ENV=deploy` |
 | `backend/.env.deploy` | Toàn bộ cấu hình thật: database, `JWT_SECRET`, SMTP, OpenAI key |
 
@@ -95,14 +95,25 @@ echo "APP_ENV=deploy" > backend/.env
 chmod 600 backend/.env backend/.env.deploy
 ```
 
-### Bước 2 — Thư mục chứa giao diện cho nginx
+### Bước 2 — Cho nginx đọc trực tiếp bản build
 
-nginx chạy bằng user `www-data`, không đọc được thư mục `/home/ubuntu` (Ubuntu 24.04 khóa thư mục home). Vì vậy bản build giao diện được chép sang `/var/www`:
+nginx phục vụ trực tiếp `frontend/dist`, vì vậy sau khi thiết lập ACL một lần, mỗi lần `npm run build` xong là giao diện mới có hiệu lực ngay; không cần chép sang `/var/www`. Chỉ cấp cho `www-data` quyền đi xuyên qua các thư mục cha và quyền đọc bản build, không cấp quyền ghi:
 
 ```bash
-sudo mkdir -p /var/www/truonghoctructuyen
-sudo chown ubuntu:ubuntu /var/www/truonghoctructuyen
-which rsync || sudo apt install -y rsync
+sudo apt install -y acl
+sudo setfacl -m u:www-data:x /home/ubuntu
+sudo setfacl -m u:www-data:x /home/ubuntu/truonghoctructuyen
+sudo setfacl -m u:www-data:x /home/ubuntu/truonghoctructuyen/truonghoctructuyen
+sudo setfacl -m u:www-data:x /home/ubuntu/truonghoctructuyen/truonghoctructuyen/frontend
+mkdir -p frontend/dist
+sudo setfacl -R -m u:www-data:rX frontend/dist
+sudo setfacl -R -d -m u:www-data:rX frontend/dist
+```
+
+Kiểm tra sau khi build:
+
+```bash
+sudo -u www-data test -r "$PWD/frontend/dist/index.html" && echo "nginx đọc được frontend"
 ```
 
 ### Bước 3 — Build, chạy backend bằng pm2
@@ -111,7 +122,7 @@ which rsync || sudo apt install -y rsync
 bash deploy/update.sh
 ```
 
-Script này: build giao diện → chép sang `/var/www/truonghoctructuyen` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (chỉ `teacher-api`) → `pm2 save` → kiểm tra. Backend production **không tự chạy migration**. Chỉ chạy `cd backend && npm run migrate` khi chủ dự án yêu cầu.
+Script này: build giao diện trực tiếp trong `frontend/dist` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (chỉ `teacher-api`) → `pm2 save` → kiểm tra. Nginx đọc ngay bản build mới, không cần reload. Backend production **không tự chạy migration**. Chỉ chạy `cd backend && npm run migrate` khi chủ dự án yêu cầu.
 
 Lần đầu chạy, kiểm tra qua tên miền có thể báo lỗi vì nginx/TLS chưa được cấu hình — làm tiếp bước 4.
 
@@ -242,7 +253,7 @@ Phục hồi database: `pg_restore -d "<DATABASE_URL>" --clean backup_<ngay>.dum
 | Không mở được trang từ ngoài, nhưng `curl http://127.0.0.1:8602` trong máy ảo chạy | Luật chuyển cổng OPNsense; `sudo ufw status` |
 | `curl http://127.0.0.1:8602` không kết nối được | Site chưa bật: `ls /etc/nginx/sites-enabled/`; `sudo nginx -t`; `sudo ss -lntp \| grep 8602` |
 | **502 Bad Gateway** | Backend không chạy: `pm2 status`, `pm2 logs teacher-api --lines 50` |
-| **403 Forbidden** / **404** ở trang chủ | Chưa chép giao diện: `ls /var/www/truonghoctructuyen/index.html`; chạy lại `bash deploy/update.sh` |
+| **403 Forbidden** / **404** ở trang chủ | Kiểm tra `frontend/dist/index.html`, ACL bằng `sudo -u www-data test -r frontend/dist/index.html`, rồi chạy lại `bash deploy/update.sh` |
 | **413 Request Entity Too Large** khi tải ảnh | Tăng `client_max_body_size` trong file nginx |
 | **504 Gateway Timeout** khi chấm AI / tạo đề | Tăng `proxy_read_timeout` trong file nginx |
 | `teacher-api` khởi động lại liên tục | `pm2 logs teacher-api --lines 50`: sai `DATABASE_URL` / mật khẩu DB, thiếu `backend/.env.deploy`, hoặc `backend/.env` không phải `APP_ENV=deploy` |

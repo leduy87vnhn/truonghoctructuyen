@@ -12,7 +12,7 @@ Thư mục `docs/` chứa thông tin hạ tầng mà kẻ tấn công rất mu�
 | [DEPLOY.md](DEPLOY.md) | Đường dẫn thư mục trên server, tên database, tên user database |
 | [EMAIL.md](EMAIL.md) | Cấu hình mail |
 
-Trang web **không** làm lộ `docs/`, vì nginx chỉ phục vụ `/var/www/truonghoctructuyen` (bản build của frontend). Rủi ro chỉ nằm ở repo.
+Trang web **không** làm lộ `docs/`, vì nginx đặt `root` chính xác tại `frontend/dist` và chỉ phục vụ bản build. Rủi ro chỉ nằm ở repo.
 
 Các file `.env*` (mật khẩu database, `JWT_SECRET`, OpenAI key) đã nằm trong `.gitignore`, không có trên GitHub.
 

@@ -117,7 +117,7 @@ Hướng dẫn đầy đủ (cổng, file env, cài đặt lần đầu, cập n
 Tóm tắt: nginx phục vụ `https://lophoctructuyen.com.vn` ở cổng 80/443 và chuyển `/api` sang backend nội bộ (pm2 `teacher-api`, cổng 8601).
 ```bash
 echo "APP_ENV=deploy" > backend/.env          # + copy backend/.env.deploy lên server
-bash deploy/update.sh                          # build, chép giao diện sang /var/www, reload teacher-api
+bash deploy/update.sh                          # build trực tiếp frontend/dist, reload teacher-api
 # lần đầu: cài site nginx deploy/nginx/truonghoctructuyen.conf (docs/DEPLOY.md bước 4)
 ```
 
