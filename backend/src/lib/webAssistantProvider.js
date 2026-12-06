@@ -1,0 +1,270 @@
+// F09 Web Assistant: AI routing (LOCAL_FIRST / LOCAL_ONLY / OPENAI_ONLY)
+// Local LLM must be OpenAI-compatible (/v1/chat/completions).
+import OpenAI from 'openai';
+import { config } from '../config.js';
+import { query } from '../db/pool.js';
+
+// In-process circuit breaker — resets on server restart; acceptable for single-instance MVP.
+const CB = {
+  local: { failures: 0, openAt: null },
+  openai: { failures: 0, openAt: null },
+};
+const CB_THRESHOLD = 3;
+const CB_RETRY_MS = 30_000;
+const CB_WINDOW_MS = 60_000;
+let cbWindowStart = Date.now();
+
+function resetWindowIfNeeded() {
+  if (Date.now() - cbWindowStart >= CB_WINDOW_MS) {
+    CB.local.failures = 0;
+    CB.openai.failures = 0;
+    cbWindowStart = Date.now();
+  }
+}
+
+function isCircuitOpen(provider) {
+  resetWindowIfNeeded();
+  const s = CB[provider];
+  if (!s.openAt) return false;
+  if (Date.now() - s.openAt >= CB_RETRY_MS) {
+    s.openAt = null; // Allow one probe
+    return false;
+  }
+  return true;
+}
+
+function recordFailure(provider) {
+  resetWindowIfNeeded();
+  const s = CB[provider];
+  s.failures++;
+  if (s.failures >= CB_THRESHOLD) s.openAt = Date.now();
+}
+
+function recordSuccess(provider) {
+  CB[provider].failures = 0;
+  CB[provider].openAt = null;
+}
+
+/** Returns the latest active config row, or ENV-based defaults. */
+export async function getActiveConfig() {
+  const { rows } = await query('SELECT * FROM wa_config_versions ORDER BY created_at DESC LIMIT 1');
+  if (rows[0]) return rows[0];
+  return {
+    id: null,
+    mode: 'LOCAL_FIRST',
+    local_url: config.localAi.baseURL,
+    local_model: config.localAi.model,
+    cloud_model: config.openai.model,
+    timeout_ms: 15000,
+    fallback_enabled: true,
+    limits_json: {},
+  };
+}
+
+/** Full-text search over published KB articles. Returns up to 5 matching versions. */
+export async function searchKb(question, roleScope, routeKey) {
+  const terms = question
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 15);
+  if (!terms.length) return [];
+  const tsQuery = terms.map((t) => `'${t.replace(/'/g, "''")}'`).join(' | ');
+  const { rows } = await query(
+    `SELECT av.id, av.body, a.slug, a.route_key
+     FROM wa_articles a
+     JOIN wa_article_versions av ON av.id = a.current_version_id
+     WHERE a.status = 'PUBLISHED'
+       AND (a.role_scope = 'ALL' OR a.role_scope = $1)
+       AND ($2 = '' OR a.route_key = '' OR a.route_key = $2)
+       AND to_tsvector('simple', av.body) @@ to_tsquery('simple', $3)
+     ORDER BY ts_rank(to_tsvector('simple', av.body), to_tsquery('simple', $3)) DESC
+     LIMIT 5`,
+    [roleScope, routeKey, tsQuery],
+  );
+  return rows;
+}
+
+function roleLabel(roleScope) {
+  if (roleScope === 'teacher') return 'giáo viên';
+  if (roleScope === 'student') return 'học sinh';
+  if (roleScope === 'parent') return 'phụ huynh';
+  return 'người dùng';
+}
+
+function buildMessages(question, roleScope, kbDocs) {
+  const system = `Bạn là trợ lý hướng dẫn sử dụng web của ứng dụng Lớp Học Trực Tuyến. Nhiệm vụ của bạn là giải đáp câu hỏi về cách sử dụng các tính năng của ứng dụng dành cho ${roleLabel(roleScope)}. Chỉ trả lời bằng tiếng Việt. Không thực hiện các nghiệp vụ, không truy cập điểm, không thay thế bộ phận hỗ trợ kỹ thuật. Nếu không biết, hãy nói rõ và hướng dẫn người dùng liên hệ hỗ trợ. Không nhắc lại thông tin cá nhân (tên, CCCD, số điện thoại, email, điểm số).`;
+  const msgs = [{ role: 'system', content: system }];
+  if (kbDocs.length) {
+    msgs.push({
+      role: 'user',
+      content: `Tài liệu hướng dẫn liên quan:\n${kbDocs.map((d) => d.body).join('\n---\n')}`,
+    });
+    msgs.push({ role: 'assistant', content: 'Tôi đã đọc tài liệu hướng dẫn và sẵn sàng trả lời.' });
+  }
+  msgs.push({ role: 'user', content: question });
+  return msgs;
+}
+
+async function callLocal(cfg, messages) {
+  if (!cfg.local_url) {
+    const e = new Error('LOCAL_NOT_CONFIGURED');
+    e.code = 'LOCAL_NOT_CONFIGURED';
+    throw e;
+  }
+  const client = new OpenAI({
+    apiKey: config.localAi.token || 'ollama',
+    baseURL: cfg.local_url,
+    timeout: cfg.timeout_ms || 15000,
+  });
+  const start = Date.now();
+  const res = await client.chat.completions.create({
+    model: cfg.local_model || config.localAi.model || 'local-default',
+    messages,
+    max_tokens: 1024,
+    stream: false,
+  });
+  return {
+    text: res.choices[0]?.message?.content || '',
+    latency: Date.now() - start,
+    tokens: res.usage?.total_tokens ?? null,
+  };
+}
+
+async function callOpenAI(cfg, messages) {
+  if (!config.openai.apiKey) {
+    const e = new Error('OPENAI_NOT_CONFIGURED');
+    e.code = 'OPENAI_NOT_CONFIGURED';
+    throw e;
+  }
+  const client = new OpenAI({ apiKey: config.openai.apiKey, baseURL: config.openai.baseURL });
+  const start = Date.now();
+  const res = await client.chat.completions.create({
+    model: cfg.cloud_model || config.openai.model,
+    messages,
+    max_tokens: 1024,
+  });
+  return {
+    text: res.choices[0]?.message?.content || '',
+    latency: Date.now() - start,
+    tokens: res.usage?.total_tokens ?? null,
+  };
+}
+
+/** True when the error is a connection/infrastructure failure eligible for fallback. */
+function isFallbackEligible(err) {
+  if (!err) return false;
+  const status = err.status ?? err.statusCode ?? 0;
+  if (status >= 502 && status <= 504) return true;
+  const code = err.cause?.code ?? err.code ?? '';
+  return ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].includes(code);
+}
+
+const STATIC_FALLBACK = 'Dịch vụ hỗ trợ tạm thời không khả dụng. Vui lòng liên hệ hỗ trợ hoặc thử lại sau.';
+
+/**
+ * Route a question through the configured AI providers.
+ * Returns { answer, runs, articleVersionIds }.
+ * Never throws — all errors produce a user-facing message.
+ */
+export async function routeQuestion({ question, roleScope, routeKey = '' } = {}) {
+  const cfg = await getActiveConfig();
+  const sanitized = question
+    .slice(0, config.webAssistant.maxQuestionLen)
+    .replace(/<[^>]*>/g, '')
+    .trim();
+  if (!sanitized) return { answer: 'Vui lòng nhập câu hỏi.', runs: [], articleVersionIds: [] };
+
+  const kbDocs = await searchKb(sanitized, roleScope, routeKey).catch(() => []);
+  const articleVersionIds = kbDocs.map((d) => d.id);
+  const messages = buildMessages(sanitized, roleScope, kbDocs);
+  const runs = [];
+
+  const makeRun = (provider, status, err, latency, tokens) => ({
+    provider,
+    status,
+    error_code: err ? (err.code ?? err.message?.slice(0, 100) ?? 'UNKNOWN') : null,
+    latency_ms: latency ?? 0,
+    token_count: tokens ?? null,
+    config_version_id: cfg.id,
+  });
+
+  // --- LOCAL_ONLY ---
+  if (cfg.mode === 'LOCAL_ONLY') {
+    if (!cfg.local_url) {
+      runs.push(makeRun('LOCAL', 'ERROR', { code: 'LOCAL_NOT_CONFIGURED' }, 0, null));
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+    }
+    if (isCircuitOpen('local')) {
+      runs.push(makeRun('LOCAL', 'CIRCUIT_OPEN', null, 0, null));
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+    }
+    try {
+      const r = await callLocal(cfg, messages);
+      recordSuccess('local');
+      runs.push(makeRun('LOCAL', 'OK', null, r.latency, r.tokens));
+      return { answer: r.text, runs, articleVersionIds };
+    } catch (err) {
+      recordFailure('local');
+      runs.push(makeRun('LOCAL', 'ERROR', err, 0, null));
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+    }
+  }
+
+  // --- OPENAI_ONLY ---
+  if (cfg.mode === 'OPENAI_ONLY') {
+    try {
+      const r = await callOpenAI(cfg, messages);
+      runs.push(makeRun('OPENAI', 'OK', null, r.latency, r.tokens));
+      return { answer: r.text, runs, articleVersionIds };
+    } catch (err) {
+      runs.push(makeRun('OPENAI', 'ERROR', err, 0, null));
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+    }
+  }
+
+  // --- LOCAL_FIRST (default) ---
+  let localEligibleForFallback = false;
+  if (cfg.local_url && !isCircuitOpen('local')) {
+    try {
+      const r = await callLocal(cfg, messages);
+      recordSuccess('local');
+      runs.push(makeRun('LOCAL', 'OK', null, r.latency, r.tokens));
+      return { answer: r.text, runs, articleVersionIds };
+    } catch (err) {
+      recordFailure('local');
+      localEligibleForFallback = isFallbackEligible(err);
+      runs.push(makeRun('LOCAL', localEligibleForFallback ? 'FALLBACK' : 'ERROR', err, 0, null));
+      if (!localEligibleForFallback || !cfg.fallback_enabled) {
+        const staticAnswer = kbDocs.length
+          ? `Dựa trên hướng dẫn có sẵn:\n\n${kbDocs.map((d) => d.body).join('\n\n').slice(0, 1500)}`
+          : STATIC_FALLBACK;
+        return { answer: staticAnswer, runs, articleVersionIds };
+      }
+    }
+  } else if (!cfg.local_url) {
+    localEligibleForFallback = true; // No local configured → use cloud directly
+  }
+
+  // Fall through to OpenAI
+  try {
+    const r = await callOpenAI(cfg, messages);
+    runs.push(makeRun('OPENAI', 'OK', null, r.latency, r.tokens));
+    return { answer: r.text, runs, articleVersionIds };
+  } catch (err) {
+    runs.push(makeRun('OPENAI', 'ERROR', err, 0, null));
+    const staticAnswer = kbDocs.length
+      ? `Dựa trên hướng dẫn có sẵn:\n\n${kbDocs.map((d) => d.body).join('\n\n').slice(0, 1500)}`
+      : STATIC_FALLBACK;
+    return { answer: staticAnswer, runs, articleVersionIds };
+  }
+}
+
+/** Returns the in-process circuit breaker state (for /health). */
+export function getCircuitState() {
+  return {
+    local: { failures: CB.local.failures, open: CB.local.openAt !== null },
+    openai: { failures: CB.openai.failures, open: CB.openai.openAt !== null },
+  };
+}

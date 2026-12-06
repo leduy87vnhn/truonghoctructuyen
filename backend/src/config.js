@@ -98,6 +98,18 @@ export const config = {
   },
   assistantRetentionDays: Math.max(1, Number(env.ASSISTANT_RETENTION_DAYS) || 365),
   notificationWebhookSecret: env.NOTIFICATION_WEBHOOK_SECRET || '',
+  webAssistant: {
+    enabled: env.FEATURE_F09 === 'true',
+    retentionDays: Math.max(1, Number(env.WA_RETENTION_DAYS) || 90),
+    maxQuestionLen: Math.max(100, Number(env.WA_MAX_QUESTION_LEN) || 2000),
+    rateLimitPerMinute: Math.max(1, Number(env.WA_RATE_PER_MINUTE) || 10),
+  },
+  chat: {
+    enabled: env.FEATURE_F10 === 'true',
+    maxMessageLen: Math.max(100, Number(env.CHAT_MAX_MSG_LEN) || 2000),
+    rateLimitPerMinute: Math.max(1, Number(env.CHAT_RATE_PER_MINUTE) || 30),
+    wsTokenTtlMs: Math.max(10000, Number(env.CHAT_WS_TOKEN_TTL_MS) || 60000),
+  },
 };
 
 if (!['ses', 'smtp', 'console'].includes(config.mail.provider)) {

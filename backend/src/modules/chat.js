@@ -1,0 +1,381 @@
+// F10 Chat & Communication — REST API
+import { Router } from 'express';
+import { z } from 'zod';
+import { query, tx } from '../db/pool.js';
+import { badRequest, conflict, forbidden, notFound, validate, HttpError } from '../lib/http.js';
+import { config } from '../config.js';
+import { broadcastToRoom, revokeSubscription } from '../lib/chatWs.js';
+
+const r = Router();
+
+function featureGuard(_req, res, next) {
+  if (!config.chat.enabled) return res.status(503).json({ code: 'FEATURE_DISABLED', message: 'F10 Chat is not enabled' });
+  next();
+}
+
+r.use(featureGuard);
+
+// ── Rate-limit (per account, in-process) ──────────────────────────────────────
+const rateMap = new Map();
+function checkRate(accountId) {
+  const now = Date.now();
+  const e = rateMap.get(accountId) ?? { count: 0, windowStart: now };
+  if (now - e.windowStart >= 60_000) { e.count = 0; e.windowStart = now; }
+  e.count++;
+  rateMap.set(accountId, e);
+  if (e.count > config.chat.rateLimitPerMinute) throw new HttpError(429, 'CHAT_RATE_LIMIT', 'Too many requests');
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function requireMember(roomId, accountId, { moderator = false } = {}) {
+  const { rows } = await query(
+    `SELECT role FROM chat_members WHERE room_id=$1 AND account_id=$2 AND left_at IS NULL`,
+    [roomId, accountId],
+  );
+  if (!rows[0]) throw forbidden('CHAT_NOT_MEMBER');
+  if (moderator && rows[0].role !== 'MODERATOR') throw forbidden('CHAT_MODERATOR_REQUIRED');
+  return rows[0];
+}
+
+async function requireRoomActive(roomId) {
+  const { rows } = await query(`SELECT * FROM chat_rooms WHERE id=$1`, [roomId]);
+  if (!rows[0]) throw notFound('CHAT_ROOM_NOT_FOUND');
+  if (rows[0].status === 'ARCHIVED') throw forbidden('CHAT_ROOM_ARCHIVED');
+  return rows[0];
+}
+
+async function requireSender(messageId, accountId) {
+  const { rows } = await query(`SELECT * FROM chat_messages WHERE id=$1`, [messageId]);
+  if (!rows[0]) throw notFound('CHAT_MESSAGE_NOT_FOUND');
+  if (rows[0].sender_id !== accountId) throw forbidden('CHAT_NOT_SENDER');
+  return rows[0];
+}
+
+
+// ── GET /api/chat/rooms ───────────────────────────────────────────────────────
+r.get('/rooms', async (req, res) => {
+  const cursor = req.query.cursor ? new Date(req.query.cursor) : null;
+  const params = [req.user.id];
+  let cursorClause = '';
+  if (cursor) { params.push(cursor); cursorClause = `AND cr.created_at < $${params.length}`; }
+  const { rows } = await query(
+    `SELECT cr.id, cr.kind, cr.scope_id, cr.status,
+            cm.last_read_seq, cm.muted_until, cm.role,
+            (SELECT COUNT(*)::int FROM chat_messages m
+             WHERE m.room_id=cr.id AND m.seq > cm.last_read_seq AND m.status='VISIBLE') AS unread_count,
+            (SELECT MAX(seq) FROM chat_messages WHERE room_id=cr.id AND status='VISIBLE') AS last_seq
+     FROM chat_members cm
+     JOIN chat_rooms cr ON cr.id=cm.room_id
+     WHERE cm.account_id=$1 AND cm.left_at IS NULL ${cursorClause}
+     ORDER BY last_seq DESC NULLS LAST, cr.created_at DESC
+     LIMIT 50`,
+    params,
+  );
+  res.json(rows);
+});
+
+// ── GET /api/chat/rooms/:id/messages ─────────────────────────────────────────
+r.get('/rooms/:id/messages', async (req, res) => {
+  const member = await requireMember(req.params.id, req.user.id);
+  const before = req.query.before_seq !== undefined ? parseInt(req.query.before_seq, 10) : null;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+  const params = [req.params.id, limit, member.joined_seq];
+  let beforeClause = '';
+  if (before !== null) { params.push(before); beforeClause = `AND m.seq < $${params.length}`; }
+  const { rows } = await query(
+    `SELECT m.id, m.seq, m.sender_id, m.body_text, m.status, m.created_at, m.deleted_at,
+            u.full_name AS sender_name
+     FROM chat_messages m JOIN users u ON u.id=m.sender_id
+     WHERE m.room_id=$1 AND m.seq >= $3 ${beforeClause} AND m.status != 'DELETED'
+     ORDER BY m.seq DESC
+     LIMIT $2`,
+    params,
+  );
+  res.json(rows);
+});
+
+// ── POST /api/chat/rooms/:id/messages ─────────────────────────────────────────
+r.post('/rooms/:id/messages', async (req, res) => {
+  checkRate(req.user.id);
+  const room = await requireRoomActive(req.params.id);
+  if (room.status === 'LOCKED') throw forbidden('CHAT_ROOM_LOCKED');
+  await requireMember(req.params.id, req.user.id);
+  const d = validate(
+    z.object({
+      client_msg_id: z.string().trim().min(1).max(128),
+      text: z.string().trim().min(1).max(config.chat.maxMessageLen),
+    }),
+    req.body,
+  );
+
+  // Check block (for DM rooms)
+  if (room.kind === 'DM') {
+    const pair = (await query(`SELECT account_low, account_high FROM chat_dm_pairs WHERE room_id=$1`, [room.id])).rows[0];
+    if (pair) {
+      const other = pair.account_low === req.user.id ? pair.account_high : pair.account_low;
+      const blocks = (await query(
+        `SELECT blocker_id, blocked_id FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`,
+        [req.user.id, other],
+      )).rows;
+      if (blocks.length) throw forbidden('CHAT_BLOCKED');
+    }
+  }
+
+  // Sanitize: reject multipart, base64 images, HTML
+  if (/<[a-z][\s\S]*>/i.test(d.text)) throw badRequest('CHAT_NO_HTML', 'HTML is not allowed in messages');
+
+  // Idempotency: return existing message if same client_msg_id
+  const existing = (await query(
+    `SELECT * FROM chat_messages WHERE room_id=$1 AND sender_id=$2 AND client_msg_id=$3`,
+    [room.id, req.user.id, d.client_msg_id],
+  )).rows[0];
+  if (existing) return res.json(existing);
+
+  const msg = await tx(async (c) => {
+    // Allocate seq atomically
+    const { rows: seqRows } = await c.query(
+      `UPDATE chat_rooms SET next_seq=next_seq+1 WHERE id=$1 RETURNING next_seq-1 AS seq`,
+      [room.id],
+    );
+    const seq = seqRows[0].seq;
+    const { rows } = await c.query(
+      `INSERT INTO chat_messages(room_id, seq, sender_id, client_msg_id, body_text)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [room.id, seq, req.user.id, d.client_msg_id, d.text],
+    );
+    return rows[0];
+  });
+
+  const event = {
+    type: 'message.created',
+    event_id: msg.id,
+    room_id: room.id,
+    seq: msg.seq,
+    sender_id: msg.sender_id,
+    body_text: msg.body_text,
+    timestamp: msg.created_at,
+  };
+  broadcastToRoom(room.id, event);
+  res.status(201).json(msg);
+});
+
+// ── POST /api/chat/rooms/:id/read ─────────────────────────────────────────────
+r.post('/rooms/:id/read', async (req, res) => {
+  await requireMember(req.params.id, req.user.id);
+  const d = validate(z.object({ seq: z.number().int().min(0) }), req.body);
+  await query(
+    `UPDATE chat_members SET last_read_seq=GREATEST(last_read_seq,$3) WHERE room_id=$1 AND account_id=$2`,
+    [req.params.id, req.user.id, d.seq],
+  );
+  broadcastToRoom(req.params.id, { type: 'read.updated', room_id: req.params.id, account_id: req.user.id, seq: d.seq });
+  res.json({ ok: true });
+});
+
+// ── POST /api/chat/dm ─────────────────────────────────────────────────────────
+r.post('/dm', async (req, res) => {
+  const d = validate(z.object({ recipient_account_id: z.string().uuid() }), req.body);
+  if (d.recipient_account_id === req.user.id) throw badRequest('CHAT_DM_SELF', 'Cannot DM yourself');
+
+  // Verify they share a room (relationship check for MVP)
+  const { rows: shared } = await query(
+    `SELECT 1 FROM chat_members a JOIN chat_members b ON b.room_id=a.room_id
+     WHERE a.account_id=$1 AND b.account_id=$2 AND a.left_at IS NULL AND b.left_at IS NULL LIMIT 1`,
+    [req.user.id, d.recipient_account_id],
+  );
+  if (!shared[0]) throw forbidden('CHAT_NO_RELATIONSHIP', 'No shared room relationship');
+
+  // Check blocks
+  const { rows: blocks } = await query(
+    `SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`,
+    [req.user.id, d.recipient_account_id],
+  );
+  if (blocks[0]) throw forbidden('CHAT_BLOCKED');
+
+  const lo = req.user.id < d.recipient_account_id ? req.user.id : d.recipient_account_id;
+  const hi = req.user.id < d.recipient_account_id ? d.recipient_account_id : req.user.id;
+
+  // Find or create DM room
+  const existing = (await query(`SELECT room_id FROM chat_dm_pairs WHERE account_low=$1 AND account_high=$2`, [lo, hi])).rows[0];
+  if (existing) {
+    const room = (await query(`SELECT * FROM chat_rooms WHERE id=$1`, [existing.room_id])).rows[0];
+    return res.json(room);
+  }
+
+  const room = await tx(async (c) => {
+    const { rows: rRows } = await c.query(`INSERT INTO chat_rooms(kind) VALUES ('DM') RETURNING *`);
+    const rm = rRows[0];
+    await c.query(`INSERT INTO chat_dm_pairs(room_id, account_low, account_high) VALUES ($1,$2,$3)`, [rm.id, lo, hi]);
+    const joinedSeq = rm.next_seq;
+    await c.query(
+      `INSERT INTO chat_members(room_id, account_id, joined_seq) VALUES ($1,$2,$3),($1,$4,$3)`,
+      [rm.id, req.user.id, joinedSeq, d.recipient_account_id],
+    );
+    return rm;
+  });
+  res.status(201).json(room);
+});
+
+// ── GET /api/chat/contacts ────────────────────────────────────────────────────
+r.get('/contacts', async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const { rows } = await query(
+    `SELECT DISTINCT u.id, u.full_name, u.account_type
+     FROM chat_members cm
+     JOIN chat_members cm2 ON cm2.room_id=cm.room_id AND cm2.account_id<>$1
+     JOIN users u ON u.id=cm2.account_id
+     WHERE cm.account_id=$1 AND cm.left_at IS NULL AND cm2.left_at IS NULL
+       AND ($2='' OR u.full_name ILIKE '%'||$2||'%')
+     ORDER BY u.full_name LIMIT 30`,
+    [req.user.id, q],
+  );
+  res.json(rows);
+});
+
+// ── PUT /api/chat/rooms/:id/mute ──────────────────────────────────────────────
+r.put('/rooms/:id/mute', async (req, res) => {
+  await requireMember(req.params.id, req.user.id);
+  const d = validate(z.object({ until: z.string().datetime().nullish() }), req.body);
+  await query(
+    `UPDATE chat_members SET muted_until=$3 WHERE room_id=$1 AND account_id=$2`,
+    [req.params.id, req.user.id, d.until ?? null],
+  );
+  res.json({ ok: true });
+});
+
+// ── DELETE /api/chat/messages/:id ────────────────────────────────────────────
+r.delete('/messages/:id', async (req, res) => {
+  const msg = await requireSender(req.params.id, req.user.id);
+  if (msg.status === 'DELETED') return res.status(204).end();
+  await query(
+    `UPDATE chat_messages SET status='DELETED', deleted_at=now() WHERE id=$1`,
+    [req.params.id],
+  );
+  broadcastToRoom(msg.room_id, { type: 'message.hidden', room_id: msg.room_id, message_id: msg.id, seq: msg.seq, reason: 'DELETED' });
+  res.status(204).end();
+});
+
+// ── POST /api/chat/messages/:id/report ───────────────────────────────────────
+r.post('/messages/:id/report', async (req, res) => {
+  const msg = (await query(`SELECT * FROM chat_messages WHERE id=$1`, [req.params.id])).rows[0];
+  if (!msg) throw notFound('CHAT_MESSAGE_NOT_FOUND');
+  await requireMember(msg.room_id, req.user.id);
+  const d = validate(z.object({ reason: z.string().trim().min(1).max(1000) }), req.body);
+  const { rows } = await query(
+    `INSERT INTO chat_reports(message_id, reporter_id, reason) VALUES ($1,$2,$3) RETURNING *`,
+    [req.params.id, req.user.id, d.reason],
+  );
+  res.status(201).json(rows[0]);
+});
+
+// ── POST /api/chat/blocks ─────────────────────────────────────────────────────
+r.post('/blocks', async (req, res) => {
+  const d = validate(z.object({ blocked_id: z.string().uuid() }), req.body);
+  if (d.blocked_id === req.user.id) throw badRequest('CHAT_BLOCK_SELF', 'Cannot block yourself');
+  const { rows } = await query(
+    `INSERT INTO chat_blocks(blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING *`,
+    [req.user.id, d.blocked_id],
+  );
+  res.status(201).json(rows[0] ?? { blocker_id: req.user.id, blocked_id: d.blocked_id });
+});
+
+// ── DELETE /api/chat/blocks/:blocked_id ───────────────────────────────────────
+r.delete('/blocks/:blocked_id', async (req, res) => {
+  await query(`DELETE FROM chat_blocks WHERE blocker_id=$1 AND blocked_id=$2`, [req.user.id, req.params.blocked_id]);
+  res.status(204).end();
+});
+
+// ── Admin: room provisioning ──────────────────────────────────────────────────
+
+export const chatAdminRouter = Router();
+
+/** POST /api/admin/chat/rooms — provision a SCHOOL or CLASS room idempotently */
+chatAdminRouter.post('/rooms', async (req, res) => {
+  const d = validate(
+    z.object({
+      kind: z.enum(['SCHOOL', 'CLASS']),
+      scope_id: z.string().uuid(),
+    }),
+    req.body,
+  );
+  const { rows } = await query(
+    `INSERT INTO chat_rooms(kind, scope_id) VALUES ($1,$2)
+     ON CONFLICT (kind, scope_id) WHERE scope_id IS NOT NULL DO UPDATE SET kind=EXCLUDED.kind
+     RETURNING *`,
+    [d.kind, d.scope_id],
+  );
+  res.status(rows[0] ? 201 : 200).json(rows[0]);
+});
+
+/** POST /api/admin/chat/rooms/:id/members — add a member to a room */
+chatAdminRouter.post('/rooms/:id/members', async (req, res) => {
+  const d = validate(
+    z.object({
+      account_id: z.string().uuid(),
+      role: z.enum(['MEMBER', 'MODERATOR']).default('MEMBER'),
+    }),
+    req.body,
+  );
+  const room = (await query(`SELECT * FROM chat_rooms WHERE id=$1`, [req.params.id])).rows[0];
+  if (!room) throw notFound('CHAT_ROOM_NOT_FOUND');
+  const joinedSeq = room.next_seq;
+  await query(
+    `INSERT INTO chat_members(room_id, account_id, role, joined_seq) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (room_id, account_id) DO UPDATE SET left_at=NULL, role=$3`,
+    [req.params.id, d.account_id, d.role, joinedSeq],
+  );
+  res.status(201).json({ ok: true });
+});
+
+/** DELETE /api/admin/chat/rooms/:id/members/:account_id — remove a member */
+chatAdminRouter.delete('/rooms/:id/members/:account_id', async (req, res) => {
+  await query(
+    `UPDATE chat_members SET left_at=now() WHERE room_id=$1 AND account_id=$2`,
+    [req.params.id, req.params.account_id],
+  );
+  revokeSubscription(req.params.account_id, req.params.id);
+  broadcastToRoom(req.params.id, { type: 'membership.revoked', room_id: req.params.id, account_id: req.params.account_id });
+  res.status(204).end();
+});
+
+/** PUT /api/admin/chat/rooms/:id/status — lock or archive a room */
+chatAdminRouter.put('/rooms/:id/status', async (req, res) => {
+  const d = validate(z.object({ status: z.enum(['ACTIVE', 'LOCKED', 'ARCHIVED']) }), req.body);
+  const { rows } = await query(`UPDATE chat_rooms SET status=$2 WHERE id=$1 RETURNING *`, [req.params.id, d.status]);
+  if (!rows[0]) throw notFound('CHAT_ROOM_NOT_FOUND');
+  res.json(rows[0]);
+});
+
+/** GET /api/admin/chat/reports — pending moderation reports */
+chatAdminRouter.get('/reports', async (req, res) => {
+  const status = String(req.query.status || 'PENDING').trim();
+  const { rows } = await query(
+    `SELECT r.*, m.body_text, m.room_id, m.sender_id FROM chat_reports r
+     JOIN chat_messages m ON m.id=r.message_id
+     WHERE r.status=$1 ORDER BY r.created_at LIMIT 50`,
+    [status],
+  );
+  res.json(rows);
+});
+
+/** POST /api/admin/chat/reports/:id/review */
+chatAdminRouter.post('/reports/:id/review', async (req, res) => {
+  const d = validate(z.object({
+    action: z.enum(['HIDE', 'DISMISS']),
+    reason: z.string().trim().max(1000).default(''),
+  }), req.body);
+  const report = (await query(`SELECT * FROM chat_reports WHERE id=$1`, [req.params.id])).rows[0];
+  if (!report) throw notFound('CHAT_REPORT_NOT_FOUND');
+  await tx(async (c) => {
+    await c.query(`UPDATE chat_reports SET status=$2, reviewer_id=$3 WHERE id=$1`, [report.id, d.action === 'HIDE' ? 'REVIEWED' : 'DISMISSED', req.user.id]);
+    if (d.action === 'HIDE') {
+      const { rows: mRows } = await c.query(`UPDATE chat_messages SET status='HIDDEN' WHERE id=$1 RETURNING *`, [report.message_id]);
+      if (mRows[0]) broadcastToRoom(mRows[0].room_id, { type: 'message.hidden', room_id: mRows[0].room_id, message_id: mRows[0].id, seq: mRows[0].seq, reason: 'MODERATION' });
+    }
+    await c.query(`INSERT INTO chat_audit(actor_id, action, target_id, reason) VALUES ($1,$2,$3,$4)`,
+      [req.user.id, `REPORT_${d.action}`, report.message_id, d.reason || null]);
+  });
+  res.json({ ok: true });
+});
+
+export default r;
