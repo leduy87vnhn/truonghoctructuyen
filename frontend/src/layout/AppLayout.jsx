@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, GraduationCap, Grid2x2, Home, Library, LogOut, Plus, Settings as SettingsIcon, ShieldCheck,
+  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, GraduationCap, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Avatar, colorFor, initials } from '../ui.jsx';
+import WebAssistantWidget from '../pages/WebAssistant.jsx';
 
 function Brand() {
   return (
@@ -172,6 +173,7 @@ function TeacherSidebar() {
           </div>
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
           <L to="/notifications" icon={Bell} label={t('nav.interaction')} />
+          <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
           <L to="/ai" icon={Sparkles} label={t('nav.ai')} />
           {showOrg && <L to="/org" icon={Building2} label={t('nav.org')} />}
         </>
@@ -253,6 +255,7 @@ export default function AppLayout({ student }) {
         { to: '/classes', icon: Users, label: t('nav.classes'), match: starts('/classes', '/students') },
         { to: '/assignments', icon: ClipboardList, label: t('nav.exercisesShort'), match: starts('/exams', '/questions', '/assignments') },
         { to: '/grading', icon: ClipboardCheck, label: t('nav.grading') },
+        { to: '/chat', icon: MessageCircle, label: 'Chat' },
         { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin') },
       ]
     : [
@@ -287,6 +290,7 @@ export default function AppLayout({ student }) {
         <main className="content">
           <Outlet key={workspace?.id || 'none'} />
         </main>
+        <WebAssistantWidget />
       </div>
       <BottomNav items={student ? studentItems : teacherItems} />
     </div>
