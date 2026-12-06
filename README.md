@@ -114,7 +114,7 @@ Sau khi đăng nhập `admin@lophoctructuyen.com.vn` lần đầu, hệ thống 
 
 Hướng dẫn đầy đủ (cổng, file env, cài đặt lần đầu, cập nhật, bảo mật, sao lưu, xử lý sự cố): **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
-Tóm tắt: nginx phục vụ `https://lophoctructuyen.com.vn` ở cổng 80/443 và chuyển `/api` sang backend nội bộ (pm2 `teacher-api`, cổng 8601).
+Tóm tắt tạm thời: pm2 chạy frontend/proxy `teacher-web` ở cổng 8602 và backend `teacher-api` ở cổng 8601. HTTPS chuẩn qua reverse proxy trung tâm đang nằm trong backlog.
 ```bash
 echo "APP_ENV=deploy" > backend/.env          # + copy backend/.env.deploy lên server
 bash deploy/update.sh                          # build trực tiếp frontend/dist, reload teacher-api
@@ -164,8 +164,8 @@ frontend/src/
   layout/AppLayout.jsx sidebar (desktop) + bottom nav 5 mục (mobile)
   pages/               các màn hình (class/, admin/, student/)
 frontend/server.js       (dự phòng khi không dùng nginx) phục vụ giao diện + chuyển tiếp /api
-ecosystem.config.cjs     cấu hình pm2 (teacher-api :8601)
-deploy/                  nginx/truonghoctructuyen.conf (site :8602), update.sh (cập nhật server)
+ecosystem.config.cjs     cấu hình pm2 (teacher-api :8601, teacher-web :8602)
+deploy/                  nginx/truonghoctructuyen.conf (phương án reverse proxy tương lai), update.sh
 docs/                    DEPLOY.md (triển khai), EMAIL.md (email), SERVER.md (thông tin máy ảo)
 docker-compose.yml       PostgreSQL + Mailpit cho dev
 docker-compose.mail.yml  Postfix (mail server tự dựng) cho server thật

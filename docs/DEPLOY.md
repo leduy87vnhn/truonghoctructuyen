@@ -4,21 +4,22 @@ Cấu hình email: [EMAIL.md](EMAIL.md). Thông tin máy ảo thực tế (cổn
 
 ## 1. Mô hình
 
+> **Mô hình tạm thời:** do một IP public đang dùng chung cho nhiều máy ảo và chưa có reverse proxy theo hostname, web được public tại `http://lophoctructuyen.com.vn:8602`; API chạy tại `8601`. Phương án HAProxy + ACME để dùng HTTPS chuẩn không kèm cổng nằm trong [BACKLOG.md](BACKLOG.md).
+
 Máy ảo `hbsf-web` (Ubuntu 24.04, IP nội bộ `172.20.0.2`). OPNsense chuyển cổng từ IP public `103.116.104.4`.
 
 ```
-Trình duyệt → https://lophoctructuyen.com.vn ─► nginx (cổng 80/443)
-                                     ├─ giao diện: frontend/dist trong repository
-                                     └─ /api, /uploads ─► 127.0.0.1:8601  pm2 "teacher-api" (Node.js)
-                                                                            └─► PostgreSQL 127.0.0.1:8507
-Mobile app (sau này) → 103.116.104.4:8601 (gọi thẳng API)
+Trình duyệt → http://lophoctructuyen.com.vn:8602 ─► pm2 "teacher-web"
+                                                   ├─ giao diện: frontend/dist
+                                                   └─ /api, /uploads ─► 127.0.0.1:8601  pm2 "teacher-api"
+                                                                                           └─► PostgreSQL 127.0.0.1:8507
 ```
 
 Người dùng mở **https://lophoctructuyen.com.vn**.
 
 | Thành phần | Chạy bằng | Cổng |
 |---|---|---|
-| Giao diện + chuyển tiếp API | nginx, virtual host `lophoctructuyen.com.vn` | `80/443` |
+| Giao diện + chuyển tiếp API tạm thời | pm2, tiến trình `teacher-web` | `8602` |
 | Backend API | pm2, tiến trình `teacher-api` | `8601` |
 | Database | PostgreSQL 16 (dùng chung) | `8507` (chỉ nội bộ) |
 
@@ -26,8 +27,8 @@ Người dùng mở **https://lophoctructuyen.com.vn**.
 
 Trên máy ảo đã có trang **bangdiemtructuyen** chạy bằng pm2 (`scoreboard-backend`, `scoreboard-frontend`, cổng 8505/8506) và nginx (cổng 80). Teacher Workspace **chạy song song, không đụng tới trang đó**:
 
-- nginx: thêm **virtual host riêng theo tên miền** trên cổng 80/443. Nginx vẫn có thể phục vụ site bảng điểm trên cùng cổng bằng `server_name` khác; không sửa site `default`. Luôn `sudo nginx -t` trước khi `reload`.
-- pm2: chỉ thêm tiến trình `teacher-api`. Các lệnh pm2 trong tài liệu này luôn ghi **tên tiến trình** hoặc file `ecosystem.config.cjs` (chỉ chứa `teacher-api`).
+- Tạm thời không thay đổi nginx cổng 80/443 của các website khác; Teacher Workspace dùng port forwarding riêng `8601/8602`.
+- pm2: thêm hai tiến trình `teacher-api` và `teacher-web`. Không dùng lệnh tác động tới toàn bộ tiến trình.
 - Database: user `truonghoc_app` + database `truonghoctructuyen` riêng; database `scoreboard` không bị ảnh hưởng.
 
 **Không dùng** các lệnh tác động lên mọi tiến trình hoặc mọi site:
@@ -43,7 +44,7 @@ Trên máy ảo đã có trang **bangdiemtructuyen** chạy bằng pm2 (`scorebo
 
 | File | Vai trò |
 |---|---|
-| [ecosystem.config.cjs](../ecosystem.config.cjs) | Cấu hình pm2, chỉ có `teacher-api` (cổng 8601) |
+| [ecosystem.config.cjs](../ecosystem.config.cjs) | Cấu hình pm2 cho `teacher-api` (8601) và `teacher-web` (8602) |
 | [deploy/nginx/truonghoctructuyen.conf](../deploy/nginx/truonghoctructuyen.conf) | Site nginx cổng 8602 |
 | [deploy/update.sh](../deploy/update.sh) | Script cập nhật: pull, build giao diện tại chỗ, reload backend, kiểm tra |
 | `backend/.env` | Chỉ 1 dòng: `APP_ENV=deploy` |
@@ -122,7 +123,7 @@ sudo -u www-data test -r "$PWD/frontend/dist/index.html" && echo "nginx đọc �
 bash deploy/update.sh
 ```
 
-Script này: build giao diện trực tiếp trong `frontend/dist` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (chỉ `teacher-api`) → `pm2 save` → kiểm tra. Nginx đọc ngay bản build mới, không cần reload. Backend production **không tự chạy migration**. Chỉ chạy `cd backend && npm run migrate` khi chủ dự án yêu cầu.
+Script này: build giao diện trực tiếp trong `frontend/dist` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (`teacher-api` và `teacher-web`) → `pm2 save` → kiểm tra hai cổng. Backend production **không tự chạy migration**. Chỉ chạy `cd backend && npm run migrate` khi chủ dự án yêu cầu.
 
 Lần đầu chạy, kiểm tra qua tên miền có thể báo lỗi vì nginx/TLS chưa được cấu hình — làm tiếp bước 4.
 
@@ -132,6 +133,9 @@ Kiểm tra backend:
 pm2 status                                   # teacher-api: online (cùng với 2 tiến trình scoreboard)
 pm2 logs teacher-api --lines 20              # có dòng: Teacher Workspace API [deploy]: http://0.0.0.0:8601
 curl http://127.0.0.1:8601/api/health        # {"ok":true}
+pm2 logs teacher-web --lines 20              # có dòng: Frontend: http://0.0.0.0:8602
+curl http://127.0.0.1:8602/                  # index.html
+curl http://127.0.0.1:8602/api/health        # {"ok":true}, proxy sang backend
 ```
 
 ### Bước 4 — Cấu hình nginx
@@ -163,9 +167,9 @@ sudo ufw status
 ```
 
 - `Status: inactive` → không cần làm gì.
-- `Status: active` → mở cổng: `sudo ufw allow 'Nginx Full'`. Không cần mở cổng backend 8601 ra Internet.
+- `Status: active` → trong giai đoạn tạm thời cho phép TCP `8601` và `8602`; giới hạn source IP nếu có thể.
 
-Trên OPNsense: chuyển TCP `103.116.104.4:80 → 172.20.0.2:80` và `103.116.104.4:443 → 172.20.0.2:443`. Không public cổng backend 8601. DNS `A` của `lophoctructuyen.com.vn` và `www` phải trỏ tới `103.116.104.4` trước khi chạy Certbot.
+Trên OPNsense trong giai đoạn tạm thời: chuyển TCP `103.116.104.4:8601 → 172.20.0.2:8601` và `103.116.104.4:8602 → 172.20.0.2:8602`. Việc dùng cổng `80/443`, Certbot trên VM và URL HTTPS chuẩn được hoãn đến khi có reverse proxy trung tâm trong backlog.
 
 ### Bước 6 — Tự khởi động cùng máy ảo
 
@@ -231,7 +235,7 @@ Không thêm lệnh migration vào `deploy/update.sh`.
   ssh -p 2222 -L 15432:127.0.0.1:8507 ubuntu@103.116.104.4   # rồi kết nối tới localhost:15432 trên máy bạn
   ```
   PostgreSQL hiện nghe trên mọi địa chỉ — xem [SERVER.md](SERVER.md) mục 5.
-- Production dùng HTTPS tại `lophoctructuyen.com.vn`; Certbot quản lý chứng chỉ và tự cấu hình redirect HTTP → HTTPS. Kiểm tra gia hạn bằng `sudo certbot renew --dry-run`.
+- HTTPS chuẩn tại `lophoctructuyen.com.vn` đang pending reverse proxy trung tâm và ACME trong backlog. Mô hình `8601/8602` hiện tại chỉ là giải pháp tạm thời.
 - Nút **"Chụp bài"** vẫn mở được camera điện thoại qua HTTP (dùng ô chọn ảnh của hệ điều hành).
 - Ảnh bài làm phục vụ qua `/uploads/<tên-ngẫu-nhiên>`: không đoán được tên nhưng không cần đăng nhập để xem.
 
@@ -251,7 +255,7 @@ Phục hồi database: `pg_restore -d "<DATABASE_URL>" --clean backup_<ngay>.dum
 | Hiện tượng | Kiểm tra |
 |---|---|
 | Không mở được trang từ ngoài, nhưng `curl http://127.0.0.1:8602` trong máy ảo chạy | Luật chuyển cổng OPNsense; `sudo ufw status` |
-| `curl http://127.0.0.1:8602` không kết nối được | Site chưa bật: `ls /etc/nginx/sites-enabled/`; `sudo nginx -t`; `sudo ss -lntp \| grep 8602` |
+| `curl http://127.0.0.1:8602` không kết nối được | Kiểm tra `pm2 status`, `pm2 logs teacher-web --lines 50`, `sudo ss -lntp \| grep 8602` |
 | **502 Bad Gateway** | Backend không chạy: `pm2 status`, `pm2 logs teacher-api --lines 50` |
 | **403 Forbidden** / **404** ở trang chủ | Kiểm tra `frontend/dist/index.html`, ACL bằng `sudo -u www-data test -r frontend/dist/index.html`, rồi chạy lại `bash deploy/update.sh` |
 | **413 Request Entity Too Large** khi tải ảnh | Tăng `client_max_body_size` trong file nginx |
@@ -262,12 +266,11 @@ Phục hồi database: `pg_restore -d "<DATABASE_URL>" --clean backup_<ngay>.dum
 | AI báo "chưa được cấu hình" | `OPENAI_API_KEY` trong `.env.deploy`, rồi `pm2 restart teacher-api` |
 | Không nhận được email | Xem [EMAIL.md](EMAIL.md) mục Xử lý sự cố |
 
-### Phương án dự phòng không dùng nginx
+### Frontend Node trên cổng 8602
 
-Có thể chạy server giao diện bằng Node thay nginx (cùng cổng 8602, đã có sẵn trong code):
+Đây là phương án tạm thời đang sử dụng và đã có trong `ecosystem.config.cjs`. Nếu cần khởi chạy riêng để chẩn đoán:
 
 ```bash
-sudo rm /etc/nginx/sites-enabled/truonghoctructuyen && sudo nginx -t && sudo systemctl reload nginx   # nhả cổng 8602
 (cd frontend && npm ci && npm run build)
 PORT=8602 API_TARGET=http://127.0.0.1:8601 pm2 start frontend/server.js --name teacher-web
 pm2 save

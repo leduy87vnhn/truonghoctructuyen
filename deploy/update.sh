@@ -29,7 +29,7 @@ step "Build giao diện"
 step "Cài thư viện backend"
 (cd backend && npm ci --omit=dev --no-audit --no-fund)
 
-step "Khởi động lại backend (không tự chạy migration production)"
+step "Khởi động lại backend :8601 và frontend :8602 (không tự chạy migration production)"
 pm2 startOrReload ecosystem.config.cjs
 pm2 save
 
@@ -43,10 +43,10 @@ if ! curl -fsS http://127.0.0.1:8601/api/health; then
   exit 1
 fi
 echo "  ← backend :8601"
-if curl -fsS -H 'Host: lophoctructuyen.com.vn' http://127.0.0.1/api/health; then
-  echo "  ← qua nginx virtual host lophoctructuyen.com.vn"
-else
-  echo "  (nginx cho lophoctructuyen.com.vn chưa sẵn sàng — cấu hình theo docs/DEPLOY.md bước 4)"
+if ! curl -fsS http://127.0.0.1:8602/ >/dev/null; then
+  echo "Frontend không phản hồi — xem: pm2 logs teacher-web --lines 50" >&2
+  exit 1
 fi
+echo "  ← frontend :8602 (proxy /api sang :8601)"
 echo
-echo "Xong. Web: https://lophoctructuyen.com.vn"
+echo "Xong. Web tạm thời: http://lophoctructuyen.com.vn:8602"

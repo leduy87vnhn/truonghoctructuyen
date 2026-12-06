@@ -1,5 +1,17 @@
 # Backlog
 
+## Reverse proxy trung tâm và HTTPS chuẩn cho nhiều máy ảo
+
+Trạng thái: **PENDING / tiếp tục dùng cổng 8601, 8602 trong giai đoạn hiện tại**.
+
+- IP public `103.116.104.4` đang dùng chung cho nhiều máy ảo; NAT port forwarding thông thường không thể chuyển cùng cổng `80/443` tới nhiều máy dựa trên hostname.
+- Tạm thời public frontend qua `8602` và backend qua `8601`; frontend `teacher-web` phục vụ bản build và proxy `/api`, `/uploads` nội bộ sang backend.
+- URL tạm thời của web là `http://lophoctructuyen.com.vn:8602`. Không coi đây là cấu hình production HTTPS cuối cùng.
+- Giai đoạn sau triển khai reverse proxy trung tâm bằng OPNsense HAProxy (hoặc một proxy chuyên dụng), định tuyến theo hostname/SNI tới từng máy ảo.
+- Certificate và tự động gia hạn ACME nên được quản lý tại reverse proxy trung tâm. Khi đó người dùng truy cập `https://lophoctructuyen.com.vn` không cần số cổng.
+- Sau khi HAProxy/ACME hoạt động và đã kiểm thử, đóng các port forwarding public `8601/8602`; chỉ để reverse proxy truy cập cổng nội bộ cần thiết.
+- Cần rà soát header `Host`, `X-Forwarded-For`, `X-Forwarded-Proto`, health check, giới hạn upload, timeout AI và quy trình rollback trước khi chuyển traffic.
+
 ## MFA cho Dev Admin
 
 Trạng thái: **PENDING / mặc định tắt**.
