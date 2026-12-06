@@ -14,7 +14,7 @@ async function main() {
     console.log(`   AI grading: ${aiEnabled() ? `ON (${config.openai.model})` : `OFF (đặt OPENAI_API_KEY trong backend/.env.${config.appEnv})`}`);
     if (config.chat.enabled) {
       // Lazy-import ws so the package is optional when F10 is disabled
-      const { default: { WebSocketServer } } = await import('ws');
+      const { WebSocketServer } = await import('ws');
       const { attachWss } = await import('./lib/chatWs.js');
       const wss = new WebSocketServer({ noServer: true });
       attachWss(wss);
