@@ -19,8 +19,15 @@ const genSchema = z.object({
   gradeLevel: z.string().trim().max(50).nullish(),
   topic: z.string().trim().min(2).max(500),
   type: z.enum(['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay']).default('single_choice'),
-  count: z.number().int().min(1).max(20).default(5),
-  difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']).nullish(),
+  difficultyCounts: z.object({
+    recognition: z.number().int().min(0).max(20),
+    comprehension: z.number().int().min(0).max(20),
+    application_low: z.number().int().min(0).max(20),
+    application_high: z.number().int().min(0).max(20),
+  }).refine((counts) => {
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    return total >= 1 && total <= 20;
+  }, { message: 'Total question count must be between 1 and 20' }),
   notes: z.string().max(2000).nullish(),
 });
 
@@ -28,7 +35,10 @@ const genSchema = z.object({
 router.post('/generate-questions', requirePerm('ai.use'), async (req, res) => {
   const d = validate(genSchema, req.body);
   const questions = await generateQuestions({ ...d, locale: localeOf(req) });
-  res.json({ questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic })) });
+  res.json({
+    questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic })),
+    requested: Object.values(d.difficultyCounts).reduce((sum, count) => sum + count, 0),
+  });
 });
 
 const QTYPES = ['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay'];

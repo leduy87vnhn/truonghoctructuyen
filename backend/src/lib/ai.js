@@ -96,15 +96,29 @@ const TYPE_SPEC = {
 };
 
 /** Sinh câu hỏi bằng AI (trả về bản nháp, giáo viên duyệt trước khi lưu). */
-export async function generateQuestions({ subject, gradeLevel, topic, type, count, difficulty, notes, locale = 'vi' }) {
+export async function generateQuestions({ subject, gradeLevel, topic, type, difficultyCounts, notes, locale = 'vi' }) {
+  const remaining = { ...difficultyCounts };
+  const difficultyPlan = [];
+  const levels = ['recognition', 'comprehension', 'application_low', 'application_high'];
+  const count = Object.values(remaining).reduce((sum, value) => sum + value, 0);
+  while (difficultyPlan.length < count) {
+    for (const level of levels) {
+      if (remaining[level] > 0) {
+        difficultyPlan.push(level);
+        remaining[level] -= 1;
+      }
+    }
+  }
   const system = `You create high-quality assessment questions for school teachers. Content must be accurate and age-appropriate.
 Write all question content, options, explanation and rubric in ${langName(locale)}. Use plain text; for math you may use simple notation like x^2, sqrt(x), a/b.
+Use these cognitive levels consistently: recognition = recall or identify directly; comprehension = explain, classify or compare; application_low = apply a familiar rule in a simple situation; application_high = combine knowledge and reason through a novel or complex situation.
 Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
   const user = `Create ${count} questions.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
 Topic: ${topic}
-Difficulty: ${difficulty || 'mixed'}
+Exact difficulty totals: ${levels.map((level) => `${level}=${difficultyCounts[level]}`).join(', ')}
+Return the questions in this exact difficulty order: ${difficultyPlan.join(', ')}
 Question type: ${type} — ${TYPE_SPEC[type]}
 ${notes ? `Additional requirements: ${notes}` : ''}`;
   const data = await chatJson(
@@ -114,7 +128,7 @@ ${notes ? `Additional requirements: ${notes}` : ''}`;
     ],
     { temperature: 0.7, category: 'QUESTION_GENERATION' },
   );
-  return (data.questions || []).slice(0, count).map((q) => normalizeQuestion(q, type, difficulty));
+  return (data.questions || []).slice(0, count).map((q, index) => normalizeQuestion(q, type, difficultyPlan[index]));
 }
 
 /** Chuẩn hóa câu hỏi AI trả về để khớp định dạng của ngân hàng câu hỏi. */

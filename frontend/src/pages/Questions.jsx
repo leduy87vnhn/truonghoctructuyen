@@ -31,15 +31,26 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
   const { t } = useTranslation();
   const toast = useToast();
   const errText = useErrorText();
-  const [f, setF] = useState({ subject: '', gradeLevel: '', topic: '', type: 'single_choice', count: 5, difficulty: 'comprehension', notes: '' });
+  const [f, setF] = useState({
+    subject: '', gradeLevel: '', topic: '', type: 'single_choice', notes: '',
+    difficultyCounts: { recognition: 2, comprehension: 1, application_low: 1, application_high: 1 },
+  });
   const [drafts, setDrafts] = useState(null);
   const [selected, setSelected] = useState({});
   const [busy, setBusy] = useState(false);
+  const difficultyLevels = ['recognition', 'comprehension', 'application_low', 'application_high'];
+  const totalCount = difficultyLevels.reduce((sum, level) => sum + Number(f.difficultyCounts[level] || 0), 0);
 
   const generate = async () => {
     setBusy(true);
     try {
-      const r = await api.post('/ai/generate-questions', { ...f, count: Number(f.count), subject: f.subject || null, gradeLevel: f.gradeLevel || null, notes: f.notes || null });
+      const r = await api.post('/ai/generate-questions', {
+        ...f,
+        difficultyCounts: Object.fromEntries(difficultyLevels.map((level) => [level, Number(f.difficultyCounts[level] || 0)])),
+        subject: f.subject || null,
+        gradeLevel: f.gradeLevel || null,
+        notes: f.notes || null,
+      });
       setDrafts(r.questions);
       setSelected(Object.fromEntries(r.questions.map((_, i) => [i, true])));
     } catch (e) {
@@ -74,16 +85,22 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
               {QTYPES.map((q) => <option key={q} value={q}>{t(`qtype.${q}`)}</option>)}
             </select>
           </Field>
-          <div className="grid-2">
-            <Field label={t('ai.count')}><input className="input" type="number" min="1" max="20" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></Field>
-            <Field label={t('questions.difficulty')}>
-              <select className="select" value={f.difficulty} onChange={(e) => setF({ ...f, difficulty: e.target.value })}>
-                {['recognition', 'comprehension', 'application_low', 'application_high'].map((d) => <option key={d} value={d}>{t(`difficulty.${d}`)}</option>)}
-              </select>
-            </Field>
+          <div>
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+              <span className="small"><strong>{t('questions.difficulty')}</strong></span>
+              <span className={`small ${totalCount < 1 || totalCount > 20 ? 'text-danger' : 'muted'}`}>{t('ai.count')}: {totalCount}/20</span>
+            </div>
+            <div className="grid-2">
+              {difficultyLevels.map((level) => (
+                <Field key={level} label={t(`difficulty.${level}`)}>
+                  <input className="input" type="number" min="0" max="20" value={f.difficultyCounts[level]}
+                    onChange={(e) => setF({ ...f, difficultyCounts: { ...f.difficultyCounts, [level]: e.target.value } })} />
+                </Field>
+              ))}
+            </div>
           </div>
           <Field label={t('ai.notes')}><textarea className="textarea" style={{ minHeight: 60 }} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
-          <button className="btn btn-gradient btn-lg" onClick={generate} disabled={busy || f.topic.trim().length < 2}>
+          <button className="btn btn-gradient btn-lg" onClick={generate} disabled={busy || f.topic.trim().length < 2 || totalCount < 1 || totalCount > 20}>
             {busy ? <><Spinner small /> {t('ai.generating')}</> : <><Sparkles size={18} /> {t('ai.generate')}</>}
           </button>
         </div>
