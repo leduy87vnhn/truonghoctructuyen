@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Building2, Mail, Plus, ScrollText, Send, UsersRound } from 'lucide-react';
+import { Building2, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -56,6 +56,27 @@ function MailPanel({ stats }) {
       </div>
     </div>
   );
+}
+
+function SmsPanel() {
+  const status = useApi('/admin/sms-status');
+  const { user } = useAuth();
+  const [to,setTo]=useState(user.phone||'');
+  const toast=useToast(),errText=useErrorText();
+  const test=async()=>{try{const r=await api.post('/admin/test-sms',{to});toast.success(r.status==='sent'?'Nhà cung cấp đã nhận SMS thử.':r.status==='dry_run'?'Đã kiểm thử dry-run, không gửi SMS thật.':'SMS đang tắt, không gửi thật.');}catch(e){toast.error(errText(e));}};
+  const update=async(enabled,dryRun)=>{try{await api.put('/admin/sms-settings',{enabled,dryRun});toast.success('Đã cập nhật trạng thái SMS.');status.reload();}catch(e){toast.error(errText(e));}};
+  if(status.loading)return <Spinner/>;
+  return <div className="stack"><div className="card stack"><h3 className="row"><Smartphone size={18}/> Cấu hình SMS</h3><div className="small"><Badge tone={status.data?.sends?'green':'gray'}>{status.data?.status}</Badge> Nhà cung cấp: {status.data?.provider} · Sender: {status.data?.sender}</div>{!status.data?.environmentEnabled&&<div className="form-error">ENV đang khóa SMS. Cần cấu hình provider và đặt SMS_ENABLED=true trên server trước khi Dev Admin có thể bật.</div>}<div className="row-wrap"><AsyncButton className="btn btn-soft" disabled={!status.data?.environmentEnabled} onClick={()=>update(true,true)}>Bật ở chế độ dry-run</AsyncButton><AsyncButton className="btn btn-primary" disabled={!status.data?.environmentEnabled||!status.data?.endpointConfigured} onClick={()=>update(true,false)}>Bật gửi thật</AsyncButton><AsyncButton className="btn btn-danger" onClick={()=>update(false,true)}>Tắt SMS</AsyncButton></div></div><div className="card stack"><h3>Kiểm thử SMS</h3><p className="small muted">Số điện thoại thử không được lưu. Lệnh thử vẫn tuân theo trạng thái, dry-run và hạn mức category TEST.</p><div className="row"><input className="input grow" type="tel" placeholder="+84901234567" value={to} onChange={e=>setTo(e.target.value)}/><AsyncButton className="btn btn-primary" disabled={to.trim().length<8} onClick={test}><Send size={16}/> Gửi thử SMS</AsyncButton></div></div></div>;
+}
+
+const DEFAULT_CATEGORIES={EMAIL:['VERIFY_EMAIL','RESET_PASSWORD','SET_PASSWORD','CHANGE_PASSWORD','PASSWORD_CHANGED','WORKSPACE_INVITE','CAMPAIGN','TEST'],SMS:['VERIFY_PHONE','SECURITY','CAMPAIGN','TEST'],OPENAI:['GRADING_TEXT','GRADING_VISION','QUESTION_GENERATION','EXAM_GENERATION','ASSISTANT']};
+function LimitsPanel(){
+  const data=useApi('/admin/daily-limits');const toast=useToast(),errText=useErrorText();
+  const [channel,setChannel]=useState('EMAIL'),[category,setCategory]=useState('VERIFY_EMAIL'),[dailyLimit,setDailyLimit]=useState(0);
+  const save=async()=>{try{await api.put('/admin/daily-limits',{channel,category,dailyLimit:Number(dailyLimit),enabled:true});toast.success('Đã lưu hạn mức.');data.reload();}catch(e){toast.error(errText(e));}};
+  if(data.loading)return <Spinner/>;
+  const max=data.data?.environmentMaximums?.[channel]||0;
+  return <div className="stack"><div className="card stack"><h3 className="row"><Gauge size={18}/> Hạn mức chi phí hằng ngày</h3><p className="small muted">0 nghĩa là không giới hạn. Hạn mức Dev Admin không thể vượt trần ENV; trần ENV hiện tại hiển thị bên dưới.</p><div className="grid-3"><Field label="Kênh"><select className="select" value={channel} onChange={e=>{setChannel(e.target.value);setCategory(DEFAULT_CATEGORIES[e.target.value][0]);}}><option>EMAIL</option><option>SMS</option><option>OPENAI</option></select></Field><Field label="Loại thông báo/tác vụ"><input className="input" list={`categories-${channel}`} value={category} onChange={e=>setCategory(e.target.value.toUpperCase())}/><datalist id={`categories-${channel}`}>{DEFAULT_CATEGORIES[channel].map(x=><option key={x} value={x}/>)}</datalist></Field><Field label={`Giới hạn/ngày (trần ENV: ${max||'∞'})`}><input className="input" type="number" min="0" max={max||undefined} value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></Field></div><AsyncButton className="btn btn-primary" disabled={!category||Number(dailyLimit)<0||(max>0&&Number(dailyLimit)>max)} onClick={save}>Lưu hạn mức</AsyncButton></div><div className="card table-wrap"><table><thead><tr><th>Kênh</th><th>Loại</th><th>Đã dùng hôm nay</th><th>Admin đặt</th><th>Trần ENV</th><th>Hiệu lực</th></tr></thead><tbody>{(data.data?.limits||[]).map(x=><tr key={`${x.channel}:${x.category}`}><td>{x.channel}</td><td>{x.category}</td><td>{x.used}</td><td>{Number(x.daily_limit)===0?'∞':x.daily_limit}</td><td>{x.environmentMaximum||'∞'}</td><td>{x.effectiveLimit||'∞'}</td></tr>)}</tbody></table></div></div>;
 }
 
 function OrgPanel() {
@@ -143,6 +164,65 @@ function AuditPanel() {
   );
 }
 
+function AuthPolicyPanel() {
+  const policy = useApi('/admin/auth-policy');
+  const [mode, setMode] = useState('EMAIL_ONLY');
+  const [reason, setReason] = useState('Cập nhật chính sách xác thực');
+  const toast = useToast();
+  const errText = useErrorText();
+  const activeMode = policy.data?.active?.value?.mode;
+  const publish = async () => {
+    try {
+      await api.post('/admin/auth-policy/validate', { mode });
+      await api.post('/admin/auth-policy/publish', { mode, reason });
+      toast.success('Đã kích hoạt chính sách xác thực mới');
+      policy.reload();
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  };
+  if (policy.loading) return <Spinner />;
+  if (policy.error) return <ErrorBox error={policy.error} onRetry={policy.reload} />;
+  return (
+    <div className="stack">
+      <div className="card stack">
+        <div className="row between">
+          <div><h3 className="row"><ShieldCheck size={18} /> Xác thực tài khoản</h3><p className="small muted mt-1">Email và số điện thoại luôn bắt buộc khi đăng ký.</p></div>
+          <Badge tone="green">v{policy.data?.active?.version} · {activeMode}</Badge>
+        </div>
+        <Field label="Điều kiện kích hoạt tài khoản">
+          <select className="select" value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="EMAIL_ONLY">Chỉ xác thực email</option>
+            <option value="PHONE_ONLY">Chỉ xác thực điện thoại</option>
+            <option value="EMAIL_AND_PHONE">Xác thực email và điện thoại</option>
+            <option value="EMAIL_OR_PHONE">Xác thực email hoặc điện thoại</option>
+          </select>
+        </Field>
+        {mode.includes('PHONE') && <div className="form-error">Chế độ dùng điện thoại chỉ có thể kích hoạt khi SMS provider đã sẵn sàng.</div>}
+        <Field label="Lý do thay đổi"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" onClick={publish} disabled={mode === activeMode || reason.trim().length < 3}>Kiểm tra & kích hoạt</AsyncButton></div>
+      </div>
+      <div className="card">
+        <h3 className="mb-2">Lịch sử phiên bản</h3>
+        <div className="list">{policy.data.versions.map((v) => <div className="list-item" key={v.id}><div className="grow"><b>v{v.version} · {v.value.mode}</b><div className="xs muted">{v.reason}</div></div><Badge tone={v.status === 'active' ? 'green' : 'gray'}>{v.status}</Badge></div>)}</div>
+      </div>
+    </div>
+  );
+}
+
+function SchoolVerificationPanel() {
+  const queue = useApi('/schools/admin/verifications?status=SUBMITTED');
+  const toast = useToast(); const errText = useErrorText();
+  const decide = async (item, action) => {
+    const reason = action === 'approve' ? 'Đã kiểm tra hồ sơ và thẩm quyền' : window.prompt(action === 'reject' ? 'Lý do từ chối' : 'Nội dung cần bổ sung');
+    if (action !== 'approve' && !reason) return;
+    try { await api.post(`/schools/admin/verifications/${item.id}/decision`, { action, reason, version: Number(item.row_version) }); toast.success('Đã xử lý yêu cầu'); queue.reload(); }
+    catch (e) { toast.error(errText(e)); }
+  };
+  if (queue.loading) return <Spinner/>; if (queue.error) return <ErrorBox error={queue.error} onRetry={queue.reload}/>;
+  return <div className="card list" style={{padding:'4px 12px'}}>{!queue.data?.length?<p className="small muted" style={{padding:12}}>Không có yêu cầu đang chờ.</p>:queue.data.map(v=><div className="list-item" key={v.id}><div className="grow"><div className="bold">{v.school_name}</div><div className="small muted">{v.address}</div><div className="xs muted">{v.requester_name} · {v.claimed_position}</div></div><div className="row-wrap"><button className="btn btn-sm" onClick={()=>decide(v,'request_info')}>Yêu cầu bổ sung</button><button className="btn btn-sm" onClick={()=>decide(v,'reject')}>Từ chối</button><button className="btn btn-primary btn-sm" onClick={()=>decide(v,'approve')}>Duyệt</button></div></div>)}</div>;
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -161,10 +241,18 @@ export default function AdminSystem() {
       {data.mail_failed_7d > 0 && <div className="form-error">{t('admin.mailFailed', { n: data.mail_failed_7d })}</div>}
       <Tabs value={tab} onChange={setTab} tabs={[
         { key: 'mail', label: 'Email', icon: Mail },
+        { key: 'sms', label: 'SMS', icon: Smartphone },
+        { key: 'limits', label: 'Hạn mức', icon: Gauge },
+        { key: 'auth', label: 'Xác thực', icon: Settings2 },
+        { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
         { key: 'orgs', label: t('admin.organizations'), icon: Building2 },
         { key: 'audit', label: t('admin.audit'), icon: ScrollText },
       ]} />
       {tab === 'mail' && <MailPanel stats={data} />}
+      {tab === 'sms' && <SmsPanel />}
+      {tab === 'limits' && <LimitsPanel />}
+      {tab === 'auth' && <AuthPolicyPanel />}
+      {tab === 'schools' && <SchoolVerificationPanel />}
       {tab === 'orgs' && <OrgPanel />}
       {tab === 'audit' && <AuditPanel />}
     </div>

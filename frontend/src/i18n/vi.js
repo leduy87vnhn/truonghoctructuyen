@@ -22,7 +22,7 @@ export default {
     login: 'Đăng nhập', logout: 'Đăng xuất', forgot: 'Quên mật khẩu?', noAccount: 'Chưa có tài khoản?', register: 'Đăng ký ngay',
     haveAccount: 'Đã có tài khoản?', registerTitle: 'Tạo tài khoản', registerSub: 'Miễn phí cho giáo viên và học sinh',
     iAmTeacher: 'Giáo viên', iAmStudent: 'Học sinh', fullName: 'Họ và tên', createAccount: 'Tạo tài khoản',
-    passwordHint: 'Tối thiểu 8 ký tự', checkEmail: 'Kiểm tra hộp thư của bạn',
+    passwordHint: 'Tối thiểu 12 ký tự', checkEmail: 'Kiểm tra hộp thư của bạn',
     checkEmailDesc: 'Chúng tôi đã gửi liên kết xác nhận tới {{email}}. Bấm vào liên kết để kích hoạt tài khoản.',
     resendVerification: 'Gửi lại email xác nhận', verificationResent: 'Nếu tài khoản tồn tại, email đã được gửi lại.',
     backToLogin: 'Quay lại đăng nhập', forgotTitle: 'Quên mật khẩu', forgotSub: 'Nhập email, chúng tôi sẽ gửi liên kết đặt lại mật khẩu',

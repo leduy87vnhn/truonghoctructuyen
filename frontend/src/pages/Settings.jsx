@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, LogOut, MailCheck, UserRound } from 'lucide-react';
+import { BellRing, KeyRound, LogOut, MailCheck, UserRound } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { AsyncButton, Avatar, Field, PageHead, useErrorText, useToast } from '../ui.jsx';
@@ -14,10 +14,26 @@ export default function Settings() {
   const [profile, setProfile] = useState({ fullName: user.full_name, phone: user.phone || '' });
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [pending, setPending] = useState(null);
+  const [contact, setContact] = useState({ email: '', challengeId: '', code: '', destination: '' });
+  const [pushEnabled, setPushEnabled] = useState(typeof Notification !== 'undefined' && Notification.permission === 'granted');
+
+  const enablePush = async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Trình duyệt không hỗ trợ Web Push');
+      const cfg = await api.get('/v1/web-push/config');
+      if (!cfg.enabled) throw new Error('Máy chủ chưa cấu hình VAPID');
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Bạn chưa cho phép thông báo');
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const bytes = Uint8Array.from(atob(cfg.publicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+      await api.post('/v1/web-push/subscriptions', sub.toJSON());
+      setPushEnabled(true); toast.success('Đã bật thông báo trên trình duyệt này.');
+    } catch (e) { toast.error(e.code ? errText(e) : e.message); }
+  };
 
   const saveProfile = async () => {
     try {
-      await api.patch('/auth/me', { fullName: profile.fullName, phone: profile.phone || null });
+      await api.patch('/auth/me', { fullName: profile.fullName });
       await refresh();
       toast.success(t('common.saved'));
     } catch (e) {
@@ -54,14 +70,26 @@ export default function Settings() {
           <input className="input" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} />
         </Field>
         <Field label={t('settings.phone')}>
-          <input className="input" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
+          <input className="input" value={profile.phone} readOnly disabled />
+          <span className="xs muted">Việc đổi số điện thoại cần xác thực liên hệ mới.</span>
         </Field>
         <AsyncButton className="btn btn-primary" onClick={saveProfile}>{t('common.save')}</AsyncButton>
       </div>
 
       <div className="card stack">
+        <h3 className="row"><MailCheck size={18} /> Thay đổi email đăng nhập</h3>
+        {!contact.challengeId ? <><p className="small muted">Email mới chỉ có hiệu lực sau khi nhập mã gửi tới chính địa chỉ đó.</p><Field label="Email mới"><input className="input" type="email" value={contact.email} onChange={e=>setContact({...contact,email:e.target.value})}/></Field><AsyncButton className="btn btn-soft" disabled={!contact.email.includes('@')} onClick={async()=>{try{const x=await api.post('/auth/contact-change/request',{kind:'email',value:contact.email});setContact(v=>({...v,challengeId:x.challengeId,destination:x.destination}));}catch(e){toast.error(errText(e));}}}>Gửi mã xác nhận</AsyncButton></>:<><div className="ai-box small">Mã đã gửi tới {contact.destination}</div><Field label="Mã 6 chữ số"><input className="input code-big" inputMode="numeric" maxLength={6} value={contact.code} onChange={e=>setContact({...contact,code:e.target.value.replace(/\D/g,'')})}/></Field><AsyncButton className="btn btn-primary" disabled={contact.code.length!==6} onClick={async()=>{try{await api.post('/auth/contact-change/confirm',{challengeId:contact.challengeId,code:contact.code});toast.success('Email đã đổi. Vui lòng đăng nhập lại.');await logout();}catch(e){toast.error(errText(e));}}}>Xác nhận thay đổi</AsyncButton></>}
+      </div>
+
+      <div className="card stack">
         <h3>{t('settings.language')}</h3>
         <LangSwitch />
+      </div>
+
+      <div className="card stack">
+        <h3 className="row"><BellRing size={18}/> Thông báo trình duyệt</h3>
+        <p className="small muted">Nhận nhắc lịch và thông báo lớp học ngay cả khi không mở trang.</p>
+        <AsyncButton className="btn btn-soft" onClick={enablePush} disabled={pushEnabled}>{pushEnabled ? 'Đã bật trên thiết bị này' : 'Bật thông báo'}</AsyncButton>
       </div>
 
       <div className="card stack">
@@ -83,7 +111,7 @@ export default function Settings() {
             <Field label={t('auth.confirmPassword')}>
               <input className="input" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
             </Field>
-            <AsyncButton className="btn btn-soft" onClick={changePw} disabled={!pw.currentPassword || pw.newPassword.length < 8}>
+            <AsyncButton className="btn btn-soft" onClick={changePw} disabled={!pw.currentPassword || pw.newPassword.length < 12}>
               {t('settings.sendConfirm')}
             </AsyncButton>
           </>

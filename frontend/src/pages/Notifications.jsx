@@ -1,44 +1,8 @@
+import { useState } from 'react';
+import { Bell, CheckCheck, Megaphone, Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { Bell, CheckCheck } from 'lucide-react';
 import { api } from '../api.js';
-import { Empty, ErrorBox, fmtDateTime, PageHead, Spinner, useApi } from '../ui.jsx';
+import { useAuth } from '../auth.jsx';
+import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 
-export default function Notifications() {
-  const { t, i18n } = useTranslation();
-  const { data, loading, error, reload } = useApi('/notifications');
-  const nav = useNavigate();
-  const open = async (n) => {
-    if (!n.read_at) await api.post(`/notifications/${n.id}/read`).catch(() => {});
-    if (n.link) nav(n.link);
-    else reload();
-  };
-  return (
-    <div className="stack" style={{ maxWidth: 760 }}>
-      <PageHead
-        title={t('nav.notifications')}
-        actions={data?.unread > 0 && (
-          <button className="btn btn-soft btn-sm" onClick={async () => { await api.post('/notifications/read-all'); reload(); }}>
-            <CheckCheck size={16} /> {t('notifications.readAll')}
-          </button>
-        )}
-      />
-      {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : !data.items.length ? (
-        <Empty icon={Bell} title={t('notifications.empty')} />
-      ) : (
-        <div className="card list" style={{ padding: '4px 12px' }}>
-          {data.items.map((n) => (
-            <div key={n.id} className="list-item clickable" onClick={() => open(n)}>
-              <span className="dot" style={{ background: n.read_at ? 'transparent' : 'var(--pink)' }} />
-              <div className="grow">
-                <div className={n.read_at ? '' : 'bold'}>{n.title}</div>
-                {n.body && <div className="small muted">{n.body}</div>}
-                <div className="xs muted mt-1">{fmtDateTime(n.created_at, i18n.language)}{n.workspace_name ? ` · ${n.workspace_name}` : ''}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
+export default function Notifications(){const{can}=useAuth(),inbox=useApi('/notifications'),campaigns=useApi(can('assignment.manage')?'/v1/notification-campaigns':null),classes=useApi(can('assignment.manage')?'/classes':null),[tab,setTab]=useState('inbox'),[form,setForm]=useState(null),[preview,setPreview]=useState(null),nav=useNavigate(),toast=useToast(),errText=useErrorText();const open=async n=>{if(!n.read_at)await api.post(`/notifications/${n.id}/read`).catch(()=>{});if(n.link)nav(n.link);else inbox.reload();};const create=async()=>{try{const c=await api.post('/v1/notification-campaigns',{classId:form.classId,title:form.title,body:form.body});const p=await api.post(`/v1/notification-campaigns/${c.id}/preview`);setForm({...form,id:c.id});setPreview(p);}catch(e){toast.error(errText(e));}};const schedule=async()=>{try{await api.post(`/v1/notification-campaigns/${form.id}/schedule`,{previewHash:preview.previewHash,scheduledAt:null});toast.success('Đã xếp lịch gửi chiến dịch.');setForm(null);setPreview(null);campaigns.reload();}catch(e){toast.error(errText(e));}};return <div className="stack"><PageHead title="Thông báo" actions={tab==='inbox'&&inbox.data?.unread>0?<button className="btn btn-soft btn-sm" onClick={async()=>{await api.post('/notifications/read-all');inbox.reload();}}><CheckCheck size={16}/> Đọc tất cả</button>:tab==='campaigns'?<button className="btn btn-primary" onClick={()=>setForm({classId:classes.data?.[0]?.id||'',title:'',body:''})}><Plus size={16}/> Tạo chiến dịch</button>:null}/>{can('assignment.manage')&&<div className="tabs" style={{alignSelf:'flex-start'}}><button className={`tab ${tab==='inbox'?'active':''}`} onClick={()=>setTab('inbox')}>Hộp thư</button><button className={`tab ${tab==='campaigns'?'active':''}`} onClick={()=>setTab('campaigns')}>Chiến dịch</button></div>}{tab==='inbox'?(inbox.loading?<Spinner/>:inbox.error?<ErrorBox error={inbox.error} onRetry={inbox.reload}/>:!inbox.data?.items.length?<Empty icon={Bell} title="Chưa có thông báo"/>:<div className="card list">{inbox.data.items.map(n=><div key={n.id} className="list-item clickable" onClick={()=>open(n)}><span className="dot" style={{background:n.read_at?'transparent':'var(--pink)'}}/><div className="grow"><div className={n.read_at?'':'bold'}>{n.title}</div><div className="small muted">{n.body}</div><div className="xs muted">{fmtDateTime(n.created_at)}</div></div></div>)}</div>):(campaigns.loading?<Spinner/>:campaigns.error?<ErrorBox error={campaigns.error} onRetry={campaigns.reload}/>:!campaigns.data?.length?<Empty icon={Megaphone} title="Chưa có chiến dịch"/>:<div className="card list">{campaigns.data.map(c=><div className="list-item" key={c.id}><div className="grow"><b>{c.title}</b><div className="small muted">{c.class_name} · {fmtDateTime(c.created_at)}</div><div className="xs muted">Kênh ngoài ứng dụng: {c.delivered_count}/{c.delivery_count}; lỗi {c.failed_count}</div></div><Badge tone={c.status==='SENT'?'green':c.status==='CANCELLED'?'red':'yellow'}>{c.status}</Badge></div>)}</div>)}<Modal open={!!form} onClose={()=>{setForm(null);setPreview(null);}} title="Chiến dịch thông báo">{form&&<div className="stack"><Field label="Lớp"><select className="select" value={form.classId} onChange={e=>setForm({...form,classId:e.target.value})} disabled={!!form.id}>{(classes.data||[]).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><Field label="Tiêu đề"><input className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})} disabled={!!form.id}/></Field><Field label="Nội dung"><textarea className="textarea" value={form.body} onChange={e=>setForm({...form,body:e.target.value})} disabled={!!form.id}/></Field>{preview&&<div className="ai-box">Có {preview.eligible} người nhận hợp lệ. Danh sách đã được chụp và khóa bằng mã xác nhận.</div>}<div className="modal-foot"><button className="btn" onClick={()=>setForm(null)}>Hủy</button>{preview?<AsyncButton className="btn btn-primary" onClick={schedule}>Xác nhận gửi</AsyncButton>:<AsyncButton className="btn btn-primary" onClick={create} disabled={!form.classId||!form.title.trim()||!form.body.trim()}>Xem trước người nhận</AsyncButton>}</div></div>}</Modal></div>;}

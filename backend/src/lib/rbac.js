@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   'grade.lock': 'Khóa / mở khóa điểm',
   'report.view': 'Xem báo cáo lớp',
   'report.view_org': 'Xem báo cáo toàn tổ chức',
+  'notification.manage': 'Tạo và gửi chiến dịch thông báo lớp',
   'ai.use': 'Sử dụng trợ lý AI',
   'content.share': 'Sao chép học liệu vào không gian khác',
   'portal.student': 'Cổng học sinh',
@@ -36,7 +37,7 @@ export const SYSTEM_ROLES = {
     permissions: [
       'class.create', 'class.view_all', 'class.manage_all', 'student.manage', 'student.export',
       'attendance.manage', 'material.manage', 'question.manage', 'exam.manage', 'exam.approve',
-      'assignment.manage', 'grade.update', 'grade.lock', 'report.view', 'report.view_org', 'ai.use',
+      'assignment.manage', 'grade.update', 'grade.lock', 'report.view', 'report.view_org', 'notification.manage', 'ai.use',
       'content.share',
     ],
   },
@@ -44,7 +45,7 @@ export const SYSTEM_ROLES = {
     name: 'Giáo viên',
     permissions: [
       'student.manage', 'attendance.manage', 'material.manage', 'question.manage', 'exam.manage',
-      'assignment.manage', 'grade.update', 'report.view', 'ai.use', 'content.share',
+      'assignment.manage', 'grade.update', 'report.view', 'notification.manage', 'ai.use', 'content.share',
     ],
   },
   assistant: {

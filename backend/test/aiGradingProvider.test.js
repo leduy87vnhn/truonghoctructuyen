@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from'node:assert/strict';import{deterministicGrade}from'../src/lib/aiGradingProvider.js';
+test('fake grading adapter is deterministic and never exceeds max points',()=>{const input=[{id:'a',answerKey:{text:'4'},answer:{text:'4'},maxPoints:2},{id:'b',answerKey:{text:'x'},answer:{text:'y'},maxPoints:3}];const a=deterministicGrade(input),b=deterministicGrade(input);assert.deepEqual(a,b);assert.equal(a[0].score,2);assert.equal(a[1].score,0);assert.ok(a.every((x,i)=>x.score<=input[i].maxPoints));});

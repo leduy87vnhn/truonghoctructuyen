@@ -34,6 +34,8 @@ export function errorHandler(err, req, res, _next) {
   if (err?.code === '22P02') return res.status(400).json({ code: 'INVALID_ID', message: 'Invalid identifier' });
   if (err?.code === '23505') return res.status(409).json({ code: 'DUPLICATE', message: err.detail || 'Duplicate' });
   if (err?.code === '23503') return res.status(409).json({ code: 'IN_USE', message: 'Referenced by other data' });
+  if (err?.code === 'P0001' && err.message === 'AI_QUOTA_EXCEEDED') return res.status(429).json({ code: 'AI_QUOTA_EXCEEDED', message: err.message });
+  if (err?.code === 'P0001' && err.message === 'FEATURE_NOT_INCLUDED') return res.status(403).json({ code: 'FEATURE_NOT_INCLUDED', message: err.message });
   if (err?.name === 'MulterError') {
     return res.status(400).json({ code: err.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR', message: err.message });
   }

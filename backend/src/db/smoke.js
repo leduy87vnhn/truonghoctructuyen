@@ -71,7 +71,7 @@ try {
   // ---- Quản trị hệ thống & email ----
   ws = null;
   token = null;
-  const adminLogin = await call('POST', '/auth/login', { email: 'admin@teacher.local', password: 'Admin@123' }).catch(() => null);
+  const adminLogin = await call('POST', '/auth/login', { email: 'admin@lophoctructuyen.com.vn', password: 'Admin@123' }).catch(() => null);
   if (adminLogin) {
     token = adminLogin.token;
     if (adminLogin.user.must_change_password) {
@@ -81,7 +81,7 @@ try {
       token = (await call('POST', '/auth/change-password', { currentPassword: 'Admin@123', newPassword: 'Admin@12345' })).token;
     }
   } else {
-    token = (await call('POST', '/auth/login', { email: 'admin@teacher.local', password: 'Admin@12345' })).token;
+    token = (await call('POST', '/auth/login', { email: 'admin@lophoctructuyen.com.vn', password: 'Admin@12345' })).token;
   }
   console.log('admin stats', JSON.stringify(await call('GET', '/admin/stats')));
   const email = `gv${Date.now()}@demo.vn`;

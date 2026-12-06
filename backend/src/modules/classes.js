@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
-import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
+import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { classScope, getAccessibleClass } from '../lib/access.js';
 import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
@@ -35,6 +36,11 @@ router.get('/', async (req, res) => {
 
 const classSchema = z.object({
   name: z.string().trim().min(1).max(100),
+  schoolMode: z.enum(['INDEPENDENT','UNLINKED','LINKED']).optional(),
+  schoolId: z.string().uuid().nullish(),
+  schoolName: z.string().trim().max(250).nullish(),
+  academicYearId: z.string().uuid().nullish(),
+  classCode: z.string().trim().max(100).nullish(),
   subject: z.string().trim().max(100).nullish(),
   gradeLevel: z.string().trim().max(50).nullish(),
   schoolYear: z.string().trim().max(20).nullish(),
@@ -54,10 +60,20 @@ async function uniqueJoinCode(db) {
 router.post('/', requirePerm('class.create'), async (req, res) => {
   const d = validate(classSchema, req.body);
   const cls = await tx(async (c) => {
+    const mode = d.schoolMode || (d.schoolId ? 'LINKED' : d.schoolName ? 'UNLINKED' : 'INDEPENDENT');
+    if (mode === 'LINKED' && !d.schoolId) throw badRequest('SCHOOL_REQUIRED');
+    if (mode === 'UNLINKED' && !d.schoolName) throw badRequest('SCHOOL_NAME_REQUIRED');
+    if (d.academicYearId) {
+      const year = await c.query(`SELECT 1 FROM academic_years WHERE id=$1 AND (workspace_id=$2 OR school_id=$3)`, [d.academicYearId,req.ws.id,d.schoolId||null]);
+      if (!year.rows[0]) throw badRequest('YEAR_SCOPE_MISMATCH');
+    }
+    const classCode = d.classCode || d.name;
     const { rows } = await c.query(
-      `INSERT INTO classes(workspace_id, name, subject, grade_level, school_year, description, color, join_code, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [req.ws.id, d.name, d.subject ?? null, d.gradeLevel ?? null, d.schoolYear ?? null, d.description ?? null, d.color ?? null, await uniqueJoinCode(c), req.user.id],
+      `INSERT INTO classes(workspace_id,name,subject,grade_level,school_year,description,color,join_code,created_by,
+        school_id,school_name_snapshot,school_link_status,academic_year_id,class_code_norm)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,upper(trim($14))) RETURNING *`,
+      [req.ws.id,d.name,d.subject??null,d.gradeLevel??null,d.schoolYear??null,d.description??null,d.color??null,await uniqueJoinCode(c),req.user.id,
+       mode==='LINKED'?d.schoolId:null,mode==='UNLINKED'?d.schoolName:null,mode,d.academicYearId||null,classCode],
     );
     // Trong không gian cá nhân hoặc khi người tạo là giáo viên: tự gán làm GV chủ nhiệm lớp
     if (req.ws.type === 'personal' || req.ws.role_key === 'teacher' || req.body.assignSelf !== false) {
@@ -108,7 +124,8 @@ router.patch('/:id', async (req, res) => {
   const { rows } = await query(
     `UPDATE classes SET name = COALESCE($2,name), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
             school_year = COALESCE($5,school_year), description = COALESCE($6,description), color = COALESCE($7,color),
-            archived = COALESCE($8,archived)
+            archived = COALESCE($8,archived), status=CASE WHEN COALESCE($8,archived) THEN 'ARCHIVED' ELSE status END,
+            row_version=row_version+1,updated_at=now()
       WHERE id = $1 RETURNING *`,
     [cls.id, d.name ?? null, d.subject ?? null, d.gradeLevel ?? null, d.schoolYear ?? null, d.description ?? null, d.color ?? null, d.archived ?? null],
   );
@@ -124,15 +141,84 @@ router.post('/:id/join-code', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   const cls = await getAccessibleClass(req, req.params.id, { manage: true });
-  const { rows } = await query('SELECT count(*) AS n FROM submissions s JOIN assignments a ON a.id = s.assignment_id WHERE a.class_id = $1', [cls.id]);
-  if (rows[0].n > 0) {
-    // Có dữ liệu bài làm: chỉ lưu trữ, không xóa
-    await query('UPDATE classes SET archived = true WHERE id = $1', [cls.id]);
-    return res.json({ archived: true });
-  }
-  await query('DELETE FROM classes WHERE id = $1', [cls.id]);
-  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'class.delete', entity: 'class', entityId: cls.id, data: { name: cls.name } });
-  res.json({ deleted: true });
+  await query(`UPDATE classes SET archived=true,status='ARCHIVED',row_version=row_version+1,updated_at=now() WHERE id=$1`,[cls.id]);
+  await audit(null,{workspaceId:req.ws.id,userId:req.user.id,action:'class.archive',entity:'class',entityId:cls.id,data:{name:cls.name}});
+  res.json({ archived:true });
+});
+
+router.get('/:id/subjects', async (req,res)=>{
+  const cls=await getAccessibleClass(req,req.params.id);
+  const {rows}=await query(`SELECT sc.id,sc.group_code,sc.status,sc.row_version,s.id AS subject_id,s.code,s.name
+    FROM subject_classes sc JOIN subjects s ON s.id=sc.subject_id WHERE sc.physical_class_id=$1 ORDER BY s.name`,[cls.id]);
+  res.json(rows);
+});
+
+router.post('/:id/subjects', async (req,res)=>{
+  const cls=await getAccessibleClass(req,req.params.id,{manage:true});
+  const d=validate(z.object({subjectId:z.string().uuid(),groupCode:z.string().trim().max(30).default('MAIN')}),req.body);
+  const {rows}=await query(`INSERT INTO subject_classes(physical_class_id,subject_id,group_code,created_by) VALUES($1,$2,upper($3),$4) RETURNING *`,[cls.id,d.subjectId,d.groupCode,req.user.id]);
+  res.status(201).json(rows[0]);
+});
+
+router.post('/:id/join-requests',async(req,res)=>{
+  const cls=(await query(`SELECT id FROM classes WHERE id=$1 AND workspace_id=$2 AND status='ACTIVE'`,[req.params.id,req.ws.id])).rows[0];
+  if(!cls)throw notFound('CLASS_NOT_FOUND');
+  const d=validate(z.object({role:z.enum(['MAIN_TEACHER','SUBJECT_TEACHER','ASSISTANT']),subjectClassId:z.string().uuid().nullish()}),req.body);
+  if(d.role==='SUBJECT_TEACHER'&&!d.subjectClassId)throw badRequest('SUBJECT_CLASS_REQUIRED');
+  const {rows}=await query(`INSERT INTO class_join_requests(physical_class_id,subject_class_id,requester_id,requested_role) VALUES($1,$2,$3,$4) RETURNING *`,[cls.id,d.subjectClassId||null,req.user.id,d.role]);
+  res.status(201).json(rows[0]);
+});
+
+router.get('/:id/join-requests',async(req,res)=>{
+  const cls=await getAccessibleClass(req,req.params.id,{manage:true});
+  const status=String(req.query.status||'PENDING');
+  const {rows}=await query(`SELECT r.*,u.full_name,u.email,s.name subject_name
+    FROM class_join_requests r JOIN users u ON u.id=r.requester_id
+    LEFT JOIN subject_classes sc ON sc.id=r.subject_class_id LEFT JOIN subjects s ON s.id=sc.subject_id
+    WHERE r.physical_class_id=$1 AND ($2='' OR r.status=$2) ORDER BY r.created_at`,[cls.id,status]);
+  res.json(rows);
+});
+
+router.post('/join-requests/:requestId/decision',requirePerm('class.manage_all'),async(req,res)=>{
+  const d=validate(z.object({decision:z.enum(['approve','reject']),reason:z.string().trim().max(1000).default(''),version:z.number().int().positive()}),req.body);
+  const out=await tx(async(c)=>{const jr=(await c.query(`SELECT r.*,cl.workspace_id FROM class_join_requests r JOIN classes cl ON cl.id=r.physical_class_id WHERE r.id=$1 FOR UPDATE`,[req.params.requestId])).rows[0];
+    if(!jr||jr.workspace_id!==req.ws.id)throw notFound('JOIN_REQUEST_NOT_FOUND');if(jr.status!=='PENDING'||Number(jr.row_version)!==d.version)throw conflict('JOIN_REQUEST_STATE_INVALID');
+    if(d.decision==='approve'){if(jr.subject_class_id){const person=(await c.query(`SELECT person_id FROM users WHERE id=$1`,[jr.requester_id])).rows[0];await c.query(`INSERT INTO subject_teacher_assignments(subject_class_id,teacher_id,role) VALUES($1,$2,$3)`,[jr.subject_class_id,person.person_id,jr.requested_role==='ASSISTANT'?'ASSISTANT':'SUBJECT_TEACHER']);}else await c.query(`INSERT INTO class_teachers(class_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT(class_id,user_id) DO UPDATE SET role=excluded.role`,[jr.physical_class_id,jr.requester_id,jr.requested_role==='ASSISTANT'?'assistant':'main']);}
+    return(await c.query(`UPDATE class_join_requests SET status=$2,reason=$3,decided_by=$4,decided_at=now(),row_version=row_version+1 WHERE id=$1 RETURNING *`,[jr.id,d.decision==='approve'?'APPROVED':'REJECTED',d.reason||null,req.user.id])).rows[0];});res.json(out);
+});
+
+router.post('/transfers',requirePerm('student.manage'),async(req,res)=>{
+  const d=validate(z.object({enrollmentId:z.string().uuid(),targetClassId:z.string().uuid(),effectiveOn:z.string().date(),reason:z.string().trim().max(1000).default('')}),req.body);
+  await getAccessibleClass(req,d.targetClassId,{manage:true});const source=(await query(`SELECT c.id FROM class_enrollments e JOIN classes c ON c.id=e.class_id WHERE e.id=$1 AND c.workspace_id=$2 AND e.status='active'`,[d.enrollmentId,req.ws.id])).rows[0];if(!source)throw notFound('ENROLLMENT_NOT_FOUND');await getAccessibleClass(req,source.id,{manage:true});
+  const {rows}=await query(`INSERT INTO class_transfer_requests(source_enrollment_id,target_class_id,effective_on,requested_by,reason) VALUES($1,$2,$3,$4,$5) RETURNING *`,[d.enrollmentId,d.targetClassId,d.effectiveOn,req.user.id,d.reason||null]);res.status(201).json(rows[0]);
+});
+
+router.get('/transfers/queue',requirePerm('student.manage'),async(req,res)=>{
+  const status=String(req.query.status||'PENDING');
+  const {rows}=await query(`SELECT tr.*,s.full_name student_name,s.student_code,src.name source_class_name,dst.name target_class_name
+    FROM class_transfer_requests tr JOIN class_enrollments e ON e.id=tr.source_enrollment_id
+    JOIN students s ON s.id=e.student_id JOIN classes src ON src.id=e.class_id JOIN classes dst ON dst.id=tr.target_class_id
+    WHERE src.workspace_id=$1 AND dst.workspace_id=$1 AND ($2='' OR tr.status=$2) ORDER BY tr.created_at`,[req.ws.id,status]);
+  res.json(rows);
+});
+
+router.post('/transfers/:requestId/approve',requirePerm('student.manage'),async(req,res)=>{
+  const d=validate(z.object({version:z.number().int().positive()}),req.body);const result=await tx(async(c)=>{const tr=(await c.query(`SELECT tr.*,e.student_id,e.class_id source_class_id,src.workspace_id FROM class_transfer_requests tr JOIN class_enrollments e ON e.id=tr.source_enrollment_id JOIN classes src ON src.id=e.class_id WHERE tr.id=$1 FOR UPDATE`,[req.params.requestId])).rows[0];
+    if(!tr||tr.workspace_id!==req.ws.id)throw notFound('TRANSFER_NOT_FOUND');if(tr.status!=='PENDING'||Number(tr.row_version)!==d.version)throw conflict('TRANSFER_STATE_INVALID');
+    await getAccessibleClass(req,tr.source_class_id,{manage:true,db:c});await getAccessibleClass(req,tr.target_class_id,{manage:true,db:c});
+    await c.query(`UPDATE class_enrollments SET status='transferred',ended_on=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`,[tr.source_enrollment_id,tr.effective_on]);
+    const enrollment=(await c.query(`INSERT INTO class_enrollments(class_id,student_id,started_on) VALUES($1,$2,$3) RETURNING *`,[tr.target_class_id,tr.student_id,tr.effective_on])).rows[0];
+    await c.query(`UPDATE class_transfer_requests SET status='APPROVED',approved_by=$2,decided_at=now(),row_version=row_version+1 WHERE id=$1`,[tr.id,req.user.id]);return enrollment;});res.json(result);
+});
+
+router.post('/:id/rollover',requirePerm('class.create'),async(req,res)=>{
+  const source=await getAccessibleClass(req,req.params.id,{manage:true});const d=validate(z.object({targetYearId:z.string().uuid(),code:z.string().trim().min(1).max(100),name:z.string().trim().min(1).max(100),selectedStudentIds:z.array(z.string().uuid()).max(1000),idempotencyKey:z.string().min(8).max(200)}),req.body);
+  const target=await tx(async(c)=>{const prior=await c.query(`SELECT cl.* FROM class_clone_batches b JOIN classes cl ON cl.id=b.target_class_id WHERE b.actor_user_id=$1 AND b.idempotency_key=$2`,[req.user.id,d.idempotencyKey]);if(prior.rows[0])return prior.rows[0];
+    const year=(await c.query(`SELECT * FROM academic_years WHERE id=$1 AND (workspace_id=$2 OR school_id=$3)`,[d.targetYearId,req.ws.id,source.school_id])).rows[0];if(!year)throw badRequest('YEAR_SCOPE_MISMATCH');
+    const cl=(await c.query(`INSERT INTO classes(workspace_id,name,grade_level,description,color,join_code,created_by,school_id,school_name_snapshot,school_link_status,academic_year_id,class_code_norm,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,upper(trim($12)),'ACTIVE') RETURNING *`,[req.ws.id,d.name,source.grade_level,source.description,source.color,await uniqueJoinCode(c),req.user.id,source.school_id,source.school_name_snapshot,source.school_link_status,d.targetYearId,d.code])).rows[0];
+    const batch=(await c.query(`INSERT INTO class_clone_batches(source_class_id,target_class_id,actor_user_id,source_roster_version,idempotency_key) VALUES($1,$2,$3,$4,$5) RETURNING id`,[source.id,cl.id,req.user.id,source.row_version,d.idempotencyKey])).rows[0];
+    for(const sid of [...new Set(d.selectedStudentIds)]){const ok=(await c.query(`SELECT 1 FROM class_enrollments WHERE class_id=$1 AND student_id=$2 AND status='active'`,[source.id,sid])).rows[0];if(!ok)throw conflict('ROSTER_STALE');await c.query(`INSERT INTO class_enrollments(class_id,student_id) VALUES($1,$2)`,[cl.id,sid]);await c.query(`INSERT INTO class_clone_items(batch_id,student_id,action) VALUES($1,$2,'KEEP')`,[batch.id,sid]);}
+    await c.query(`INSERT INTO class_teachers(class_id,user_id,role) VALUES($1,$2,'main')`,[cl.id,req.user.id]);return cl;});res.status(201).json(target);
 });
 
 // ----- Phân công giáo viên -----
@@ -205,19 +291,24 @@ async function upsertAndEnroll(db, wsId, classId, s) {
   if (existing.rows[0]) {
     studentId = existing.rows[0].id;
   } else {
+    const person = await db.query(
+      `INSERT INTO persons(full_name,birth_date,origin_workspace_id) VALUES($1,$2,$3) RETURNING id`,
+      [s.full_name, s.dob || null, wsId],
+    );
     const { rows } = await db.query(
-      `INSERT INTO students(workspace_id, student_code, full_name, dob, gender, guardian_name, guardian_phone, guardian_email, note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [wsId, code, s.full_name, s.dob || null, s.gender || null, s.guardian_name || null, s.guardian_phone || null, s.guardian_email || null, s.note || null],
+      `INSERT INTO students(workspace_id, person_id, student_code, full_name, dob, gender, guardian_name, guardian_phone, guardian_email, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [wsId, person.rows[0].id, code, s.full_name, s.dob || null, s.gender || null, s.guardian_name || null, s.guardian_phone || null, s.guardian_email || null, s.note || null],
     );
     studentId = rows[0].id;
     created = true;
   }
   await db.query(
     `INSERT INTO class_enrollments(class_id, student_id) VALUES ($1,$2)
-     ON CONFLICT (class_id, student_id) DO UPDATE SET status = 'active'`,
+     ON CONFLICT (class_id, student_id) WHERE status = 'active' DO UPDATE SET updated_at = now()`,
     [classId, studentId],
   );
+  await db.query(`UPDATE classes SET row_version=row_version+1,updated_at=now() WHERE id=$1`,[classId]);
   return { studentId, created };
 }
 
@@ -257,12 +348,16 @@ router.patch('/:id/students/:studentId', requirePerm('student.manage'), async (r
       d.guardianName ?? null, d.guardianPhone ?? null, d.guardianEmail || null, d.note ?? null, req.ws.id,
     ],
   );
+  if (rows[0] && (d.fullName !== undefined || d.dob !== undefined)) {
+    await query(`UPDATE persons SET full_name=COALESCE($2,full_name),birth_date=CASE WHEN $3::boolean THEN $4::date ELSE birth_date END,row_version=row_version+1,updated_at=now() WHERE id=$1`,
+      [rows[0].person_id,d.fullName??null,d.dob!==undefined,d.dob||null]);
+  }
   res.json(rows[0]);
 });
 
 router.delete('/:id/students/:studentId', requirePerm('student.manage'), async (req, res) => {
   const cls = await getAccessibleClass(req, req.params.id, { manage: true });
-  await query(`UPDATE class_enrollments SET status = 'left' WHERE class_id = $1 AND student_id = $2`, [cls.id, req.params.studentId]);
+  await query(`UPDATE class_enrollments SET status='left',ended_on=CURRENT_DATE,row_version=row_version+1,updated_at=now() WHERE class_id=$1 AND student_id=$2 AND status='active'`, [cls.id, req.params.studentId]);
   res.json({ ok: true });
 });
 
@@ -281,18 +376,30 @@ router.post('/:id/students/import', requirePerm('student.manage'), uploadSheet.s
   if (error) throw badRequest(error, 'Header row with "Họ tên" column not found');
   if (!rows.length) throw badRequest('NO_ROWS');
   if (rows.length > 1000) throw badRequest('TOO_MANY_ROWS');
-  const result = await tx(async (c) => {
-    let created = 0;
-    let enrolled = 0;
-    for (const r of rows) {
-      const x = await upsertAndEnroll(c, req.ws.id, cls.id, r);
-      enrolled++;
-      if (x.created) created++;
+  const preview = await tx(async(c)=>{
+    const normalized=[];
+    for(let i=0;i<rows.length;i++){
+      const r=rows[i]; const errors=[];
+      if(!r.full_name) errors.push('FULL_NAME_REQUIRED');
+      const matched=r.student_code?(await c.query(`SELECT id,person_id,full_name FROM students WHERE workspace_id=$1 AND student_code=$2`,[req.ws.id,r.student_code])).rows[0]:null;
+      const resolution=errors.length?'INVALID':matched?'MATCH':'NEW'; normalized.push({rowNo:i+1,data:r,errors,resolution,matched});
     }
-    return { total: rows.length, created, enrolled };
+    const hash=crypto.createHash('sha256').update(JSON.stringify({classId:cls.id,version:cls.row_version,rows:normalized.map(x=>x.data)})).digest('hex');
+    const batch=(await c.query(`INSERT INTO class_import_batches(physical_class_id,created_by,preview_hash,base_version,idempotency_key) VALUES($1,$2,$3,$4,$5) RETURNING *`,[cls.id,req.user.id,hash,cls.row_version,req.headers['idempotency-key']||null])).rows[0];
+    for(const x of normalized)await c.query(`INSERT INTO class_import_rows(batch_id,row_no,normalized_data,resolution,matched_person_id,errors) VALUES($1,$2,$3,$4,$5,$6)`,[batch.id,x.rowNo,JSON.stringify(x.data),x.resolution,x.matched?.person_id||null,JSON.stringify(x.errors)]);
+    return {batchId:batch.id,previewHash:hash,classVersion:Number(cls.row_version),total:rows.length,rows:normalized.map(x=>({rowNo:x.rowNo,...x.data,resolution:x.resolution,errors:x.errors,matchedName:x.matched?.full_name}))};
   });
-  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'student.import', entity: 'class', entityId: cls.id, data: result });
-  res.json(result);
+  res.status(201).json(preview);
+});
+
+router.post('/:id/students/imports/:batchId/commit',requirePerm('student.manage'),async(req,res)=>{
+  const cls=await getAccessibleClass(req,req.params.id,{manage:true});const d=validate(z.object({previewHash:z.string().length(64)}),req.body);
+  const result=await tx(async(c)=>{const batch=(await c.query(`SELECT * FROM class_import_batches WHERE id=$1 AND physical_class_id=$2 AND created_by=$3 FOR UPDATE`,[req.params.batchId,cls.id,req.user.id])).rows[0];
+    if(!batch||batch.status!=='PREVIEW'||batch.expires_at<new Date())throw conflict('IMPORT_PREVIEW_INVALID');if(batch.preview_hash!==d.previewHash||Number(batch.base_version)!==Number(cls.row_version))throw conflict('ROSTER_STALE');
+    const staged=(await c.query(`SELECT * FROM class_import_rows WHERE batch_id=$1 ORDER BY row_no`,[batch.id])).rows;if(staged.some(x=>x.resolution==='INVALID'||x.resolution==='CONFLICT'))throw conflict('IMPORT_CONFLICT');
+    let created=0;for(const row of staged){const x=await upsertAndEnroll(c,req.ws.id,cls.id,row.normalized_data);if(x.created)created++;}
+    await c.query(`UPDATE class_import_batches SET status='COMMITTED',committed_at=now() WHERE id=$1`,[batch.id]);return{total:staged.length,created,enrolled:staged.length};});
+  await audit(null,{workspaceId:req.ws.id,userId:req.user.id,action:'student.import.commit',entity:'class_import_batch',entityId:req.params.batchId,data:result});res.json(result);
 });
 
 // ================= ĐIỂM DANH =================

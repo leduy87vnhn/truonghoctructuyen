@@ -31,17 +31,20 @@ CREATE TABLE email_logs (
   to_email   text NOT NULL,
   subject    text NOT NULL,
   template   text,
-  status     text NOT NULL CHECK (status IN ('sent','failed','logged')),
+  category   text,
+  correlation_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  provider_message_id text,
+  status     text NOT NULL CHECK (status IN ('sent','failed','logged','disabled','dry_run')),
   error      text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX email_logs_created ON email_logs(created_at DESC);
 
 -- Tài khoản quản trị hệ thống mặc định
---   Email:    admin@teacher.local
+--   Email:    admin@lophoctructuyen.com.vn
 --   Mật khẩu: Admin@123   (bắt buộc đổi ở lần đăng nhập đầu tiên)
 -- Hãy đổi email thật của bạn trong màn hình Quản trị > Người dùng sau khi đăng nhập.
 INSERT INTO users (email, password_hash, full_name, account_type, locale, status, is_system_admin, email_verified_at, must_change_password)
-VALUES ('admin@teacher.local', '$2a$10$Qr3W0BFaT/Wj07ZU1AP3EO6bPEK4C.IErPOnp.w75aAQoAlcQqhDC', 'Quản trị hệ thống',
+VALUES ('admin@lophoctructuyen.com.vn', '$2a$10$Qr3W0BFaT/Wj07ZU1AP3EO6bPEK4C.IErPOnp.w75aAQoAlcQqhDC', 'Quản trị hệ thống',
         'teacher', 'vi', 'active', true, now(), true)
 ON CONFLICT (email) DO NOTHING;

@@ -15,8 +15,8 @@ services:
     image: boky/postfix:latest
     restart: unless-stopped
     environment:
-      ALLOWED_SENDER_DOMAINS: "ten-mien-cua-ban.vn"   # = MAIL_DOMAIN, phải trùng tên miền trong MAIL_FROM
-      HOSTNAME: "mail.ten-mien-cua-ban.vn"            # = MAIL_HOSTNAME, trùng bản ghi PTR (reverse DNS) của IP server
+      ALLOWED_SENDER_DOMAINS: "lophoctructuyen.com.vn"
+      HOSTNAME: "mail.lophoctructuyen.com.vn"
       DKIM_AUTOGENERATE: "true"                       # tự sinh khóa DKIM, ký mọi thư gửi đi
       # Không đặt RELAYHOST => Postfix gửi thẳng tới MX của người nhận
     ports:

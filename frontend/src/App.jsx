@@ -30,6 +30,14 @@ import StudentHome from './pages/student/StudentHome.jsx';
 import StudentAssignment from './pages/student/StudentAssignment.jsx';
 import StudentGrades from './pages/student/StudentGrades.jsx';
 import StudentClasses from './pages/student/StudentClasses.jsx';
+import Schools from './pages/Schools.jsx';
+import CalendarPage from './pages/Calendar.jsx';
+import ParentHome from './pages/parent/ParentHome.jsx';
+import ParentGrades from './pages/parent/ParentGrades.jsx';
+import ParentClasses from './pages/parent/ParentClasses.jsx';
+import ParentAssignment from './pages/parent/ParentAssignment.jsx';
+import Identity from './pages/Identity.jsx';
+import Subscription from './pages/Subscription.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -46,7 +54,7 @@ const EMAIL_ROUTES = (
 );
 
 export default function App() {
-  const { loading, user, isStudent, isAdmin, workspace } = useAuth();
+  const { loading, user, isStudent, isParent, isAdmin, workspace } = useAuth();
 
   if (loading) {
     return (
@@ -77,17 +85,18 @@ export default function App() {
     );
   }
 
-  if (isStudent) {
+  if (isStudent || isParent) {
     return (
       <Routes>
         {EMAIL_ROUTES}
         <Route element={<AppLayout student />}>
-          <Route path="/s" element={<StudentHome />} />
-          <Route path="/s/assignments/:id" element={<StudentAssignment />} />
-          <Route path="/s/grades" element={<StudentGrades />} />
-          <Route path="/s/classes" element={<StudentClasses />} />
+          <Route path="/s" element={isParent ? <ParentHome /> : <StudentHome />} />
+          <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
+          <Route path="/s/grades" element={isParent ? <ParentGrades /> : <StudentGrades />} />
+          <Route path="/s/classes" element={isParent ? <ParentClasses /> : <StudentClasses />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/subscription" element={<Subscription />} />
         </Route>
         <Route path="*" element={<Navigate to="/s" replace />} />
       </Routes>
@@ -104,6 +113,7 @@ export default function App() {
         <Route path="/invite/:token" element={<Invite />} />
         <Route path="/workspaces" element={<Workspaces />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/subscription" element={<Subscription />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/more" element={<More />} />
         {isAdmin && (
@@ -116,10 +126,13 @@ export default function App() {
           <>
             <Route path="/" element={<Dashboard />} />
             <Route path="/classes" element={<Classes />} />
+            <Route path="/schools" element={<Schools />} />
+            <Route path="/identity" element={<Identity />} />
             <Route path="/classes/:id" element={<ClassDetail />} />
             <Route path="/classes/:id/:tab" element={<ClassDetail />} />
             <Route path="/students" element={<Students />} />
             <Route path="/teaching" element={<Materials />} />
+            <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/questions" element={<Questions />} />
             <Route path="/exams" element={<Exams />} />
             <Route path="/exams/ai" element={<AIExamGenerator />} />
@@ -128,6 +141,7 @@ export default function App() {
             <Route path="/assignments/:id" element={<AssignmentDetail />} />
             <Route path="/grading" element={<Grading />} />
             <Route path="/grading/submissions/:id" element={<GradeSubmission />} />
+            <Route path="/grading/runs/:id" element={<GradeSubmission aiRun />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/ai" element={<AIAssistant />} />
             <Route path="/org" element={<Org />} />

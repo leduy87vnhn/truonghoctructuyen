@@ -1,16 +1,18 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
 import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { config } from '../config.js';
 import { authRequired, FULL_STAFF_PERMS, signToken } from '../middleware/auth.js';
 import { badRequest, conflict, unauthorized, validate } from '../lib/http.js';
 import { consumeEmailToken, issueEmailToken, throttle } from '../lib/emailTokens.js';
-import { sendMail } from '../lib/mailer.js';
+import { sendMail, sendRawMail } from '../lib/mailer.js';
+import { normalizeEmail, normalizePhone, policySatisfied } from '../lib/identity.js';
 
 const router = Router();
 
-export const passwordSchema = z.string().min(8, 'PASSWORD_TOO_SHORT').max(100);
+export const passwordSchema = z.string().min(12, 'PASSWORD_TOO_SHORT').max(100);
 
 export const publicUser = (u) => ({
   id: u.id,
@@ -19,6 +21,8 @@ export const publicUser = (u) => ({
   account_type: u.account_type,
   locale: u.locale,
   phone: u.phone,
+  email_verified_at: u.email_verified_at,
+  phone_verified_at: u.phone_verified_at,
   is_system_admin: u.is_system_admin,
   must_change_password: u.must_change_password,
 });
@@ -77,10 +81,21 @@ async function pendingInvites(email) {
 
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
 
+async function activeVerificationPolicy(db = { query }) {
+  const { rows } = await db.query(`SELECT version,value FROM system_config_versions WHERE config_key='auth.verification' AND status='active'`);
+  return { version: rows[0]?.version || 1, mode: rows[0]?.value?.mode || 'EMAIL_ONLY' };
+}
+
+router.get('/verification-policy', async (_req, res) => {
+  const policy = await activeVerificationPolicy();
+  res.json({ mode: policy.mode, email_required: true, phone_required: true, sms_ready: config.smsProviderReady });
+});
+
 // ================= Đăng ký / xác minh email =================
 
 const registerSchema = z.object({
   email: z.string().email().max(200),
+  phone: z.string().trim().min(9).max(20),
   password: passwordSchema,
   fullName: z.string().trim().min(1).max(120),
   accountType: z.enum(['teacher', 'student', 'parent']).default('teacher'),
@@ -89,17 +104,27 @@ const registerSchema = z.object({
 
 router.post('/register', async (req, res) => {
   const data = validate(registerSchema, req.body);
-  const email = data.email.toLowerCase();
-  const exists = await query('SELECT 1 FROM users WHERE email = $1', [email]);
-  if (exists.rows[0]) throw conflict('EMAIL_TAKEN', 'Email already registered');
+  const email = normalizeEmail(data.email);
+  const phone = normalizePhone(data.phone);
+  if (!phone) throw badRequest('PHONE_INVALID');
+  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR phone = $2', [email, phone]);
+  // Public registration intentionally returns one generic conflict.
+  if (exists.rows[0]) return res.status(202).json({ pending: true, email });
   const hash = await bcrypt.hash(data.password, 10);
-  const verify = config.requireEmailVerification;
+  const policy = await activeVerificationPolicy();
+  const verify = !policySatisfied(policy.mode, { email_verified_at: null, phone_verified_at: null });
 
   const user = await tx(async (c) => {
+    const person = await c.query(`INSERT INTO persons(full_name) VALUES ($1) RETURNING id`, [data.fullName]);
     const { rows } = await c.query(
-      `INSERT INTO users(email, password_hash, full_name, account_type, locale, status, email_verified_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [email, hash, data.fullName, data.accountType, data.locale, verify ? 'pending' : 'active', verify ? null : new Date()],
+      `INSERT INTO users(person_id,email,phone,password_hash,full_name,account_type,locale,status,email_verified_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [person.rows[0].id, email, phone, hash, data.fullName, data.accountType, data.locale, verify ? 'pending' : 'active', verify ? null : new Date()],
+    );
+    await c.query(
+      `INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source)
+       VALUES ($1,'email',$2,$2,$3,'account'),($1,'phone',$4,$4,NULL,'account')`,
+      [person.rows[0].id, email, verify ? null : new Date(), phone],
     );
     await ensurePersonalWorkspace(c, rows[0]);
     return rows[0];
@@ -107,7 +132,7 @@ router.post('/register', async (req, res) => {
 
   if (verify) {
     await issueEmailToken(user, 'verify_email');
-    return res.status(201).json({ pending: true, email: user.email });
+    return res.status(202).json({ pending: true, email: user.email });
   }
   res.status(201).json({ token: signToken(user), user: publicUser(user) });
 });
@@ -116,11 +141,15 @@ router.post('/verify-email', async (req, res) => {
   const { token } = validate(z.object({ token: z.string().min(10) }), req.body);
   const { user } = await consumeEmailToken(token, ['verify_email']);
   if (user.status === 'disabled') throw unauthorized('ACCOUNT_DISABLED');
+  const policy = await activeVerificationPolicy();
+  const canActivate = policySatisfied(policy.mode, { ...user, email_verified_at: new Date() });
   const { rows } = await query(
-    `UPDATE users SET status = 'active', email_verified_at = COALESCE(email_verified_at, now()), last_login_at = now() WHERE id = $1 RETURNING *`,
-    [user.id],
+    `UPDATE users SET status = CASE WHEN $2 THEN 'active' ELSE status END, email_verified_at = COALESCE(email_verified_at, now()), last_login_at = CASE WHEN $2 THEN now() ELSE last_login_at END WHERE id = $1 RETURNING *`,
+    [user.id, canActivate],
   );
+  await query(`UPDATE person_contacts SET verified_at=COALESCE(verified_at,now()) WHERE person_id=$1 AND kind='email' AND revoked_at IS NULL`, [rows[0].person_id]);
   // Xác minh xong đăng nhập luôn
+  if (!canActivate) return res.json({ pending: true, next: 'phone' });
   res.json({ token: signToken(rows[0]), user: publicUser(rows[0]) });
 });
 
@@ -138,19 +167,64 @@ router.post('/resend-verification', async (req, res) => {
 
 // ================= Đăng nhập =================
 
-const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+const loginSchema = z.object({ identifier: z.string().min(3).optional(), email: z.string().optional(), password: z.string().min(1) });
+
+const challengeHash = (id, code) => crypto.createHmac('sha256', config.otpSecret).update(`${id}:${code}`).digest('hex');
+
+async function issueAdminMfa(user) {
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const id = crypto.randomUUID();
+  await query(
+    `INSERT INTO auth_challenges(id,account_id,purpose,channel,destination_hash,secret_hash,max_attempts,expires_at)
+     VALUES ($1,$2,'admin_mfa','email',$3,$4,$5,now()+make_interval(secs => $6::int))`,
+    [id, user.id, crypto.createHash('sha256').update(user.email).digest('hex'), challengeHash(id, code), config.otpMaxAttempts, config.otpTtlSeconds],
+  );
+  const sent = await sendMail({ to: user.email, template: 'admin_mfa', locale: user.locale, data: { name: user.full_name, code } });
+  if (!sent) {
+    await query(`UPDATE auth_challenges SET consumed_at=now() WHERE id=$1`, [id]);
+    throw badRequest('MFA_DELIVERY_FAILED');
+  }
+  return id;
+}
 
 router.post('/login', async (req, res) => {
   const data = validate(loginSchema, req.body);
-  const { rows } = await query('SELECT * FROM users WHERE email = $1', [data.email.toLowerCase()]);
+  const identifier = data.identifier || data.email || '';
+  const email = normalizeEmail(identifier);
+  const phone = normalizePhone(identifier);
+  const { rows } = await query('SELECT * FROM users WHERE email = $1 OR ($2::text IS NOT NULL AND phone = $2)', [email, phone]);
   const user = rows[0];
   if (!user || !(await bcrypt.compare(data.password, user.password_hash))) {
     throw unauthorized('INVALID_CREDENTIALS', 'Wrong email or password');
   }
   if (user.status === 'disabled') throw unauthorized('ACCOUNT_DISABLED');
   if (user.status === 'pending') throw unauthorized('EMAIL_NOT_VERIFIED');
+  if (user.is_system_admin && config.requireAdminMfa) {
+    const challengeId = await issueAdminMfa(user);
+    return res.status(202).json({ mfa_required: true, challenge_id: challengeId, destination: `**${user.email.slice(-4)}` });
+  }
   await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
   res.json({ token: signToken(user), user: publicUser(user) });
+});
+
+router.post('/mfa/verify', async (req, res) => {
+  const d = validate(z.object({ challengeId: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }), req.body);
+  const result = await tx(async (c) => {
+    const q = await c.query(`SELECT * FROM auth_challenges WHERE id=$1 AND purpose='admin_mfa' FOR UPDATE`, [d.challengeId]);
+    const challenge = q.rows[0];
+    if (!challenge || challenge.consumed_at || new Date(challenge.expires_at) <= new Date()) return { error: 'MFA_INVALID' };
+    if (challenge.attempts >= challenge.max_attempts) return { error: 'MFA_LOCKED' };
+    if (!crypto.timingSafeEqual(Buffer.from(challenge.secret_hash), Buffer.from(challengeHash(challenge.id, d.code)))) {
+      await c.query('UPDATE auth_challenges SET attempts=attempts+1 WHERE id=$1', [challenge.id]);
+      return { error: 'MFA_INVALID' };
+    }
+    await c.query('UPDATE auth_challenges SET consumed_at=now() WHERE id=$1', [challenge.id]);
+    const u = await c.query(`UPDATE users SET last_login_at=now() WHERE id=$1 AND status='active' RETURNING *`, [challenge.account_id]);
+    if (!u.rows[0]?.is_system_admin) return { error: 'MFA_INVALID' };
+    return u.rows[0];
+  });
+  if (result.error) throw unauthorized(result.error);
+  res.json({ token: signToken(result), user: publicUser(result) });
 });
 
 router.get('/me', authRequired, async (req, res) => {
@@ -162,22 +236,37 @@ router.get('/me', authRequired, async (req, res) => {
   });
 });
 
+router.post('/logout', authRequired, async (req, res) => {
+  await query(`UPDATE users SET auth_version=auth_version+1 WHERE id=$1`, [req.user.id]);
+  res.status(204).end();
+});
+
+router.post('/logout-all', authRequired, async (req, res) => {
+  await query(`UPDATE users SET auth_version=auth_version+1 WHERE id=$1`, [req.user.id]);
+  await query(`UPDATE auth_sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1`, [req.user.id]);
+  res.status(204).end();
+});
+
 const profileSchema = z.object({
   fullName: z.string().trim().min(1).max(120).optional(),
   locale: z.enum(['vi', 'en']).optional(),
-  phone: z.string().trim().max(30).nullable().optional(),
 });
 
 router.patch('/me', authRequired, async (req, res) => {
   const d = validate(profileSchema, req.body);
   const { rows } = await query(
     `UPDATE users SET full_name = COALESCE($2, full_name), locale = COALESCE($3, locale),
-            phone = CASE WHEN $4::boolean THEN $5 ELSE phone END
+            row_version = row_version + 1
       WHERE id = $1 RETURNING *`,
-    [req.user.id, d.fullName ?? null, d.locale ?? null, d.phone !== undefined, d.phone ?? null],
+    [req.user.id, d.fullName ?? null, d.locale ?? null],
   );
+  if (d.fullName) await query(`UPDATE persons SET full_name=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`, [rows[0].person_id, d.fullName]);
   res.json({ user: publicUser(rows[0]) });
 });
+
+router.post('/contact-change/request',authRequired,async(req,res)=>{const d=validate(z.object({kind:z.enum(['email','phone']),value:z.string().trim().min(3).max(200)}),req.body);if(d.kind==='phone'&&!config.smsProviderReady)throw badRequest('SMS_PROVIDER_DISABLED');const value=d.kind==='email'?normalizeEmail(d.value):normalizePhone(d.value);if(!value)throw badRequest('CONTACT_INVALID');const exists=await query(`SELECT 1 FROM users WHERE id<>$1 AND (($2='email' AND email=$3) OR ($2='phone' AND phone=$3))`,[req.user.id,d.kind,value]);if(exists.rows[0])throw conflict('CONTACT_ALREADY_USED');const id=crypto.randomUUID(),code=String(crypto.randomInt(0,1000000)).padStart(6,'0');await query(`INSERT INTO auth_challenges(id,account_id,purpose,channel,destination_hash,secret_hash,payload,max_attempts,expires_at) VALUES($1,$2,'contact_change',$3,$4,$5,$6,$7,now()+make_interval(secs=>$8::int))`,[id,req.user.id,d.kind,crypto.createHash('sha256').update(value).digest('hex'),challengeHash(id,code),JSON.stringify({kind:d.kind,value}),config.otpMaxAttempts,config.otpTtlSeconds]);if(d.kind==='email')await sendRawMail({to:value,subject:'Xác nhận thay đổi email',body:`Mã xác nhận của bạn là: ${code}\nMã có hiệu lực trong ${Math.ceil(config.otpTtlSeconds/60)} phút.`,throwOnError:true});res.status(202).json({challengeId:id,destination:d.kind==='email'?`${value.slice(0,2)}***${value.slice(value.indexOf('@'))}`:`***${value.slice(-3)}`});});
+
+router.post('/contact-change/confirm',authRequired,async(req,res)=>{const d=validate(z.object({challengeId:z.string().uuid(),code:z.string().regex(/^\d{6}$/)}),req.body);const result=await tx(async c=>{const x=(await c.query(`SELECT * FROM auth_challenges WHERE id=$1 AND account_id=$2 AND purpose='contact_change' FOR UPDATE`,[d.challengeId,req.user.id])).rows[0];if(!x||x.consumed_at||new Date(x.expires_at)<=new Date())throw badRequest('CHALLENGE_INVALID');if(x.attempts>=x.max_attempts)throw badRequest('CHALLENGE_LOCKED');if(!crypto.timingSafeEqual(Buffer.from(x.secret_hash),Buffer.from(challengeHash(x.id,d.code)))){await c.query(`UPDATE auth_challenges SET attempts=attempts+1 WHERE id=$1`,[x.id]);throw badRequest('CHALLENGE_INVALID');}const{kind,value}=x.payload;const u=(await c.query(`SELECT * FROM users WHERE id=$1 FOR UPDATE`,[req.user.id])).rows[0];if(kind==='email')await c.query(`UPDATE users SET email=$2,email_verified_at=now(),auth_version=auth_version+1,row_version=row_version+1 WHERE id=$1`,[u.id,value]);else await c.query(`UPDATE users SET phone=$2,phone_verified_at=now(),auth_version=auth_version+1,row_version=row_version+1 WHERE id=$1`,[u.id,value]);await c.query(`UPDATE person_contacts SET revoked_at=now() WHERE person_id=$1 AND kind=$2 AND source='account' AND revoked_at IS NULL`,[u.person_id,kind]);await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES($1,$2,$3,$3,now(),'account')`,[u.person_id,kind,value]);await c.query(`UPDATE auth_challenges SET consumed_at=now() WHERE id=$1`,[x.id]);return{kind};});res.json({...result,sessionRevoked:true});});
 
 // ================= Mật khẩu =================
 

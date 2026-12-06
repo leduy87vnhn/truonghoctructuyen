@@ -1,0 +1,3 @@
+-- F07 report result and teacher-controlled support rules. Fold into greenfield baseline.
+ALTER TABLE analytics_report_jobs ADD COLUMN result jsonb;
+CREATE TABLE analytics_alert_rules(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE RESTRICT,subject_class_id uuid NOT NULL REFERENCES subject_classes(id) ON DELETE RESTRICT,kind text NOT NULL DEFAULT 'LOW_PUBLISHED_AVERAGE',threshold numeric(10,4) NOT NULL,enabled boolean NOT NULL DEFAULT true,created_by uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,row_version bigint NOT NULL DEFAULT 1,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(subject_class_id,kind));

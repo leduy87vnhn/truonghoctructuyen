@@ -46,8 +46,16 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
-  const login = async (email, password) => {
-    const r = await api.post('/auth/login', { email, password });
+  const login = async (identifier, password) => {
+    const r = await api.post('/auth/login', { identifier, password });
+    if (r.mfa_required) return r;
+    store.setToken(r.token);
+    await refresh();
+    return r.user;
+  };
+
+  const verifyMfa = async (challengeId, code) => {
+    const r = await api.post('/auth/mfa/verify', { challengeId, code });
     store.setToken(r.token);
     await refresh();
     return r.user;
@@ -68,7 +76,8 @@ export function AuthProvider({ children }) {
     await refresh();
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await api.post('/auth/logout').catch(() => {});
     store.setToken(null);
     store.setWs(null);
     setState({ loading: false, user: null, workspaces: [], invites: [] });
@@ -97,8 +106,10 @@ export function AuthProvider({ children }) {
     workspace,
     can: (p) => perms.has(p),
     isStudent: state.user?.account_type === 'student',
+    isParent: state.user?.account_type === 'parent',
     isAdmin: Boolean(state.user?.is_system_admin),
     login,
+    verifyMfa,
     register,
     loginWithToken,
     logout,

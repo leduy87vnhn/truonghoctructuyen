@@ -23,14 +23,19 @@ Mọi email đều ghi vào **Quản trị hệ thống → Hệ thống → Ema
 | `MAIL_FROM` | Người gửi hiển thị, ví dụ `"Teacher Workspace <no-reply@abc.vn>"` |
 | `MAIL_REPLY_TO` | Địa chỉ nhận khi người dùng bấm "Trả lời" (để trống = không đặt) |
 | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Chỉ dùng với `MAIL_PROVIDER=ses`, xem cách E |
-| `SES_CONFIGURATION_SET` | Tùy chọn, tên Configuration Set trên SES (theo dõi bounce/complaint) |
+| `SES_CONFIGURATION_SET` | Để trống trong đợt triển khai hiện tại. Luồng feedback bounce/complaint nằm trong backlog |
+| `SES_FROM_EMAIL`, `SES_FROM_NAME` | Địa chỉ và tên người gửi SES; ưu tiên hơn `MAIL_FROM` khi được đặt |
+| `SES_REPLY_TO_EMAIL` | Hộp thư có người theo dõi để nhận phản hồi; ưu tiên hơn `MAIL_REPLY_TO` |
+| `SES_EMAIL_ENABLED` | Phải là `true` mới cho phép SES gửi thật; mặc định `false` |
+| `SES_DRY_RUN` | `true` ghi nhận nhưng tuyệt đối không gọi SES; mặc định `true` |
+| `SES_DAILY_SEND_LIMIT` | Giới hạn gửi SES mỗi ngày ở tầng ứng dụng; mặc định `100` |
 | `SMTP_HOST` | Máy chủ SMTP. **Để trống (và không đặt `MAIL_PROVIDER`) → không gửi thật**, nội dung email in ra log backend |
 | `SMTP_PORT` | `465` (SSL) hoặc `587` (STARTTLS) |
 | `SMTP_SECURE` | `true` cho cổng 465, `false` cho 587 / 25 / 2525 |
 | `SMTP_USER`, `SMTP_PASS` | Tài khoản đăng nhập SMTP (để trống nếu server không yêu cầu) |
 | `SMTP_ALLOW_SELF_SIGNED` | `true` chỉ khi mail server nội bộ dùng chứng chỉ tự ký |
 | `REQUIRE_EMAIL_VERIFICATION` | `true`: tài khoản tự đăng ký phải bấm link xác minh mới đăng nhập được |
-| `APP_URL` | Địa chỉ web, dùng để tạo link trong email (`http://103.116.104.4:8602`) |
+| `APP_URL` | `https://lophoctructuyen.com.vn` — địa chỉ chuẩn dùng để tạo link trong email |
 
 ## 2. Chọn cách gửi
 
@@ -89,11 +94,11 @@ Dùng [docker-compose.mail.yml](../docker-compose.mail.yml): Postfix chạy ngay
    | TXT (SPF) | `@` | `v=spf1 ip4:103.116.104.4 -all` |
    | TXT (DKIM) | `mail._domainkey` | khóa do container sinh ra (bước 3 bên dưới) |
    | TXT (DMARC) | `_dmarc` | `v=DMARC1; p=none` |
-   | PTR (reverse DNS) | `103.116.104.4` → `mail.<ten-mien>` | **đặt ở nhà cung cấp IP / nhà mạng**, không phải ở DNS tên miền |
+   | PTR (reverse DNS) | `103.116.104.4` → `mail.lophoctructuyen.com.vn` | **đặt ở nhà cung cấp IP / nhà mạng**, không phải ở DNS tên miền |
 
 **Các bước**
 1. Cài Docker trên máy ảo: `curl -fsSL https://get.docker.com | sudo sh`
-2. Sửa trong `docker-compose.mail.yml`: `ALLOWED_SENDER_DOMAINS` = tên miền, `HOSTNAME` = `mail.<ten-mien>`.
+2. `docker-compose.mail.yml` đã đặt `ALLOWED_SENDER_DOMAINS=lophoctructuyen.com.vn` và `HOSTNAME=mail.lophoctructuyen.com.vn`.
 3. Chạy và lấy khóa DKIM:
    ```bash
    docker compose -f docker-compose.mail.yml up -d
@@ -108,7 +113,7 @@ Dùng [docker-compose.mail.yml](../docker-compose.mail.yml): Postfix chạy ngay
    SMTP_USER=
    SMTP_PASS=
    SMTP_ALLOW_SELF_SIGNED=true
-   MAIL_FROM="Teacher Workspace <no-reply@ten-mien-cua-ban.vn>"
+   MAIL_FROM="Lớp Học Trực Tuyến <no-reply@lophoctructuyen.com.vn>"
    ```
    Tên miền trong `MAIL_FROM` phải trùng `ALLOWED_SENDER_DOMAINS`.
 5. `pm2 restart teacher-api` → gửi thử tới địa chỉ do https://www.mail-tester.com cung cấp để xem điểm (≥ 8/10 là ổn).
@@ -152,7 +157,7 @@ Nên thêm cho tên miền (trong DNS):
 Tài khoản SES mới ở **Sandbox**: chỉ gửi được **tới** các địa chỉ đã xác minh, tối đa 200 thư/ngày. Để gửi cho mọi người dùng: **SES → Account dashboard → Request production access**:
 
 - Mail type: **Transactional**
-- Website URL: `http://103.116.104.4:8602` (hoặc tên miền)
+- Website URL: `https://lophoctructuyen.com.vn`
 - Mô tả cách dùng, ví dụ: *"System notifications for an education web app: account verification, password reset, password-changed alerts, organization invitations. Only sent to registered users as a result of their own actions. Bounces and complaints are monitored; no marketing emails."*
 
 AWS thường duyệt trong khoảng 24 giờ. Trong lúc chờ, vẫn thử được bằng cách gửi tới địa chỉ đã xác minh ở bước 1.
@@ -185,9 +190,13 @@ MAIL_PROVIDER=ses
 AWS_REGION=ap-southeast-1
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
-MAIL_FROM="Truong hoc truc tuyen <no-reply@truonghoc.vn>"
+SES_FROM_EMAIL=no-reply@lophoctructuyen.com.vn
+SES_FROM_NAME=Lớp Học Trực Tuyến
 # tùy chọn: hộp thư nhận khi người dùng bấm Trả lời
-MAIL_REPLY_TO=hotro@truonghoc.vn
+SES_REPLY_TO_EMAIL=hotro@lophoctructuyen.com.vn
+SES_EMAIL_ENABLED=false
+SES_DRY_RUN=true
+SES_DAILY_SEND_LIMIT=100
 ```
 
 `MAIL_FROM` phải thuộc tên miền hoặc địa chỉ đã **Verified** ở bước 1, và `AWS_REGION` phải đúng region đã xác minh. Sau đó:
@@ -200,6 +209,14 @@ pm2 logs teacher-api --lines 20 --nostream
 Rồi gửi thử theo mục 3. Trang **Quản trị hệ thống → Hệ thống** sẽ hiện `SES Amazon SES (ap-southeast-1)`.
 
 Cập nhật code có Amazon SES lần đầu: `bash deploy/update.sh` sẽ tự cài thêm thư viện `@aws-sdk/client-sesv2`.
+
+#### Hạn mức chi phí và kiểm thử
+
+- `SES_DAILY_SEND_LIMIT`, `SMS_DAILY_SEND_LIMIT` và `OPENAI_DAILY_REQUEST_LIMIT` là trần cứng toàn hệ thống trong ENV. Giá trị `0` nghĩa là không giới hạn.
+- Dev Admin cấu hình hạn mức nhỏ hơn theo từng loại thông báo/tác vụ tại **Hệ thống → Hạn mức**. Database không thể nới vượt trần ENV.
+- Bộ đếm được giữ nguyên tử trong PostgreSQL theo ngày, kênh và category; trần ENV còn được kiểm tra trên tổng sử dụng của cả kênh.
+- **Hệ thống → Email** và **Hệ thống → SMS** có màn hình gửi thử riêng. Dry-run/disabled không gọi nhà cung cấp thật.
+- SMS thật dùng adapter HTTP tổng quát qua `SMS_PROVIDER=http`, `SMS_API_URL` và `SMS_API_TOKEN`; cần ánh xạ đúng hợp đồng API của nhà cung cấp được chọn trước khi bật.
 
 #### Lỗi thường gặp với SES
 

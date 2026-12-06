@@ -5,6 +5,7 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
+import { reserveDailyUsage } from './dailyLimits.js';
 
 // Dựng thư MIME đầy đủ (HTML + text, tiêu đề tiếng Việt) bằng nodemailer, rồi gửi nguyên khối qua SES API.
 function createSesTransport() {
@@ -30,10 +31,17 @@ function createSesTransport() {
   };
 }
 
+export function mailRuntimeState(mail = config.mail) {
+  if (mail.provider !== 'ses') return { sends: mail.provider === 'smtp', status: mail.provider === 'smtp' ? 'sent' : 'logged' };
+  if (!mail.sesEnabled) return { sends: false, status: 'disabled' };
+  if (mail.sesDryRun) return { sends: false, status: 'dry_run' };
+  return { sends: true, status: 'sent' };
+}
+
 let transport = null;
 function getTransport() {
   if (transport) return transport;
-  if (config.mail.provider === 'ses') {
+  if (config.mail.provider === 'ses' && mailRuntimeState().sends) {
     transport = createSesTransport();
   } else if (config.mail.provider === 'smtp') {
     transport = nodemailer.createTransport({
@@ -49,15 +57,20 @@ function getTransport() {
   return transport;
 }
 
-export const mailConfigured = () => config.mail.provider !== 'console';
+export const mailConfigured = () => mailRuntimeState().sends;
 
 /** Mô tả ngắn cho trang quản trị, vd. "Amazon SES (ap-southeast-1)" */
 export const mailProviderLabel = () =>
-  config.mail.provider === 'ses' ? `Amazon SES (${config.mail.sesRegion})`
+  config.mail.provider === 'ses' ? `Amazon SES (${config.mail.sesRegion || 'chưa đặt region'})${!config.mail.sesEnabled ? ' — đã tắt' : config.mail.sesDryRun ? ' — dry-run' : ''}`
     : config.mail.provider === 'smtp' ? `SMTP ${config.smtp.host}:${config.smtp.port}`
       : null;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+async function enforceSesDailyLimit(category) {
+  if (config.mail.provider !== 'ses' || !mailRuntimeState().sends) return;
+  await reserveDailyUsage({ channel: 'EMAIL', category, environmentMaximum: config.mail.sesDailySendLimit });
+}
 
 function layout({ title, lines, button, footer }) {
   return `<!doctype html><html><body style="margin:0;background:#f5f6fb;font-family:Segoe UI,Roboto,Arial,sans-serif;color:#1c2033">
@@ -108,6 +121,12 @@ const T = {
       title: `Chào ${d.name},`,
       lines: ['Mật khẩu tài khoản Teacher Workspace của bạn vừa được thay đổi. Tất cả phiên đăng nhập cũ đã bị đăng xuất.', 'Nếu không phải bạn thực hiện, hãy dùng chức năng "Quên mật khẩu" ngay hoặc liên hệ quản trị viên.'],
     }),
+    admin_mfa: (d) => ({
+      subject: 'Mã xác thực quản trị',
+      title: `Chào ${d.name},`,
+      lines: [`Mã xác thực đăng nhập quản trị của bạn là: ${d.code}`, 'Không chia sẻ mã này với bất kỳ ai.'],
+      footer: 'Mã có hiệu lực trong 5 phút. Nếu không phải bạn đăng nhập, hãy đổi mật khẩu ngay.',
+    }),
     workspace_invite: (d) => ({
       subject: `Lời mời tham gia ${d.workspace}`,
       title: 'Bạn có một lời mời mới',
@@ -150,6 +169,12 @@ const T = {
       title: `Hi ${d.name},`,
       lines: ['Your Teacher Workspace password was just changed and all other sessions were signed out.', 'If this was not you, use "Forgot password" immediately or contact your administrator.'],
     }),
+    admin_mfa: (d) => ({
+      subject: 'Administrator verification code',
+      title: `Hi ${d.name},`,
+      lines: [`Your administrator sign-in code is: ${d.code}`, 'Do not share this code with anyone.'],
+      footer: 'The code expires in 5 minutes. If this was not you, change your password immediately.',
+    }),
     workspace_invite: (d) => ({
       subject: `Invitation to join ${d.workspace}`,
       title: 'You have a new invitation',
@@ -169,22 +194,38 @@ export async function sendMail({ to, template, locale = 'vi', data = {}, throwOn
   const html = layout(tpl);
   const text = [tpl.title, ...tpl.lines, tpl.button ? `${tpl.button.label}: ${tpl.button.url}` : '', tpl.footer || ''].filter(Boolean).join('\n\n');
   try {
-    await getTransport().sendMail({
-      from: config.smtp.from,
+    await enforceSesDailyLimit(template);
+    const result = await getTransport().sendMail({
+      from: config.mail.from,
       to,
       subject: tpl.subject,
       html,
       text,
       ...(config.mail.replyTo ? { replyTo: config.mail.replyTo } : {}),
     });
-    const status = mailConfigured() ? 'sent' : 'logged';
-    if (!mailConfigured()) console.log(`\n📧 [DEV MAIL] To: ${to}\n   Subject: ${tpl.subject}\n   ${text.replace(/\n+/g, '\n   ')}\n`);
-    await query('INSERT INTO email_logs(to_email, subject, template, status) VALUES ($1,$2,$3,$4)', [to, tpl.subject, template, status]).catch(() => {});
+    const status = mailRuntimeState().status;
+    if (config.mail.provider === 'console') console.log(`\n📧 [DEV MAIL] To: ${to}\n   Subject: ${tpl.subject}\n   ${text.replace(/\n+/g, '\n   ')}\n`);
+    await query('INSERT INTO email_logs(to_email,subject,template,category,status,provider_message_id) VALUES($1,$2,$3,$3,$4,$5)', [to,tpl.subject,template,status,result.messageId||null]).catch(() => {});
     return true;
   } catch (err) {
     console.error('[MAIL] failed:', err.message);
     await query('INSERT INTO email_logs(to_email, subject, template, status, error) VALUES ($1,$2,$3,$4,$5)', [to, tpl.subject, template, 'failed', String(err.message).slice(0, 500)]).catch(() => {});
     if (throwOnError) throw err;
     return false;
+  }
+}
+
+/** Gửi nội dung chiến dịch đã được người dùng xác nhận; mọi trường đều được escape trước khi dựng HTML. */
+export async function sendRawMail({ to, subject, body, category = 'CAMPAIGN', throwOnError = false }) {
+  const html = layout({ title: subject, lines: String(body).split(/\r?\n/).filter(Boolean) });
+  try {
+    await enforceSesDailyLimit(category);
+    const result = await getTransport().sendMail({ from: config.mail.from, to, subject, html, text: String(body), ...(config.mail.replyTo ? { replyTo: config.mail.replyTo } : {}) });
+    await query('INSERT INTO email_logs(to_email,subject,template,category,status,provider_message_id) VALUES($1,$2,$3,$3,$4,$5)', [to,subject,'campaign',mailRuntimeState().status,result.messageId||null]).catch(()=>{});
+    return { messageId: result.messageId || null };
+  } catch (err) {
+    await query('INSERT INTO email_logs(to_email,subject,template,status,error) VALUES($1,$2,$3,$4,$5)', [to,subject,'campaign','failed',String(err.message).slice(0,500)]).catch(()=>{});
+    if (throwOnError) throw err;
+    return null;
   }
 }

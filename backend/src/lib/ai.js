@@ -5,6 +5,7 @@ import OpenAI from 'openai';
 import { config } from '../config.js';
 import { HttpError } from './http.js';
 import { round2 } from './util.js';
+import { reserveDailyUsage } from './dailyLimits.js';
 
 let client = null;
 function getClient() {
@@ -17,8 +18,9 @@ export const aiEnabled = () => Boolean(config.openai.apiKey);
 
 const langName = (locale) => (locale === 'en' ? 'English' : 'Vietnamese (tiếng Việt)');
 
-async function chatJson(messages, { temperature = 0.2 } = {}) {
+async function chatJson(messages, { temperature = 0.2, category = 'CHAT' } = {}) {
   try {
+    await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
     const res = await getClient().chat.completions.create({
       model: config.openai.model,
       messages,
@@ -68,7 +70,7 @@ Return JSON: {"results":[{"id":"<question id>","extracted_answer":"<what the stu
   const data = await chatJson([
     { role: 'system', content: system },
     { role: 'user', content },
-  ]);
+  ], { category: images.length ? 'GRADING_VISION' : 'GRADING_TEXT' });
   const byId = new Map(items.map((q) => [q.id, q]));
   return (data.results || [])
     .filter((r) => byId.has(r.id))
@@ -110,7 +112,7 @@ ${notes ? `Additional requirements: ${notes}` : ''}`;
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { temperature: 0.7 },
+    { temperature: 0.7, category: 'QUESTION_GENERATION' },
   );
   return (data.questions || []).slice(0, count).map((q) => normalizeQuestion(q, type, difficulty));
 }
@@ -168,7 +170,7 @@ ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${s
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { temperature: 0.6 },
+    { temperature: 0.6, category: 'EXAM_GENERATION' },
   );
   const out = [];
   sections.forEach((s, i) => {
@@ -196,6 +198,6 @@ Always answer in ${langName(locale)}. Return JSON: {"answer":"<markdown>"}`;
   const messages = [{ role: 'system', content: system }];
   if (context) messages.push({ role: 'user', content: `Context data:\n${context}` });
   messages.push({ role: 'user', content: prompt });
-  const data = await chatJson(messages, { temperature: 0.6 });
+  const data = await chatJson(messages, { temperature: 0.6, category: 'ASSISTANT' });
   return String(data.answer || '');
 }

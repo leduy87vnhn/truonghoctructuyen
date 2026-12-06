@@ -10,6 +10,9 @@ import { audit } from '../lib/util.js';
 import { issueEmailToken } from '../lib/emailTokens.js';
 import { mailConfigured, mailProviderLabel, sendMail } from '../lib/mailer.js';
 import { ensurePersonalWorkspace, passwordSchema } from './auth.js';
+import { AUTH_POLICY_MODES, normalizePhone } from '../lib/identity.js';
+import { effectiveLimit, listDailyLimits, normalizeCategory } from '../lib/dailyLimits.js';
+import { sendSms, smsRuntimeState } from '../lib/sms.js';
 
 const router = Router();
 
@@ -25,7 +28,7 @@ router.get('/stats', async (_req, res) => {
   );
   res.json({
     ...rows[0],
-    mail: { configured: mailConfigured(), provider: config.mail.provider, host: mailProviderLabel(), from: config.smtp.from },
+    mail: { configured: mailConfigured(), provider: config.mail.provider, host: mailProviderLabel(), from: config.mail.from },
     require_email_verification: config.requireEmailVerification,
   });
 });
@@ -68,6 +71,7 @@ router.get('/users', async (req, res) => {
 
 const createUserSchema = z.object({
   email: z.string().email().max(200),
+  phone: z.string().trim().min(9).max(20),
   fullName: z.string().trim().min(1).max(120),
   accountType: z.enum(['teacher', 'student', 'parent']).default('teacher'),
   isSystemAdmin: z.boolean().default(false),
@@ -84,17 +88,20 @@ router.post('/users', async (req, res) => {
   const d = validate(createUserSchema, req.body);
   if (d.mode === 'password' && !d.password) throw badRequest('PASSWORD_REQUIRED');
   const email = d.email.toLowerCase();
-  const exists = await query('SELECT 1 FROM users WHERE email = $1', [email]);
+  const phone = normalizePhone(d.phone);
+  if (!phone) throw badRequest('PHONE_INVALID');
+  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR phone = $2', [email, phone]);
   if (exists.rows[0]) throw conflict('EMAIL_TAKEN');
   // Chế độ email: mật khẩu ngẫu nhiên không ai biết, người dùng tự đặt qua link
   const hash = await bcrypt.hash(d.mode === 'password' ? d.password : crypto.randomBytes(24).toString('hex'), 10);
 
   const user = await tx(async (c) => {
+    const person = await c.query(`INSERT INTO persons(full_name) VALUES ($1) RETURNING id`, [d.fullName]);
     const { rows } = await c.query(
-      `INSERT INTO users(email, password_hash, full_name, account_type, locale, status, is_system_admin, email_verified_at, must_change_password, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      `INSERT INTO users(person_id,email,phone,password_hash,full_name,account_type,locale,status,is_system_admin,email_verified_at,must_change_password,created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [
-        email, hash, d.fullName, d.accountType, d.locale,
+        person.rows[0].id, email, phone, hash, d.fullName, d.accountType, d.locale,
         d.mode === 'password' ? 'active' : 'pending',
         d.isSystemAdmin,
         d.mode === 'password' ? new Date() : null,
@@ -102,7 +109,9 @@ router.post('/users', async (req, res) => {
         req.user.id,
       ],
     );
+    await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES ($1,'email',$2,$2,$3,'account'),($1,'phone',$4,$4,NULL,'account')`, [person.rows[0].id, email, d.mode === 'password' ? new Date() : null, phone]);
     const u = rows[0];
+    if (u.is_system_admin) await c.query(`INSERT INTO user_role_assignments(user_id,role_code,scope_type,granted_by) VALUES ($1,'system_admin','system',$2) ON CONFLICT DO NOTHING`, [u.id, req.user.id]);
     await ensurePersonalWorkspace(c, u);
     if (d.organizationId && d.organizationRole) {
       const ws = await c.query(`SELECT id FROM workspaces WHERE id = $1 AND type = 'organization'`, [d.organizationId]);
@@ -113,7 +122,7 @@ router.post('/users', async (req, res) => {
         [d.organizationId, u.id, d.organizationRole, req.user.id],
       );
     }
-    await audit(c, { userId: req.user.id, action: 'admin.user_create', entity: 'user', entityId: u.id, data: { email, mode: d.mode } });
+    await audit(c, { userId: req.user.id, action: 'admin.user_create', entity: 'user', entityId: u.id, data: { mode: d.mode } });
     return u;
   });
   let mailSent = null;
@@ -151,6 +160,8 @@ router.patch('/users/:id', async (req, res) => {
     if (ex.rows[0]) throw conflict('EMAIL_TAKEN');
   }
   const updated = await tx(async (c) => {
+    const phone = d.phone === undefined || d.phone === null || d.phone === '' ? d.phone : normalizePhone(d.phone);
+    if (d.phone && !phone) throw badRequest('PHONE_INVALID');
     const { rows } = await c.query(
       `UPDATE users SET full_name = COALESCE($2, full_name), email = COALESCE($3, email), account_type = COALESCE($4, account_type),
               status = CASE WHEN $5::text IS NULL THEN status WHEN status = 'pending' AND $5 = 'active' THEN 'active' ELSE $5 END,
@@ -158,9 +169,29 @@ router.patch('/users/:id', async (req, res) => {
               is_system_admin = COALESCE($6, is_system_admin),
               phone = CASE WHEN $7::boolean THEN $8 ELSE phone END,
               -- Khóa tài khoản => vô hiệu mọi phiên đăng nhập
-              password_changed_at = CASE WHEN $5 = 'disabled' THEN now() ELSE password_changed_at END
+              password_changed_at = CASE WHEN $5 = 'disabled' THEN now() ELSE password_changed_at END,
+              auth_version = CASE WHEN $5 IN ('disabled','active') OR $6 IS NOT NULL THEN auth_version + 1 ELSE auth_version END,
+              row_version = row_version + 1
         WHERE id = $1 RETURNING *`,
-      [u.id, d.fullName ?? null, email ?? null, d.accountType ?? null, d.status ?? null, d.isSystemAdmin ?? null, d.phone !== undefined, d.phone ?? null],
+      [u.id, d.fullName ?? null, email ?? null, d.accountType ?? null, d.status ?? null, d.isSystemAdmin ?? null, d.phone !== undefined, phone ?? null],
+    );
+    if (email && email !== u.email) {
+      await c.query(`UPDATE users SET email_verified_at=NULL WHERE id=$1`, [u.id]);
+      await c.query(`UPDATE person_contacts SET revoked_at=now() WHERE person_id=$1 AND kind='email' AND revoked_at IS NULL`, [u.person_id]);
+      await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,source) VALUES ($1,'email',$2,$2,'manual')`, [u.person_id, email]);
+    }
+    if (d.phone !== undefined && phone !== u.phone) {
+      await c.query(`UPDATE users SET phone_verified_at=NULL WHERE id=$1`, [u.id]);
+      await c.query(`UPDATE person_contacts SET revoked_at=now() WHERE person_id=$1 AND kind='phone' AND revoked_at IS NULL`, [u.person_id]);
+      if (phone) await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,source) VALUES ($1,'phone',$2,$2,'manual')`, [u.person_id, phone]);
+    }
+    if (d.isSystemAdmin === true) await c.query(`INSERT INTO user_role_assignments(user_id,role_code,scope_type,granted_by) VALUES ($1,'system_admin','system',$2) ON CONFLICT DO NOTHING`, [u.id, req.user.id]);
+    if (d.isSystemAdmin === false) await c.query(`UPDATE user_role_assignments SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1 AND role_code='system_admin' AND scope_type='system' AND revoked_at IS NULL`, [u.id]);
+    await c.query(
+      `UPDATE persons SET full_name=$2,row_version=row_version+1,updated_at=now(),
+              status=CASE WHEN $3='disabled' THEN 'archived' WHEN $3='active' THEN 'active' ELSE status END
+        WHERE id=$1`,
+      [rows[0].person_id, rows[0].full_name, d.status ?? null],
     );
     await ensurePersonalWorkspace(c, rows[0]);
     await audit(c, { userId: req.user.id, action: 'admin.user_update', entity: 'user', entityId: u.id, data: d });
@@ -269,12 +300,64 @@ router.post('/test-email', async (req, res) => {
   res.json({ ok: true, configured: mailConfigured() });
 });
 
+const environmentMaximums = () => ({ EMAIL: config.mail.sesDailySendLimit, SMS: config.sms.dailySendLimit, OPENAI: config.openai.dailyRequestLimit });
+router.get('/daily-limits', async (_req, res) => {
+  res.json({ limits: await listDailyLimits(environmentMaximums()), environmentMaximums: environmentMaximums(), semantics: '0 means unlimited' });
+});
+router.put('/daily-limits', async (req, res) => {
+  const d = validate(z.object({ channel: z.enum(['EMAIL','SMS','OPENAI']), category: z.string().trim().min(1).max(100), dailyLimit: z.number().int().nonnegative(), enabled: z.boolean() }), req.body);
+  const category = normalizeCategory(d.category), maximum = environmentMaximums()[d.channel];
+  if (maximum > 0 && (d.dailyLimit === 0 || d.dailyLimit > maximum)) throw badRequest('LIMIT_EXCEEDS_ENV_MAXIMUM');
+  const { rows } = await query(`INSERT INTO system_daily_limits(channel,category,daily_limit,enabled,updated_by) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(channel,category) DO UPDATE SET daily_limit=excluded.daily_limit,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=now() RETURNING *`, [d.channel,category,d.dailyLimit,d.enabled,req.user.id]);
+  await audit(null,{userId:req.user.id,action:'admin.daily_limit.update',entity:'system_daily_limit',entityId:rows[0].id,data:{channel:d.channel,category,dailyLimit:d.dailyLimit,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)}});
+  res.json({...rows[0],environmentMaximum:maximum,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)});
+});
+router.get('/sms-status', async(_req,res) => res.json({ ...await smsRuntimeState(), provider: config.sms.provider, sender: config.sms.sender, endpointConfigured:Boolean(config.sms.apiUrl&&config.sms.apiToken), environmentMaximum: config.sms.dailySendLimit }));
+router.put('/sms-settings',async(req,res)=>{const d=validate(z.object({enabled:z.boolean(),dryRun:z.boolean()}),req.body);if(d.enabled&&!config.sms.enabled)throw badRequest('SMS_DISABLED_BY_ENV');if(d.enabled&&!d.dryRun&&(config.sms.provider!=='http'||!config.sms.apiUrl||!config.sms.apiToken))throw badRequest('SMS_PROVIDER_NOT_CONFIGURED');const{rows}=await query(`INSERT INTO system_channel_settings(channel,enabled,dry_run,updated_by) VALUES('SMS',$1,$2,$3) ON CONFLICT(channel) DO UPDATE SET enabled=excluded.enabled,dry_run=excluded.dry_run,updated_by=excluded.updated_by,updated_at=now() RETURNING *`,[d.enabled,d.dryRun,req.user.id]);await audit(null,{userId:req.user.id,action:'admin.sms.settings',entity:'system_channel_setting',data:{enabled:d.enabled,dryRun:d.dryRun}});res.json(rows[0]);});
+router.post('/test-sms', async (req,res) => {
+  const d=validate(z.object({to:z.string().trim().min(8).max(20)}),req.body);
+  try { const result=await sendSms({to:normalizePhone(d.to)||d.to,body:'Tin nhắn kiểm thử từ Lớp Học Trực Tuyến.',category:'TEST'}); await audit(null,{userId:req.user.id,action:'admin.sms.test',entity:'sms',data:{status:result.status}}); res.json({ok:true,...result}); }
+  catch(err){throw badRequest('SMS_FAILED',err.code||err.message);}
+});
+
 router.get('/audit-logs', async (_req, res) => {
   const { rows } = await query(
     `SELECT a.*, u.full_name AS user_name, u.email AS user_email FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
       ORDER BY a.created_at DESC LIMIT 200`,
   );
   res.json(rows);
+});
+
+// ================= Cáº¥u hÃ¬nh xÃ¡c thá»±c cÃ³ phiÃªn báº£n =================
+
+router.get('/auth-policy', async (_req, res) => {
+  const { rows } = await query(`SELECT id,version,value,status,reason,activated_at,created_at FROM system_config_versions WHERE config_key='auth.verification' ORDER BY version DESC`);
+  res.json({ active: rows.find((r) => r.status === 'active') || null, versions: rows });
+});
+
+router.post('/auth-policy/validate', async (req, res) => {
+  const { mode } = validate(z.object({ mode: z.enum(AUTH_POLICY_MODES) }), req.body);
+  if (mode.includes('PHONE')) throw badRequest(config.smsProviderReady ? 'SMS_VERIFICATION_NOT_IMPLEMENTED' : 'SMS_PROVIDER_NOT_READY');
+  res.json({ valid: true, mode, email_ready: mailConfigured(), sms_ready: config.smsProviderReady });
+});
+
+router.post('/auth-policy/publish', async (req, res) => {
+  const d = validate(z.object({ mode: z.enum(AUTH_POLICY_MODES), reason: z.string().trim().min(3).max(500) }), req.body);
+  if (d.mode.includes('PHONE')) throw badRequest(config.smsProviderReady ? 'SMS_VERIFICATION_NOT_IMPLEMENTED' : 'SMS_PROVIDER_NOT_READY');
+  const version = await tx(async (c) => {
+    await c.query(`SELECT pg_advisory_xact_lock(hashtext('auth.verification'))`);
+    const current = await c.query(`SELECT COALESCE(max(version),0) AS v FROM system_config_versions WHERE config_key='auth.verification'`);
+    await c.query(`UPDATE system_config_versions SET status='superseded' WHERE config_key='auth.verification' AND status='active'`);
+    const r = await c.query(
+      `INSERT INTO system_config_versions(config_key,version,value,status,created_by,activated_by,activated_at,reason)
+       VALUES ('auth.verification',$1,$2,'active',$3,$3,now(),$4) RETURNING *`,
+      [Number(current.rows[0].v) + 1, JSON.stringify({ mode: d.mode }), req.user.id, d.reason],
+    );
+    await audit(c, { userId: req.user.id, action: 'admin.auth_policy_publish', entity: 'system_config', entityId: r.rows[0].id, data: { mode: d.mode, version: r.rows[0].version } });
+    return r.rows[0];
+  });
+  res.status(201).json(version);
 });
 
 export default router;

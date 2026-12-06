@@ -1,111 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
+import { useCallback, useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Copy, FileQuestion, Send, Sparkles, Wand2 } from 'lucide-react';
+import { MessageSquarePlus, Send, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
-import { Avatar, ErrorBox, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
-import { useAuth } from '../auth.jsx';
+import { AsyncButton, Empty, ErrorBox, Field, PageHead, Spinner, useConfirm, useErrorText, useToast } from '../ui.jsx';
 
-const MODES = ['lesson_plan', 'remedial', 'feedback', 'free'];
+const TASKS = [['DRAFT_TEACHING_PLAN', 'Soạn giáo án'], ['DRAFT_ASSIGNMENT', 'Soạn bài tập'], ['SUMMARIZE_CLASS', 'Phân tích lớp'], ['EXPLAIN_GRADEBOOK', 'Giải thích điểm']];
 
 export default function AIAssistant() {
-  const { t } = useTranslation();
-  const { user } = useAuth();
-  const [params] = useSearchParams();
-  const status = useApi('/ai/status');
-  const assignments = useApi('/assignments');
-  const [mode, setMode] = useState(params.get('mode') || 'lesson_plan');
-  const [assignmentId, setAssignmentId] = useState(params.get('assignmentId') || '');
-  const [prompt, setPrompt] = useState('');
-  const [chat, setChat] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-  const errText = useErrorText();
-  const nav = useNavigate();
-  const endRef = useRef(null);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chat]);
+  const [threads, setThreads] = useState([]), [selected, setSelected] = useState(null), [thread, setThread] = useState(null), [prompt, setPrompt] = useState(''), [task, setTask] = useState(TASKS[0][0]), [busy, setBusy] = useState(false), [error, setError] = useState(null);
+  const toast = useToast(), errorText = useErrorText(), confirm = useConfirm();
+  const loadThreads = useCallback(async () => { try { const rows = await api.get('/v1/assistant/threads'); setThreads(rows); setSelected(v => v || rows[0]?.id || null); } catch (e) { setError(e); } }, []);
+  const loadThread = useCallback(async () => { if (!selected) return setThread(null); try { setThread(await api.get(`/v1/assistant/threads/${selected}`)); } catch (e) { setError(e); } }, [selected]);
+  useEffect(() => { loadThreads(); }, [loadThreads]);
+  useEffect(() => { loadThread(); }, [loadThread]);
+  useEffect(() => { if (!busy) return; const id = setInterval(loadThread, 1500); return () => clearInterval(id); }, [busy, loadThread]);
+  useEffect(() => { if (!busy) return; const last = thread?.messages?.at(-1); if (last?.role === 'ASSISTANT' || last?.job_status === 'FAILED') setBusy(false); }, [busy, thread]);
+  const create = async () => { try { const x = await api.post('/v1/assistant/threads', { title: `Trao đổi ${new Date().toLocaleString('vi-VN')}` }); setThreads(v => [x, ...v]); setSelected(x.id); } catch (e) { toast.error(errorText(e)); } };
+  const remove = async () => { if (!selected || !await confirm({ title: 'Xóa hội thoại', message: 'Hội thoại và bản nháp liên quan sẽ bị xóa.', danger: true })) return; try { await api.del(`/v1/assistant/threads/${selected}`); const next = threads.filter(x => x.id !== selected); setThreads(next); setSelected(next[0]?.id || null); } catch (e) { toast.error(errorText(e)); } };
+  const send = async () => { const content = prompt.trim(); if (!content || busy) return; try { let id = selected; if (!id) { const x = await api.post('/v1/assistant/threads', { title: content.slice(0, 80) }); id = x.id; setThreads(v => [x, ...v]); setSelected(id); } setPrompt(''); setBusy(true); await api.post(`/v1/assistant/threads/${id}/messages`, { content, task, context: {} }); setTimeout(loadThread, 100); } catch (e) { setBusy(false); toast.error(errorText(e)); } };
+  return <div className="stack"><PageHead title={<span className="row"><Sparkles /> Trợ lý AI</span>} sub="AI chỉ tạo đề xuất; mọi thay đổi dữ liệu đều cần giáo viên xác nhận." actions={<button className="btn btn-primary" onClick={create}><MessageSquarePlus size={16} /> Hội thoại mới</button>} />
+    {error && <ErrorBox error={error} onRetry={loadThreads} />}
+    <div className="grid-2" style={{ gridTemplateColumns: '260px minmax(0,1fr)', alignItems: 'start' }}><aside className="card stack-sm">{threads.length ? threads.map(x => <button key={x.id} className={`btn btn-block ${selected === x.id ? 'btn-primary' : ''}`} onClick={() => setSelected(x.id)}>{x.title}</button>) : <Empty title="Chưa có hội thoại" />}</aside>
+      <section className="stack"><div className="card stack" style={{ minHeight: 360 }}><div className="row between"><b>{thread?.title || 'Hội thoại mới'}</b>{selected && <button className="btn btn-ghost btn-sm" onClick={remove}><Trash2 size={15} /> Xóa</button>}</div>
+        {!thread?.messages?.length && <Empty title="Nhập yêu cầu đầu tiên" />}{thread?.messages?.map(m => <div key={m.id} className="stack-sm" style={{ alignSelf: m.role === 'USER' ? 'flex-end' : 'stretch', maxWidth: '90%', background: m.role === 'USER' ? 'var(--primary-soft)' : 'var(--surface-2)', padding: 12, borderRadius: 12 }}><div className="xs muted">{m.role === 'USER' ? 'Bạn' : 'Trợ lý AI'}</div><div className="markdown"><ReactMarkdown>{m.content}</ReactMarkdown></div></div>)}
+        {thread?.artifacts?.map(a => <Artifact key={a.id} artifact={a} reload={loadThread} />)}{busy && <div className="row small muted"><Spinner small /> Đang xử lý trong hàng đợi…</div>}</div>
+        <div className="card stack-sm"><select className="select" value={task} onChange={e => setTask(e.target.value)}>{TASKS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><div className="row"><textarea className="textarea grow" value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="Mô tả yêu cầu…" /><button className="btn btn-primary btn-icon" disabled={busy || !prompt.trim()} onClick={send}><Send size={18} /></button></div></div>
+      </section></div></div>;
+}
 
-  const send = async (text) => {
-    const p = (text ?? prompt).trim();
-    if (!p) return;
-    setChat((c) => [...c, { role: 'user', text: p }]);
-    setPrompt('');
-    setBusy(true);
-    try {
-      const r = await api.post('/ai/assistant', { mode, prompt: p, assignmentId: mode === 'remedial' && assignmentId ? assignmentId : null });
-      setChat((c) => [...c, { role: 'ai', text: r.answer }]);
-    } catch (e) {
-      toast.error(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="stack" style={{ maxWidth: 860 }}>
-      <PageHead title={<span className="row"><Sparkles color="var(--primary)" /> {t('nav.ai')}</span>} sub={t('ai.sub')} />
-      {status.data && !status.data.enabled && <div className="form-error">{t('errors.AI_DISABLED')}</div>}
-      {status.error && <ErrorBox error={status.error} />}
-
-      <div className="grid-2">
-        <button className="card clickable row" style={{ border: 0, textAlign: 'left' }} onClick={() => nav('/exams/ai')}>
-          <div className="stat-ic tone-pink"><Wand2 size={20} /></div>
-          <div><div className="bold small">{t('nav.aiExam')}</div><div className="xs muted">{t('ai.examShortcut')}</div></div>
-        </button>
-        <button className="card clickable row" style={{ border: 0, textAlign: 'left' }} onClick={() => nav('/questions')}>
-          <div className="stat-ic tone-sky"><FileQuestion size={20} /></div>
-          <div><div className="bold small">{t('ai.generateQuestions')}</div><div className="xs muted">{t('ai.questionsShortcut')}</div></div>
-        </button>
-      </div>
-
-      <div className="chips">
-        {MODES.map((m) => <button key={m} className={`chip ${mode === m ? 'active' : ''}`} onClick={() => setMode(m)}>{t(`ai.mode.${m}`)}</button>)}
-      </div>
-      {mode === 'remedial' && (
-        <select className="select" value={assignmentId} onChange={(e) => setAssignmentId(e.target.value)}>
-          <option value="">— {t('ai.chooseAssignment')} —</option>
-          {(assignments.data || []).map((a) => <option key={a.id} value={a.id}>{a.title} · {a.class_name}</option>)}
-        </select>
-      )}
-
-      <div className="card stack" style={{ minHeight: 260 }}>
-        {chat.length === 0 && (
-          <div className="stack-sm">
-            <p className="muted small">{t('ai.examplesTitle')}</p>
-            {t(`ai.examples.${mode}`, { returnObjects: true }).map((ex) => (
-              <button key={ex} className="btn btn-block" style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left', height: 'auto', padding: 10 }} onClick={() => send(ex)}>💡 {ex}</button>
-            ))}
-          </div>
-        )}
-        {chat.map((m, i) => (
-          <div key={i} className="row" style={{ alignItems: 'flex-start' }}>
-            {m.role === 'user' ? <Avatar name={user.full_name} size="sm" /> : <div className="brand-logo" style={{ width: 32, height: 32, borderRadius: 10 }}><Sparkles size={16} /></div>}
-            <div className="grow" style={{ background: m.role === 'ai' ? 'var(--surface-2)' : 'transparent', borderRadius: 12, padding: m.role === 'ai' ? '8px 12px' : '4px 0' }}>
-              {m.role === 'ai' ? <div className="markdown"><ReactMarkdown>{m.text}</ReactMarkdown></div> : <div className="pre-wrap">{m.text}</div>}
-              {m.role === 'ai' && (
-                <button className="btn btn-ghost btn-sm" onClick={() => { navigator.clipboard?.writeText(m.text); toast.success(t('common.copied')); }}><Copy size={14} /> {t('common.copy')}</button>
-              )}
-            </div>
-          </div>
-        ))}
-        {busy && <div className="row small muted"><Spinner small /> {t('ai.thinking')}</div>}
-        <div ref={endRef} />
-      </div>
-
-      <div className="sticky-bottom row" style={{ alignItems: 'flex-end' }}>
-        <textarea
-          className="textarea grow"
-          style={{ minHeight: 48, maxHeight: 160 }}
-          value={prompt}
-          placeholder={t('ai.promptPh')}
-          onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-        />
-        <button className="btn btn-gradient btn-icon" style={{ height: 48, width: 48 }} onClick={() => send()} disabled={busy || !prompt.trim() || !status.data?.enabled}><Send size={18} /></button>
-      </div>
-    </div>
-  );
+function Artifact({ artifact, reload }) {
+  const [payload, setPayload] = useState(JSON.stringify(artifact.payload, null, 2)), [request, setRequest] = useState(null);
+  const toast = useToast(), errorText = useErrorText();
+  const save = async () => { try { const next = await api.patch(`/v1/assistant/artifacts/${artifact.id}`, { payload: JSON.parse(payload), expectedHash: artifact.payload_hash }); setPayload(JSON.stringify(next.payload, null, 2)); toast.success('Đã lưu bản nháp.'); reload(); } catch (e) { toast.error(e instanceof SyntaxError ? 'JSON không hợp lệ.' : errorText(e)); } };
+  const prepare = async () => { try { const action = artifact.kind === 'TEACHING_PLAN_DRAFT' ? 'CREATE_TEACHING_PLAN_DRAFT' : 'CREATE_ASSIGNMENT_DRAFT'; setRequest(await api.post(`/v1/assistant/artifacts/${artifact.id}/actions`, { action })); } catch (e) { toast.error(errorText(e)); } };
+  const decide = async approved => { try { if (approved) await api.post(`/v1/assistant/actions/${request.id}/confirm`, { previewHash: request.previewHash }); else await api.post(`/v1/assistant/actions/${request.id}/reject`); toast.success(approved ? 'Đã tạo bản nháp chính thức.' : 'Đã hủy đề xuất.'); setRequest(null); reload(); } catch (e) { toast.error(errorText(e)); } };
+  return <div className="ai-box stack"><b>Bản nháp AI · {artifact.kind}</b><Field label="Nội dung có thể chỉnh sửa"><textarea className="textarea" rows={10} value={payload} onChange={e => setPayload(e.target.value)} /></Field><div className="row"><AsyncButton className="btn btn-soft" onClick={save}>Lưu chỉnh sửa</AsyncButton>{!request ? <AsyncButton className="btn btn-primary" onClick={prepare}>Chuẩn bị tạo dữ liệu</AsyncButton> : <><AsyncButton className="btn btn-primary" onClick={() => decide(true)}>Xác nhận tạo</AsyncButton><AsyncButton className="btn btn-danger" onClick={() => decide(false)}>Từ chối</AsyncButton></>}</div>{request && <div className="small muted">Đã khóa theo mã xem trước {request.previewHash.slice(0, 12)}…; nếu nội dung thay đổi, xác nhận sẽ bị từ chối.</div>}</div>;
 }

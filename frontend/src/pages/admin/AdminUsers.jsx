@@ -22,7 +22,7 @@ function UserForm({ open, onClose, user, onSaved }) {
     if (open) {
       setF(user
         ? { fullName: user.full_name, email: user.email, accountType: user.account_type, status: user.status, isSystemAdmin: user.is_system_admin, phone: user.phone || '' }
-        : { fullName: '', email: '', accountType: 'teacher', isSystemAdmin: false, mode: 'email', password: '', mustChangePassword: true, organizationId: '', organizationRole: 'teacher', locale: 'vi' });
+        : { fullName: '', email: '', phone: '', accountType: 'teacher', isSystemAdmin: false, mode: 'email', password: '', mustChangePassword: true, organizationId: '', organizationRole: 'teacher', locale: 'vi' });
     }
   }
   if (!open || !f) return null;
@@ -51,6 +51,7 @@ function UserForm({ open, onClose, user, onSaved }) {
       <div className="stack">
         <Field label={t('auth.fullName')}><input className="input" value={f.fullName} onChange={(e) => set({ fullName: e.target.value })} /></Field>
         <Field label="Email"><input className="input" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+        <Field label="Số điện thoại"><input className="input" type="tel" value={f.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
         <Field label={t('admin.accountType')}>
           <div className="chips">{TYPES.map((ty) => <button key={ty} className={`chip ${f.accountType === ty ? 'active' : ''}`} onClick={() => set({ accountType: ty })}>{t(`admin.type.${ty}`)}</button>)}</div>
         </Field>
@@ -101,7 +102,7 @@ function UserForm({ open, onClose, user, onSaved }) {
         )}
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-          <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.fullName.trim() || !f.email.includes('@') || (!user && f.mode === 'password' && f.password.length < 8)}>{t('common.save')}</AsyncButton>
+          <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.fullName.trim() || !f.email.includes('@') || (!user && f.phone.trim().length < 9) || (!user && f.mode === 'password' && f.password.length < 12)}>{t('common.save')}</AsyncButton>
         </div>
       </div>
     </Modal>
@@ -203,7 +204,7 @@ export default function AdminUsers() {
           <label className="check"><input type="checkbox" checked={pw.mustChangePassword} onChange={(e) => setPw({ ...pw, mustChangePassword: e.target.checked })} /> {t('admin.mustChange')}</label>
           <div className="modal-foot">
             <button className="btn" onClick={() => setPwFor(null)}>{t('common.cancel')}</button>
-            <AsyncButton className="btn btn-primary" disabled={pw.password.length < 8} onClick={() => act(async () => { await api.post(`/admin/users/${pwFor.id}/set-password`, pw); setPwFor(null); }, t('common.saved'))}>{t('common.save')}</AsyncButton>
+            <AsyncButton className="btn btn-primary" disabled={pw.password.length < 12} onClick={() => act(async () => { await api.post(`/admin/users/${pwFor.id}/set-password`, pw); setPwFor(null); }, t('common.saved'))}>{t('common.save')}</AsyncButton>
           </div>
         </div>
       </Modal>

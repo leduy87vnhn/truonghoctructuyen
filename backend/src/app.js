@@ -19,6 +19,19 @@ import studentPortalRoutes from './modules/student.js';
 import aiRoutes from './modules/ai.js';
 import { dashboardRouter, reportsRouter } from './modules/dashboard.js';
 import { materialsRouter, notificationsRouter, studentsRouter } from './modules/misc.js';
+import schoolRoutes from './modules/schools.js';
+import identityRoutes from './modules/identity.js';
+import gradebookRoutes from './modules/gradebook.js';
+import assignmentVersionRoutes from './modules/assignmentVersions.js';
+import notificationCampaignRoutes from './modules/notificationCampaigns.js';
+import subscriptionRoutes from './modules/subscriptions.js';
+import notificationWebhookRoutes from './modules/notificationWebhooks.js';
+import aiGradingRoutes from './modules/aiGrading.js';
+import calendarRoutes from './modules/calendar.js';
+import analyticsRoutes from './modules/analytics.js';
+import assistantV2Routes from './modules/assistantV2.js';
+import parentPortalRoutes from './modules/parentPortal.js';
+import studentPortalV2Routes from './modules/studentPortalV2.js';
 
 export function createApp() {
   const app = express();
@@ -48,16 +61,29 @@ export function createApp() {
   app.use('/uploads', express.static(config.uploadDir, { maxAge: '7d', index: false }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.use('/api/webhooks/notifications', notificationWebhookRoutes);
 
   // Không cần workspace
   app.use('/api/auth', authRoutes);
   app.use('/api/workspaces', authRequired, workspaceRoutes);
   app.use('/api/notifications', authRequired, notificationsRouter);
   app.use('/api/student', authRequired, studentPortalRoutes);
+  app.use('/api/parent', authRequired, parentPortalRoutes);
+  app.use('/api/v1', authRequired, subscriptionRoutes);
+  app.use('/api/v1', authRequired, studentPortalV2Routes);
   app.use('/api/admin', authRequired, requireSystemAdmin, adminRoutes);
+  app.use('/api/schools', authRequired, schoolRoutes);
 
   // Nghiệp vụ theo workspace (header X-Workspace-Id bắt buộc)
   const ws = [authRequired, workspaceContext];
+  app.use('/api/identity', ws, identityRoutes);
+  app.use('/api/v1', ws, gradebookRoutes);
+  app.use('/api/v1', ws, assignmentVersionRoutes);
+  app.use('/api/v1', ws, notificationCampaignRoutes);
+  app.use('/api/v1', ws, aiGradingRoutes);
+  app.use('/api/v1', ws, calendarRoutes);
+  app.use('/api/v1', ws, analyticsRoutes);
+  app.use('/api/v1', ws, assistantV2Routes);
   app.use('/api/dashboard', ws, dashboardRouter);
   app.use('/api/classes', ws, classRoutes);
   app.use('/api/students', ws, studentsRouter);

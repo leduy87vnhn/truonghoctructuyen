@@ -34,7 +34,7 @@ rsync -a --delete frontend/dist/ "$WEB_ROOT/"
 step "Cài thư viện backend"
 (cd backend && npm ci --omit=dev --no-audit --no-fund)
 
-step "Khởi động lại backend (tự chạy migration database)"
+step "Khởi động lại backend (không tự chạy migration production)"
 pm2 startOrReload ecosystem.config.cjs
 pm2 save
 
@@ -48,10 +48,10 @@ if ! curl -fsS http://127.0.0.1:8601/api/health; then
   exit 1
 fi
 echo "  ← backend :8601"
-if curl -fsS http://127.0.0.1:8602/api/health; then
-  echo "  ← qua nginx :8602"
+if curl -fsS -H 'Host: lophoctructuyen.com.vn' http://127.0.0.1/api/health; then
+  echo "  ← qua nginx virtual host lophoctructuyen.com.vn"
 else
-  echo "  (nginx :8602 chưa sẵn sàng — cấu hình theo docs/DEPLOY.md bước 4)"
+  echo "  (nginx cho lophoctructuyen.com.vn chưa sẵn sàng — cấu hình theo docs/DEPLOY.md bước 4)"
 fi
 echo
-echo "Xong. Web: http://103.116.104.4:8602"
+echo "Xong. Web: https://lophoctructuyen.com.vn"

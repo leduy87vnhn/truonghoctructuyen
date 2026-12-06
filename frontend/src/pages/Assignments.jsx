@@ -1,71 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronRight, Plus, Send } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { Camera, ChevronRight, ClipboardList, FileStack, Plus, Send } from 'lucide-react';
-import { useAuth } from '../auth.jsx';
-import { Badge, Empty, ErrorBox, fmtDateTime, PageHead, Progress, Spinner, useApi } from '../ui.jsx';
-import AssignModal from './AssignModal.jsx';
+import { api } from '../api.js';
+import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 
-export function AssignmentRow({ a, hideClass }) {
-  const { t, i18n } = useTranslation();
-  const nav = useNavigate();
-  const overdue = a.due_at && new Date(a.due_at) < new Date();
-  const pct = a.student_count ? Math.round((a.submitted_count / a.student_count) * 100) : 0;
-  return (
-    <div className="list-item clickable" onClick={() => nav(`/assignments/${a.id}`)} style={{ alignItems: 'flex-start' }}>
-      <div className={`stat-ic tone-${a.mode === 'paper' ? 'yellow' : 'primary'}`}>{a.mode === 'paper' ? <Camera size={18} /> : <Send size={18} />}</div>
-      <div className="grow stack-sm" style={{ gap: 4 }}>
-        <div className="bold truncate">{a.title}</div>
-        <div className="small muted">
-          {!hideClass && <><span style={{ color: a.class_color || 'var(--primary)', fontWeight: 700 }}>{a.class_name}</span> · </>}
-          {a.due_at ? `${t('assignments.due')}: ${fmtDateTime(a.due_at, i18n.language)}` : t('assignments.noDue')}
-        </div>
-        <div className="row-wrap">
-          {a.status === 'closed' && <Badge>{t('assignments.closed')}</Badge>}
-          {a.status === 'active' && overdue && <Badge tone="red">{t('assignments.overdue')}</Badge>}
-          {a.pending_count > 0 && <Badge tone="orange">{t('classes.nToGrade', { n: a.pending_count })}</Badge>}
-          <span className="xs muted">{t('assignments.submittedN', { n: a.submitted_count, total: a.student_count })} · {t('stats.gradedN', { n: a.graded_count })}</span>
-        </div>
-        {a.mode === 'online' && <Progress value={pct} />}
-      </div>
-      <ChevronRight size={18} className="muted" />
-    </div>
-  );
-}
+export function AssignmentRow({a,hideClass}){const nav=useNavigate();return <div className="list-item clickable" onClick={()=>nav(`/assignments/${a.id}`)}><div className="grow"><div className="bold">{a.title}</div><div className="small muted">{!hideClass&&a.class_name?`${a.class_name} · `:''}{a.subject_name||''}</div><div className="xs muted">{a.due_at?`Hạn ${fmtDateTime(a.due_at)}`:'Chưa đặt hạn'} · {a.submitted||a.submitted_count||0}/{a.assigned||a.student_count||0} đã nộp</div></div><Badge tone={a.status==='PUBLISHED'?'green':a.status==='DRAFT'?'yellow':'gray'}>{a.status}</Badge><ChevronRight size={18}/></div>;}
 
-export default function Assignments() {
-  const { t } = useTranslation();
-  const { can } = useAuth();
-  const [status, setStatus] = useState('active');
-  const { data, loading, error, reload } = useApi(`/assignments?status=${status}`, [status]);
-  const [open, setOpen] = useState(false);
-  const nav = useNavigate();
-  return (
-    <div className="stack">
-      <PageHead
-        title={t('nav.assigned')}
-        sub={t('assignments.sub')}
-        actions={can('assignment.manage') && <button className="btn btn-primary desktop-only" onClick={() => setOpen(true)}><Plus size={18} /> {t('assignments.assign')}</button>}
-      />
-      <div className="chips">
-        <button className="chip" onClick={() => nav('/exams')}><ClipboardList size={15} /> {t('nav.examBank')}</button>
-        <button className="chip" onClick={() => nav('/questions')}><FileStack size={15} /> {t('nav.questionBank')}</button>
-      </div>
-      <div className="tabs" style={{ alignSelf: 'flex-start' }}>
-        {['active', 'closed'].map((s) => (
-          <button key={s} className={`tab ${status === s ? 'active' : ''}`} onClick={() => setStatus(s)}>{t(`assignments.status.${s}`)}</button>
-        ))}
-      </div>
-      {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 ? (
-        <Empty icon={Send} title={t('assignments.empty')} desc={t('assignments.emptyDesc')}
-          action={can('assignment.manage') && <button className="btn btn-primary" onClick={() => setOpen(true)}>{t('assignments.assign')}</button>} />
-      ) : (
-        <div className="card list" style={{ padding: '4px 12px' }}>
-          {data.map((a) => <AssignmentRow key={a.id} a={a} />)}
-        </div>
-      )}
-      {can('assignment.manage') && <button className="fab" onClick={() => setOpen(true)}><Plus size={26} /></button>}
-      <AssignModal open={open} onClose={() => setOpen(false)} onDone={() => { setOpen(false); reload(); }} />
-    </div>
-  );
-}
+export default function Assignments(){const[status,setStatus]=useState(''),[form,setForm]=useState(null),data=useApi(`/v1/assignments${status?`?status=${status}`:''}`,[status]),context=useApi('/v1/calendar/context'),nav=useNavigate(),toast=useToast(),errText=useErrorText();const selected=useMemo(()=>context.data?.find(x=>x.subject_class_id===form?.subjectClassId),[context.data,form?.subjectClassId]);const create=async()=>{try{const x=await api.post('/v1/assignments',{subjectClassId:form.subjectClassId,termId:form.termId,title:form.title});setForm(null);nav(`/assignments/${x.id}`);}catch(e){toast.error(errText(e));}};return <div className="stack"><PageHead title="Bài giao" sub="Bản nháp có phiên bản bất biến; người nhận giữ nguyên phiên bản tại thời điểm công bố." actions={<button className="btn btn-primary" onClick={()=>setForm({subjectClassId:context.data?.[0]?.subject_class_id||'',termId:context.data?.[0]?.terms?.[0]?.id||'',title:''})}><Plus size={16}/> Tạo bài giao</button>}/><div className="tabs" style={{alignSelf:'flex-start'}}>{[['','Tất cả'],['DRAFT','Bản nháp'],['PUBLISHED','Đã công bố'],['CLOSED','Đã đóng']].map(([v,l])=><button key={v} className={`tab ${status===v?'active':''}`} onClick={()=>setStatus(v)}>{l}</button>)}</div>{data.loading?<Spinner/>:data.error?<ErrorBox error={data.error} onRetry={data.reload}/>:!data.data?.length?<Empty icon={Send} title="Chưa có bài giao"/>:<div className="card list">{data.data.map(a=><div className="list-item clickable" key={a.id} onClick={()=>nav(`/assignments/${a.id}`)}><div className="grow"><div className="bold">{a.title}</div><div className="small muted">{a.class_name} · {a.subject_name} · phiên bản {a.version||1}</div><div className="xs muted">{a.due_at?`Hạn ${fmtDateTime(a.due_at)}`:'Chưa đặt hạn'} · {a.submitted||0}/{a.assigned||0} đã nộp</div></div><Badge tone={a.status==='PUBLISHED'?'green':a.status==='DRAFT'?'yellow':'gray'}>{a.status}</Badge><ChevronRight size={18}/></div>)}</div>}<Modal open={!!form} onClose={()=>setForm(null)} title="Tạo bài giao nháp">{form&&<div className="stack"><Field label="Lớp bộ môn"><select className="select" value={form.subjectClassId} onChange={e=>{const sc=context.data.find(x=>x.subject_class_id===e.target.value);setForm({...form,subjectClassId:e.target.value,termId:sc?.terms?.[0]?.id||''});}}>{(context.data||[]).map(x=><option key={x.subject_class_id} value={x.subject_class_id}>{x.class_name} · {x.subject_name}</option>)}</select></Field><Field label="Học kỳ"><select className="select" value={form.termId} onChange={e=>setForm({...form,termId:e.target.value})}>{(selected?.terms||[]).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></Field><Field label="Tiêu đề"><input className="input" value={form.title} onChange={e=>setForm({...form,title:e.target.value})}/></Field><div className="modal-foot"><button className="btn" onClick={()=>setForm(null)}>Hủy</button><AsyncButton className="btn btn-primary" onClick={create} disabled={!form.subjectClassId||!form.termId||!form.title.trim()}>Tạo bản nháp</AsyncButton></div></div>}</Modal></div>;}

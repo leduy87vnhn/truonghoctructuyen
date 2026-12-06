@@ -73,6 +73,7 @@ export default function ClassStudents({ cls, reloadClass }) {
   const { data, loading, error, reload } = useApi(`/classes/${cls.id}/students`);
   const [form, setForm] = useState(null); // null | 'new' | student
   const [importOpen, setImportOpen] = useState(false);
+  const [importPreview,setImportPreview]=useState(null);
   const [menu, setMenu] = useState(null);
   const fileRef = useRef(null);
   const toast = useToast();
@@ -85,14 +86,12 @@ export default function ClassStudents({ cls, reloadClass }) {
     fd.append('file', file);
     try {
       const r = await api.upload(`/classes/${cls.id}/students/import`, fd);
-      toast.success(t('students.imported', r));
-      setImportOpen(false);
-      reload();
-      reloadClass();
+      setImportPreview(r);
     } catch (e) {
       toast.error(errText(e));
     }
   };
+  const commitImport=async()=>{try{const r=await api.post(`/classes/${cls.id}/students/imports/${importPreview.batchId}/commit`,{previewHash:importPreview.previewHash});toast.success(t('students.imported',r));setImportPreview(null);setImportOpen(false);reload();reloadClass();}catch(e){toast.error(errText(e));}};
   const remove = async (s) => {
     if (!(await confirm({ message: t('students.removeConfirm', { name: s.full_name }), danger: true }))) return;
     await api.del(`/classes/${cls.id}/students/${s.id}`);
@@ -147,12 +146,15 @@ export default function ClassStudents({ cls, reloadClass }) {
 
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title={t('students.importExcel')}>
         <div className="stack">
+          {importPreview&&<div className="card stack-sm"><b>Xem trước {importPreview.total} dòng</b><div className="small">Mới: {importPreview.rows.filter(x=>x.resolution==='NEW').length} · Khớp hồ sơ: {importPreview.rows.filter(x=>x.resolution==='MATCH').length} · Lỗi: {importPreview.rows.filter(x=>['INVALID','CONFLICT'].includes(x.resolution)).length}</div>{importPreview.rows.slice(0,20).map(r=><div className="row between small" key={r.rowNo}><span>{r.rowNo}. {r.full_name}</span><Badge tone={r.resolution==='NEW'?'green':r.resolution==='MATCH'?'sky':'red'}>{r.resolution}</Badge></div>)}<AsyncButton className="btn btn-primary" onClick={commitImport} disabled={importPreview.rows.some(x=>['INVALID','CONFLICT'].includes(x.resolution))}>Xác nhận nhập danh sách</AsyncButton></div>}
+          {!importPreview&&<>
           <p className="small muted">{t('students.importHelp')}</p>
           <button className="btn btn-soft" onClick={() => download(`/classes/${cls.id}/students-template`, 'mau-danh-sach-hoc-sinh.xlsx')}>
             <Download size={18} /> {t('students.downloadTemplate')}
           </button>
           <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => e.target.files[0] && doImport(e.target.files[0])} />
           <button className="btn btn-primary btn-lg" onClick={() => fileRef.current.click()}><Upload size={18} /> {t('students.chooseFile')}</button>
+          </>}
         </div>
       </Modal>
     </div>

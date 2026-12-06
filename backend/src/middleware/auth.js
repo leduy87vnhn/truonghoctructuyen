@@ -7,7 +7,7 @@ import { SYSTEM_ROLES } from '../lib/rbac.js';
 const PASSWORD_CHANGE_ALLOWED = ['/api/auth/me', '/api/auth/change-password'];
 
 export function signToken(user) {
-  return jwt.sign({ sub: user.id, typ: user.account_type }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
+  return jwt.sign({ sub: user.id, typ: user.account_type, av: Number(user.auth_version || 1) }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
 }
 
 /**
@@ -25,13 +25,14 @@ export async function authRequired(req, _res, next) {
     throw unauthorized('INVALID_TOKEN');
   }
   const { rows } = await query(
-    'SELECT id, account_type, status, is_system_admin, password_changed_at, must_change_password FROM users WHERE id = $1',
+    'SELECT id, account_type, status, is_system_admin, password_changed_at, must_change_password, auth_version FROM users WHERE id = $1',
     [payload.sub],
   );
   const u = rows[0];
   if (!u) throw unauthorized('INVALID_TOKEN');
   if (u.status === 'disabled') throw unauthorized('ACCOUNT_DISABLED');
   if (u.status !== 'active') throw unauthorized('EMAIL_NOT_VERIFIED');
+  if (Number(payload.av || 1) !== Number(u.auth_version || 1)) throw unauthorized('SESSION_REVOKED');
   if (u.password_changed_at && payload.iat * 1000 < new Date(u.password_changed_at).getTime() - 1000) {
     throw unauthorized('SESSION_EXPIRED');
   }

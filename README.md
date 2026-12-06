@@ -37,7 +37,7 @@ Không cấu hình SMTP → email (xác nhận, đặt lại mật khẩu…) đ
 
 | Tài khoản | Mật khẩu | Ghi chú |
 |---|---|---|
-| `admin@teacher.local` | `Admin@123` | **Quản trị hệ thống** — có trong migration, bắt buộc đổi mật khẩu lần đầu |
+| `admin@lophoctructuyen.com.vn` | `Admin@123` | **Quản trị hệ thống** — có trong migration, bắt buộc đổi mật khẩu lần đầu |
 | `lan@demo.vn` | `12345678` | Giáo viên (dữ liệu mẫu từ `npm run seed`): không gian cá nhân + Trường THCS A |
 | `admin@demo.vn` | `12345678` | Quản trị tổ chức "Trường THCS A" (dữ liệu mẫu) |
 | `hs@demo.vn` | `12345678` | Học sinh lớp Toán 8A1 (dữ liệu mẫu) |
@@ -66,6 +66,9 @@ Thứ tự ưu tiên: biến môi trường hệ thống > `.env` > `.env.<APP_E
 | `DATABASE_URL` | Chuỗi kết nối PostgreSQL |
 | `JWT_SECRET` | Chuỗi bí mật ngẫu nhiên (đã sinh sẵn). **Bắt buộc đổi** khi chạy production |
 | `APP_URL` | Địa chỉ web — dùng để tạo link trong email |
+| `CORS_ORIGIN` | Danh sách origin được phép, production: `https://lophoctructuyen.com.vn,https://www.lophoctructuyen.com.vn` |
+| `AUTO_MIGRATE` | Production đặt `false`; migration chỉ chạy thủ công khi được duyệt |
+| `REQUIRE_ADMIN_MFA` | Hiện đặt `false`; MFA email cho Dev Admin đang pending trong `docs/BACKLOG.md` |
 | `REQUIRE_EMAIL_VERIFICATION` | `true`: tài khoản tự đăng ký phải bấm link xác nhận email mới đăng nhập được |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Máy chủ gửi mail |
 
@@ -99,11 +102,11 @@ psql -h 127.0.0.1 -p 8507 -U teacher_app -d teacher_workspace -f backend/databas
 ```
 `schema.sql` được sinh từ các migration bằng `npm run db:export-sql` — **không sửa tay**; khi thêm migration mới hãy chạy lại lệnh này.
 
-**Cách B — để app tự migrate:** tạo DB UTF8 rỗng, đặt `DATABASE_URL`, rồi `npm run migrate` (hoặc chỉ cần `npm start` — server tự chạy migration khi khởi động).
+**Cách B — chạy migration có kiểm soát:** tạo DB UTF8 rỗng, đặt `DATABASE_URL`, rồi chạy `npm run migrate`. Production đặt `AUTO_MIGRATE=false`; khởi động app không tự thay đổi schema.
 
 Hai cách tương thích nhau: bảng `schema_migrations` ghi lại migration đã áp dụng nên app không chạy lại.
 
-Sau khi đăng nhập `admin@teacher.local` lần đầu: đổi mật khẩu → vào **Người dùng** sửa email admin thành email thật của bạn.
+Sau khi đăng nhập `admin@lophoctructuyen.com.vn` lần đầu, hệ thống bắt buộc đổi mật khẩu.
 
 ---
 
@@ -111,7 +114,7 @@ Sau khi đăng nhập `admin@teacher.local` lần đầu: đổi mật khẩu �
 
 Hướng dẫn đầy đủ (cổng, file env, cài đặt lần đầu, cập nhật, bảo mật, sao lưu, xử lý sự cố): **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
-Tóm tắt: nginx phục vụ giao diện ở cổng 8602 và chuyển `/api` sang backend (pm2 `teacher-api`, cổng 8601).
+Tóm tắt: nginx phục vụ `https://lophoctructuyen.com.vn` ở cổng 80/443 và chuyển `/api` sang backend nội bộ (pm2 `teacher-api`, cổng 8601).
 ```bash
 echo "APP_ENV=deploy" > backend/.env          # + copy backend/.env.deploy lên server
 bash deploy/update.sh                          # build, chép giao diện sang /var/www, reload teacher-api

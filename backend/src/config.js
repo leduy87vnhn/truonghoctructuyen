@@ -32,42 +32,78 @@ export const config = {
     return this.appUrl.startsWith('https://');
   },
   corsOrigin: (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()),
+  autoMigrate: (env.AUTO_MIGRATE ?? (appEnv === 'dev' ? 'true' : 'false')) === 'true',
   databaseUrl: env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/teacher_workspace',
   jwtSecret: env.JWT_SECRET || 'dev-secret-change-me',
   jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
+  otpSecret: env.OTP_SECRET || env.JWT_SECRET || 'dev-otp-secret-change-me',
+  otpTtlSeconds: Number(env.OTP_TTL_SECONDS) || 300,
+  otpMaxAttempts: Number(env.OTP_MAX_ATTEMPTS) || 5,
+  requireAdminMfa: env.REQUIRE_ADMIN_MFA === 'true',
   // Đường dẫn tương đối tính từ thư mục backend/ (không phụ thuộc thư mục đang đứng khi chạy lệnh)
   uploadDir: path.resolve(backendDir, env.UPLOAD_DIR || './uploads'),
+  privateUploadDir: path.resolve(backendDir, env.PRIVATE_UPLOAD_DIR || './private-uploads'),
   frontendDist: path.resolve(backendDir, env.FRONTEND_DIST || '../frontend/dist'),
   maxUploadBytes: (Number(env.MAX_UPLOAD_MB) || 10) * 1024 * 1024,
   requireEmailVerification: (env.REQUIRE_EMAIL_VERIFICATION ?? 'true') !== 'false',
+  smsProviderReady: env.SMS_PROVIDER_READY === 'true' || env.SMS_ENABLED === 'true',
   smtp: {
     host: env.SMTP_HOST || '',
     port: Number(env.SMTP_PORT) || 587,
     secure: env.SMTP_SECURE === 'true',
     user: env.SMTP_USER || '',
     pass: env.SMTP_PASS || '',
-    from: env.MAIL_FROM || 'Teacher Workspace <no-reply@teacher.local>',
+    from: env.MAIL_FROM || 'Lớp Học Trực Tuyến <no-reply@lophoctructuyen.com.vn>',
     allowSelfSigned: env.SMTP_ALLOW_SELF_SIGNED === 'true',
   },
   mail: {
     // ses  = Amazon SES qua API (HTTPS); smtp = máy chủ SMTP; console = chỉ in ra log.
     // Để trống: dùng smtp nếu có SMTP_HOST, ngược lại console.
     provider: (env.MAIL_PROVIDER || (env.SMTP_HOST ? 'smtp' : 'console')).toLowerCase(),
-    replyTo: env.MAIL_REPLY_TO || '',
+    replyTo: env.SES_REPLY_TO_EMAIL || env.MAIL_REPLY_TO || '',
+    from: env.SES_FROM_EMAIL
+      ? `${env.SES_FROM_NAME || 'Lớp Học Trực Tuyến'} <${env.SES_FROM_EMAIL}>`
+      : (env.MAIL_FROM || 'Lớp Học Trực Tuyến <no-reply@lophoctructuyen.com.vn>'),
     sesRegion: env.AWS_REGION || env.SES_REGION || '',
     sesConfigurationSet: env.SES_CONFIGURATION_SET || '',
+    sesEnabled: env.SES_EMAIL_ENABLED === 'true',
+    sesDryRun: (env.SES_DRY_RUN ?? 'true') !== 'false',
+    sesDailySendLimit: Math.max(0, Number(env.SES_DAILY_SEND_LIMIT) || 0),
   },
   openai: {
     apiKey: env.OPENAI_API_KEY || '',
     model: env.OPENAI_MODEL || 'gpt-4o-mini',
     baseURL: env.OPENAI_BASE_URL || undefined,
+    dailyRequestLimit: Math.max(0, Number(env.OPENAI_DAILY_REQUEST_LIMIT) || 0),
   },
+  sms: {
+    provider: (env.SMS_PROVIDER || 'console').toLowerCase(),
+    enabled: env.SMS_ENABLED === 'true',
+    dryRun: (env.SMS_DRY_RUN ?? 'true') !== 'false',
+    apiUrl: env.SMS_API_URL || '',
+    apiToken: env.SMS_API_TOKEN || '',
+    sender: env.SMS_SENDER || 'LHTT',
+    dailySendLimit: Math.max(0, Number(env.SMS_DAILY_SEND_LIMIT) || 0),
+  },
+  localAi: {
+    enabled: env.LOCAL_AI_ENABLED === 'true',
+    baseURL: env.LOCAL_AI_BASE_URL || '',
+    token: env.LOCAL_AI_API_TOKEN || '',
+    model: env.LOCAL_AI_MODEL || 'local-default',
+  },
+  webPush: {
+    publicKey: env.VAPID_PUBLIC_KEY || '',
+    privateKey: env.VAPID_PRIVATE_KEY || '',
+    subject: env.VAPID_SUBJECT || 'mailto:admin@lophoctructuyen.com.vn',
+  },
+  assistantRetentionDays: Math.max(1, Number(env.ASSISTANT_RETENTION_DAYS) || 365),
+  notificationWebhookSecret: env.NOTIFICATION_WEBHOOK_SECRET || '',
 };
 
 if (!['ses', 'smtp', 'console'].includes(config.mail.provider)) {
   throw new Error(`MAIL_PROVIDER không hợp lệ: "${config.mail.provider}" (chỉ nhận ses | smtp | console)`);
 }
-if (config.mail.provider === 'ses' && !config.mail.sesRegion) {
+if (config.mail.provider === 'ses' && config.mail.sesEnabled && !config.mail.sesDryRun && !config.mail.sesRegion) {
   throw new Error('MAIL_PROVIDER=ses cần AWS_REGION (vd. ap-southeast-1)');
 }
 if (config.mail.provider === 'smtp' && !config.smtp.host) {

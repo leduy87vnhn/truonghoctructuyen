@@ -26,32 +26,26 @@ Các cổng đang mở trên máy ảo (`sudo ss -lntp`) và cổng dành cho Te
 
 | Cổng | Lắng nghe trên | Tiến trình | Ứng dụng |
 |---|---|---|---|
-| `80` | mọi địa chỉ | nginx 1.24 | Web khác (đang chạy) |
+| `80` | mọi địa chỉ | nginx 1.24 | HTTP cho `lophoctructuyen.com.vn`, chuyển hướng sang HTTPS sau khi cấp chứng chỉ |
 | `2222` | mọi địa chỉ | sshd | SSH |
 | `8505` | mọi địa chỉ | node (pm2) | Scoreboard |
 | `8506` | mọi địa chỉ | node (pm2) | Scoreboard |
 | `8507` | **mọi địa chỉ** (IPv4 + IPv6) | postgres | PostgreSQL 16 — dùng chung cho scoreboard và Teacher Workspace |
-| `8601` | mọi địa chỉ | pm2 `teacher-api` | **Teacher Workspace — API** (đang trống, sẵn sàng dùng) |
-| `8602` | mọi địa chỉ | nginx (site `truonghoctructuyen`) | **Teacher Workspace — giao diện** + chuyển tiếp `/api` (đang trống, sẵn sàng dùng) |
+| `8601` | localhost | pm2 `teacher-api` | API nội bộ, Nginx chuyển tiếp `/api`; không công khai trực tiếp |
 | `8603` | *(không có gì)* | — | Không dùng |
 | `53` | 127.0.0.53 / .54 | systemd-resolved | DNS nội bộ của Ubuntu |
 
-**Tường lửa ufw đang bật** (khảo sát 2026-11-28). Các cổng được phép: `OpenSSH`, `80`, `443`, `2222`, `8505`, `8506`, `8507`, `8508` (cả IPv4 và IPv6). Teacher Workspace cần mở thêm:
-```bash
-sudo ufw allow 8602/tcp comment 'truonghoctructuyen web'
-sudo ufw allow 8601/tcp comment 'truonghoctructuyen api'
-```
-Thiếu 2 quy tắc này thì trên server `curl` vẫn chạy, nhưng mở từ bên ngoài sẽ không được. Quy tắc `8507/tcp` (PostgreSQL) đang mở cho mọi địa chỉ, xem mục 5.
+**Tường lửa ufw đang bật** (khảo sát 2026-11-28). Các cổng được phép: `OpenSSH`, `80`, `443`, `2222`, `8505`, `8506`, `8507`, `8508` (cả IPv4 và IPv6). Web chỉ cần `80/tcp` và `443/tcp`; không mở `8601` ra Internet. Quy tắc `8507/tcp` (PostgreSQL) đang mở cho mọi địa chỉ, xem mục 5.
 
 Chuyển cổng trên OPNsense cho Teacher Workspace:
 
 | Public | → Máy ảo | |
 |---|---|---|
-| `103.116.104.4:8601` | `172.20.0.2:8601` | API (cho mobile app sau này) |
-| `103.116.104.4:8602` | `172.20.0.2:8602` | **Người dùng mở địa chỉ này** |
-| `103.116.104.4:8603` | — | Không cần, nên xóa luật này |
+| `103.116.104.4:80` | `172.20.0.2:80` | HTTP và cấp/đổi chứng chỉ Let's Encrypt |
+| `103.116.104.4:443` | `172.20.0.2:443` | **Người dùng mở `https://lophoctructuyen.com.vn`** |
+| Các cổng `8601`–`8603` | — | Không công khai; nên xóa các luật NAT cũ |
 
-Ngày 2026-11-28: các luật NAT 8601/8602/8603 ban đầu bị đặt nhầm Redirect target IP là `172.10.0.2` (một máy khác). Phải là **`172.20.0.2`**. Bảng Firewall Rules thì đã đúng. Mỗi cổng cần đủ 3 thứ: luật NAT (Port Forward) + luật Firewall trên WAN + `ufw allow` trên máy ảo.
+Ngày 2026-11-28: các luật NAT 8601/8602/8603 cũ từng đặt nhầm Redirect target IP là `172.10.0.2`. Không tái sử dụng các luật này; chỉ chuyển tiếp WAN 80/443 tới **`172.20.0.2`**. DNS của `lophoctructuyen.com.vn` và `www.lophoctructuyen.com.vn` cần trỏ tới `103.116.104.4`.
 
 ## 3. Phần mềm
 
@@ -61,7 +55,7 @@ Ngày 2026-11-28: các luật NAT 8601/8602/8603 ban đầu bị đặt nhầm R
 | npm | 10.8.2 | |
 | pm2 | 7.0.3 (tiến trình pm2 đang chạy: 6.0.14) | Lệch phiên bản, xem mục 6 |
 | PostgreSQL | 16.15, cluster `16/main`, cổng **`8507`** | Dữ liệu: `/var/lib/postgresql/16/main`, log: `/var/log/postgresql/postgresql-16-main.log` |
-| nginx | 1.24.0, đang chạy (cổng 80) | Dùng sau này để làm HTTPS khi có tên miền |
+| nginx | 1.24.0, đang chạy (cổng 80) | Phục vụ `lophoctructuyen.com.vn` và kết thúc HTTPS |
 | Apache | không cài | |
 | Docker | chưa kiểm tra | Chỉ cần nếu tự dựng mail server Postfix |
 
@@ -110,9 +104,10 @@ CREATE DATABASE truonghoctructuyen
        TEMPLATE = template0;
 ```
 
-Tạo bảng: backend tự chạy migration khi khởi động (`pm2 start`), hoặc chạy tay bằng chính user app:
+Production đặt `AUTO_MIGRATE=false`. Chỉ chạy migration thủ công sau khi code đã được deploy và chủ dự án yêu cầu:
 ```bash
-psql "postgres://truonghoc_app:<mat-khau-db>@127.0.0.1:8507/truonghoctructuyen" -f backend/database/schema.sql
+cd ~/truonghoctructuyen/truonghoctructuyen/backend
+npm run migrate
 ```
 
 ## 5. Rủi ro bảo mật cần xử lý
@@ -138,7 +133,7 @@ psql "postgres://truonghoc_app:<mat-khau-db>@127.0.0.1:8507/truonghoctructuyen" 
    echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
    ```
 4. **Repo GitHub đang public**, nên `docs/` (gồm cả file này) ai cũng xem được. Xem [REPO-PRIVATE.md](REPO-PRIVATE.md).
-5. **HTTPS sau này**: khi có tên miền, dùng `certbot --nginx` cho site `truonghoctructuyen` — xem [DEPLOY.md](DEPLOY.md) mục 6.
+5. **HTTPS**: sau khi DNS trỏ đúng, dùng `certbot --nginx -d lophoctructuyen.com.vn -d www.lophoctructuyen.com.vn` — xem [DEPLOY.md](DEPLOY.md) mục 6.
 
 ## 7. Chưa kiểm tra
 

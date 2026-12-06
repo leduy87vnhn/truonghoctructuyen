@@ -8,6 +8,7 @@ import { query } from '../db/pool.js';
 import { badRequest } from './http.js';
 
 fs.mkdirSync(config.uploadDir, { recursive: true });
+fs.mkdirSync(config.privateUploadDir, { recursive: true });
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, config.uploadDir),
@@ -16,6 +17,7 @@ const storage = multer.diskStorage({
     cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
   },
 });
+const privateStorage = multer.diskStorage({ destination: (_req, _file, cb) => cb(null, config.privateUploadDir), filename: (_req, file, cb) => { const ext = path.extname(file.originalname || '').toLowerCase().slice(0, 10); cb(null, `${Date.now()}-${crypto.randomBytes(16).toString('hex')}${ext}`); } });
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
 const DOC_TYPES = [
@@ -37,6 +39,7 @@ const filter = (allowed) => (_req, file, cb) => {
 };
 
 export const uploadImages = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 10 }, fileFilter: filter(IMAGE_TYPES) });
+export const uploadPrivateImages = multer({ storage: privateStorage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(IMAGE_TYPES) });
 export const uploadDocs = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(DOC_TYPES) });
 // File Excel/CSV nhập học sinh: giữ trong bộ nhớ
 export const uploadSheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CheckCircle2, GraduationCap, KeyRound, Lock, Mail, MailCheck, School, User, XCircle } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, XCircle } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
@@ -41,13 +41,13 @@ function AuthShell({ title, sub, children, footer }) {
 const PwInput = (props) => (
   <div className="input-icon">
     <Lock size={18} />
-    <input className="input" type="password" autoComplete="new-password" minLength={8} required {...props} />
+    <input className="input" type="password" autoComplete="new-password" minLength={12} required {...props} />
   </div>
 );
 
 export function Login() {
   const { t } = useTranslation();
-  const { login } = useAuth();
+  const { login, verifyMfa } = useAuth();
   const errText = useErrorText();
   const toast = useToast();
   const nav = useNavigate();
@@ -55,13 +55,32 @@ export function Login() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [mfa, setMfa] = useState(null);
+  const [code, setCode] = useState('');
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setErr(null);
     try {
-      await login(form.email, form.password);
+      const result = await login(form.email, form.password);
+      if (result?.mfa_required) {
+        setMfa(result);
+        return;
+      }
+      nav(params.get('next') || '/', { replace: true });
+    } catch (e2) {
+      setErr(e2);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submitMfa = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await verifyMfa(mfa.challenge_id, code);
       nav(params.get('next') || '/', { replace: true });
     } catch (e2) {
       setErr(e2);
@@ -80,11 +99,20 @@ export function Login() {
       sub={t('auth.loginSub')}
       footer={<>{t('auth.noAccount')} <Link to="/register" className="bold">{t('auth.register')}</Link></>}
     >
-      <form className="stack" onSubmit={submit}>
-        <Field label={t('auth.email')}>
+      {mfa ? <form className="stack" onSubmit={submitMfa}>
+        <div className="center"><ShieldCheck size={36} color="var(--primary)" /></div>
+        <p className="small muted center">Nhập mã xác thực 6 số đã gửi tới {mfa.destination}.</p>
+        <Field label="Mã xác thực">
+          <input className="input center" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+        {err && <div className="form-error">{errText(err)}</div>}
+        <button className="btn btn-gradient btn-lg btn-block" disabled={busy || code.length !== 6}>{busy ? <Spinner small /> : 'Xác thực'}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => { setMfa(null); setCode(''); setErr(null); }}>Quay lại</button>
+      </form> : <form className="stack" onSubmit={submit}>
+        <Field label="Email hoặc số điện thoại">
           <div className="input-icon">
             <Mail size={18} />
-            <input className="input" type="email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <input className="input" type="text" autoComplete="username" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </div>
         </Field>
         <Field label={t('auth.password')}>
@@ -103,7 +131,7 @@ export function Login() {
           </div>
         )}
         <button className="btn btn-gradient btn-lg btn-block" disabled={busy}>{busy ? <Spinner small /> : t('auth.login')}</button>
-      </form>
+      </form>}
     </AuthShell>
   );
 }
@@ -137,7 +165,7 @@ export function Register() {
   const { register } = useAuth();
   const errText = useErrorText();
   const nav = useNavigate();
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', accountType: 'teacher' });
+  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', accountType: 'teacher' });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
@@ -190,6 +218,12 @@ export function Register() {
           <div className="input-icon">
             <Mail size={18} />
             <input className="input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </div>
+        </Field>
+        <Field label="Số điện thoại">
+          <div className="input-icon">
+            <Phone size={18} />
+            <input className="input" type="tel" autoComplete="tel" required placeholder="0901234567" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </div>
         </Field>
         <Field label={t('auth.password')} hint={t('auth.passwordHint')}>

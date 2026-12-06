@@ -22,7 +22,7 @@ export default {
     login: 'Sign in', logout: 'Sign out', forgot: 'Forgot password?', noAccount: 'No account yet?', register: 'Sign up',
     haveAccount: 'Already have an account?', registerTitle: 'Create account', registerSub: 'Free for teachers and students',
     iAmTeacher: 'Teacher', iAmStudent: 'Student', fullName: 'Full name', createAccount: 'Create account',
-    passwordHint: 'At least 8 characters', checkEmail: 'Check your inbox',
+    passwordHint: 'At least 12 characters', checkEmail: 'Check your inbox',
     checkEmailDesc: 'We sent a confirmation link to {{email}}. Click it to activate your account.',
     resendVerification: 'Resend confirmation email', verificationResent: 'If the account exists, the email has been resent.',
     backToLogin: 'Back to sign in', forgotTitle: 'Forgot password', forgotSub: 'Enter your email and we will send you a reset link',

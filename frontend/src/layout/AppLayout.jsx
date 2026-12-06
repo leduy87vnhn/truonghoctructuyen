@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  Bell, BookOpen, Building2, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, GraduationCap, Grid2x2, Home, Library, LogOut, Plus, Settings as SettingsIcon, ShieldCheck,
+  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, GraduationCap, Grid2x2, Home, Library, LogOut, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
@@ -157,7 +157,10 @@ function TeacherSidebar() {
               <Sub to="/students" label={t('nav.students')} />
             </div>
           </div>
+          <L to="/schools" icon={Building2} label="Trường học" />
+          {(can('student.manage') || can('member.manage')) && <L to="/identity" icon={UsersRound} label="Danh tính" />}
           <L to="/teaching" icon={BookOpen} label={t('nav.teaching')} />
+          <L to="/calendar" icon={CalendarDays} label="Lịch dạy" />
           <div className="side-group">
             <L to="/exams" icon={ClipboardList} label={t('nav.exercises')} />
             <div className="side-sub">
@@ -182,6 +185,7 @@ function TeacherSidebar() {
       )}
       <div style={{ marginTop: 'auto' }}>
         <L to="/workspaces" icon={Library} label={t('nav.workspaces')} />
+        <L to="/subscription" icon={Star} label="Gói tài khoản" />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
       </div>
     </aside>
@@ -203,6 +207,7 @@ function StudentSidebar() {
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/notifications" icon={Bell} label={t('nav.notifications')} />
       <div style={{ marginTop: 'auto' }}>
+        <L to="/subscription" icon={Star} label="Gói tài khoản" />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
       </div>
     </aside>

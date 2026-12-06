@@ -41,15 +41,17 @@ router.post('/join', async (req, res) => {
         `SELECT COALESCE(max(substring(student_code from '^HS(\\d+)$')::int), 0) + 1 AS n FROM students WHERE workspace_id = $1`,
         [cls.workspace_id],
       );
+      const person = await c.query(`INSERT INTO persons(full_name,origin_workspace_id) VALUES($1,$2) RETURNING id`, [user.full_name,cls.workspace_id]);
       student = (
         await c.query(
-          `INSERT INTO students(workspace_id, user_id, student_code, full_name) VALUES ($1,$2,$3,$4) RETURNING *`,
-          [cls.workspace_id, user.id, `HS${String(n.rows[0].n).padStart(3, '0')}`, user.full_name],
+          `INSERT INTO students(workspace_id,person_id,user_id,student_code,full_name) VALUES($1,$2,$3,$4,$5) RETURNING *`,
+          [cls.workspace_id,person.rows[0].id,user.id,`HS${String(n.rows[0].n).padStart(3,'0')}`,user.full_name],
         )
       ).rows[0];
     }
     await c.query(
-      `INSERT INTO class_enrollments(class_id, student_id) VALUES ($1,$2) ON CONFLICT (class_id, student_id) DO UPDATE SET status = 'active'`,
+      `INSERT INTO class_enrollments(class_id,student_id) VALUES($1,$2)
+       ON CONFLICT (class_id,student_id) WHERE status='active' DO UPDATE SET updated_at=now()`,
       [cls.id, student.id],
     );
     return { class_id: cls.id, class_name: cls.name };

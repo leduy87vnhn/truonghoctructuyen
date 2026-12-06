@@ -7,18 +7,18 @@ Cấu hình email: [EMAIL.md](EMAIL.md). Thông tin máy ảo thực tế (cổn
 Máy ảo `hbsf-web` (Ubuntu 24.04, IP nội bộ `172.20.0.2`). OPNsense chuyển cổng từ IP public `103.116.104.4`.
 
 ```
-Trình duyệt → 103.116.104.4:8602 ─► nginx (cổng 8602)
+Trình duyệt → https://lophoctructuyen.com.vn ─► nginx (cổng 80/443)
                                      ├─ giao diện: file tĩnh /var/www/truonghoctructuyen
                                      └─ /api, /uploads ─► 127.0.0.1:8601  pm2 "teacher-api" (Node.js)
                                                                             └─► PostgreSQL 127.0.0.1:8507
 Mobile app (sau này) → 103.116.104.4:8601 (gọi thẳng API)
 ```
 
-Người dùng mở **http://103.116.104.4:8602**.
+Người dùng mở **https://lophoctructuyen.com.vn**.
 
 | Thành phần | Chạy bằng | Cổng |
 |---|---|---|
-| Giao diện + chuyển tiếp API | nginx, site `truonghoctructuyen` | `8602` |
+| Giao diện + chuyển tiếp API | nginx, virtual host `lophoctructuyen.com.vn` | `80/443` |
 | Backend API | pm2, tiến trình `teacher-api` | `8601` |
 | Database | PostgreSQL 16 (dùng chung) | `8507` (chỉ nội bộ) |
 
@@ -26,7 +26,7 @@ Người dùng mở **http://103.116.104.4:8602**.
 
 Trên máy ảo đã có trang **bangdiemtructuyen** chạy bằng pm2 (`scoreboard-backend`, `scoreboard-frontend`, cổng 8505/8506) và nginx (cổng 80). Teacher Workspace **chạy song song, không đụng tới trang đó**:
 
-- nginx: thêm **file site riêng**, cổng riêng `8602`. Không sửa site `default` hay site của bảng điểm. Luôn `sudo nginx -t` trước khi `reload`.
+- nginx: thêm **virtual host riêng theo tên miền** trên cổng 80/443. Nginx vẫn có thể phục vụ site bảng điểm trên cùng cổng bằng `server_name` khác; không sửa site `default`. Luôn `sudo nginx -t` trước khi `reload`.
 - pm2: chỉ thêm tiến trình `teacher-api`. Các lệnh pm2 trong tài liệu này luôn ghi **tên tiến trình** hoặc file `ecosystem.config.cjs` (chỉ chứa `teacher-api`).
 - Database: user `truonghoc_app` + database `truonghoctructuyen` riêng; database `scoreboard` không bị ảnh hưởng.
 
@@ -57,8 +57,10 @@ Các file `.env*` **không có trên git** → copy lên server bằng tay (scp 
 |---|---|
 | `DATABASE_URL` | `postgres://truonghoc_app:<mat-khau-db>@127.0.0.1:8507/truonghoctructuyen` — thay `<mat-khau-db>`; ký tự đặc biệt trong mật khẩu phải mã hóa URL (`@`→`%40`, `#`→`%23`, `%`→`%25`, `:`→`%3A`, `/`→`%2F`) |
 | `PORT` | `8601` (nginx chuyển tiếp tới cổng này) |
-| `APP_URL` | `http://103.116.104.4:8602` — dùng để tạo link trong email |
-| `CORS_ORIGIN` | `http://103.116.104.4:8602,http://172.20.0.2:8602` |
+| `APP_URL` | `https://lophoctructuyen.com.vn` — URL chuẩn dùng trong email |
+| `CORS_ORIGIN` | `https://lophoctructuyen.com.vn,https://www.lophoctructuyen.com.vn` |
+| `AUTO_MIGRATE` | `false` — production không tự chạy migration khi backend khởi động |
+| `REQUIRE_ADMIN_MFA` | `false` — đang pending trong [BACKLOG.md](BACKLOG.md), chưa bật trên production |
 | `OPENAI_API_KEY` | Key OpenAI. Để trống → các chức năng AI tự tắt |
 | `JWT_SECRET` | Đã sinh ngẫu nhiên. Đổi giá trị này => mọi người dùng bị đăng xuất |
 | `SMTP_*`, `MAIL_FROM` | Xem [EMAIL.md](EMAIL.md). Để trống thì email chỉ in ra log |
@@ -109,9 +111,9 @@ which rsync || sudo apt install -y rsync
 bash deploy/update.sh
 ```
 
-Script này: build giao diện → chép sang `/var/www/truonghoctructuyen` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (chỉ `teacher-api`) → `pm2 save` → kiểm tra. Lần đầu khởi động, backend **tự tạo bảng**, phân quyền và tài khoản quản trị.
+Script này: build giao diện → chép sang `/var/www/truonghoctructuyen` → cài thư viện backend → `pm2 startOrReload ecosystem.config.cjs` (chỉ `teacher-api`) → `pm2 save` → kiểm tra. Backend production **không tự chạy migration**. Chỉ chạy `cd backend && npm run migrate` khi chủ dự án yêu cầu.
 
-Lần đầu chạy, dòng kiểm tra cuối (`qua nginx :8602`) sẽ báo lỗi vì nginx chưa được cấu hình — làm tiếp bước 4.
+Lần đầu chạy, kiểm tra qua tên miền có thể báo lỗi vì nginx/TLS chưa được cấu hình — làm tiếp bước 4.
 
 Kiểm tra backend:
 
@@ -128,6 +130,8 @@ sudo cp deploy/nginx/truonghoctructuyen.conf /etc/nginx/sites-available/truongho
 sudo ln -s /etc/nginx/sites-available/truonghoctructuyen /etc/nginx/sites-enabled/truonghoctructuyen
 sudo nginx -t                                # PHẢI báo "syntax is ok" và "test is successful"
 sudo systemctl reload nginx
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d lophoctructuyen.com.vn -d www.lophoctructuyen.com.vn
 ```
 
 Nếu `nginx -t` báo lỗi: **không reload**, gỡ liên kết vừa tạo (`sudo rm /etc/nginx/sites-enabled/truonghoctructuyen`) để nginx giữ nguyên cấu hình cũ, rồi kiểm tra lại.
@@ -135,9 +139,9 @@ Nếu `nginx -t` báo lỗi: **không reload**, gỡ liên kết vừa tạo (`s
 Kiểm tra:
 
 ```bash
-sudo ss -lntp | grep ':8602'                 # nginx đang nghe cổng 8602
-curl -I http://127.0.0.1:8602/               # HTTP/1.1 200 OK
-curl http://127.0.0.1:8602/api/health        # {"ok":true}  (qua nginx sang backend)
+sudo ss -lntp | grep -E ':(80|443)'
+curl -I https://lophoctructuyen.com.vn/
+curl https://lophoctructuyen.com.vn/api/health # {"ok":true}
 curl -I http://127.0.0.1/                    # trang bảng điểm cổng 80 vẫn chạy như cũ
 ```
 
@@ -148,9 +152,9 @@ sudo ufw status
 ```
 
 - `Status: inactive` → không cần làm gì.
-- `Status: active` → mở cổng: `sudo ufw allow 8601/tcp && sudo ufw allow 8602/tcp`.
+- `Status: active` → mở cổng: `sudo ufw allow 'Nginx Full'`. Không cần mở cổng backend 8601 ra Internet.
 
-Trên OPNsense: chuyển cổng `103.116.104.4:8601 → 172.20.0.2:8601` và `103.116.104.4:8602 → 172.20.0.2:8602`. Cổng 8603 không dùng, nên xóa luật này.
+Trên OPNsense: chuyển TCP `103.116.104.4:80 → 172.20.0.2:80` và `103.116.104.4:443 → 172.20.0.2:443`. Không public cổng backend 8601. DNS `A` của `lophoctructuyen.com.vn` và `www` phải trỏ tới `103.116.104.4` trước khi chạy Certbot.
 
 ### Bước 6 — Tự khởi động cùng máy ảo
 
@@ -166,11 +170,11 @@ Nếu chưa có: chạy `pm2 startup`, rồi chạy đúng lệnh `sudo env PATH
 
 ### Bước 7 — Đăng nhập
 
-Mở **http://103.116.104.4:8602**, đăng nhập tài khoản quản trị mặc định:
+Mở **https://lophoctructuyen.com.vn**, đăng nhập tài khoản quản trị mặc định:
 
 | Email | Mật khẩu |
 |---|---|
-| `admin@teacher.local` | `Admin@123` |
+| `admin@lophoctructuyen.com.vn` | `Admin@123` |
 
 Hệ thống bắt đổi mật khẩu ngay lần đầu. Sau đó vào **Người dùng** đổi email admin thành email thật.
 
@@ -183,7 +187,14 @@ cd ~/truonghoctructuyen/truonghoctructuyen
 bash deploy/update.sh
 ```
 
-Backend tự chạy migration database mới khi khởi động. Người dùng đang mở web chỉ cần tải lại trang.
+Backend không tự chạy migration production. Khi có migration đã được duyệt, chạy riêng trước khi reload backend:
+
+```bash
+cd ~/truonghoctructuyen/truonghoctructuyen/backend
+npm run migrate
+```
+
+Không thêm lệnh migration vào `deploy/update.sh`.
 
 | Thay đổi | Lệnh |
 |---|---|
@@ -209,10 +220,7 @@ Backend tự chạy migration database mới khi khởi động. Người dùng 
   ssh -p 2222 -L 15432:127.0.0.1:8507 ubuntu@103.116.104.4   # rồi kết nối tới localhost:15432 trên máy bạn
   ```
   PostgreSQL hiện nghe trên mọi địa chỉ — xem [SERVER.md](SERVER.md) mục 5.
-- **Đang chạy HTTP bằng IP: mật khẩu đi qua mạng không được mã hóa.** Khi có tên miền:
-  1. Trong file nginx, đổi `server_name _;` thành tên miền.
-  2. `sudo apt install -y certbot python3-certbot-nginx && sudo certbot --nginx -d <ten-mien>` (cần chuyển cổng 80 và 443 về máy ảo).
-  3. Đổi `APP_URL`, `CORS_ORIGIN` trong `.env.deploy` thành `https://<ten-mien>` → `pm2 restart teacher-api`. Backend tự bật HSTS và CSP đầy đủ.
+- Production dùng HTTPS tại `lophoctructuyen.com.vn`; Certbot quản lý chứng chỉ và tự cấu hình redirect HTTP → HTTPS. Kiểm tra gia hạn bằng `sudo certbot renew --dry-run`.
 - Nút **"Chụp bài"** vẫn mở được camera điện thoại qua HTTP (dùng ô chọn ảnh của hệ điều hành).
 - Ảnh bài làm phục vụ qua `/uploads/<tên-ngẫu-nhiên>`: không đoán được tên nhưng không cần đăng nhập để xem.
 
