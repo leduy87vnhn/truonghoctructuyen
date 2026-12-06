@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -1050,7 +1050,6 @@ CREATE TABLE calendar_event_revisions(id uuid PRIMARY KEY DEFAULT gen_random_uui
 CREATE TABLE teaching_plans(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),subject_class_id uuid NOT NULL REFERENCES subject_classes(id) ON DELETE RESTRICT,term_id uuid NOT NULL REFERENCES academic_terms(id) ON DELETE RESTRICT,week_start date NOT NULL,title text NOT NULL,goals text,content text,status text NOT NULL DEFAULT 'DRAFT' CHECK(status IN('DRAFT','PUBLISHED','ARCHIVED')),row_version bigint NOT NULL DEFAULT 1,created_by uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(subject_class_id,term_id,week_start));
 CREATE TABLE calendar_reminders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_id uuid NOT NULL REFERENCES calendar_events(id) ON DELETE CASCADE,account_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,remind_at timestamptz NOT NULL,status text NOT NULL DEFAULT 'PENDING' CHECK(status IN('PENDING','SENT','CANCELLED','FAILED')),created_at timestamptz NOT NULL DEFAULT now(),sent_at timestamptz,UNIQUE(event_id,account_id,remind_at));
 CREATE INDEX calendar_reminders_due ON calendar_reminders(status,remind_at);
-CREATE TABLE calendar_reminders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),event_id uuid NOT NULL REFERENCES calendar_events(id) ON DELETE RESTRICT,offset_minutes integer NOT NULL CHECK(offset_minutes>=0),enabled boolean NOT NULL DEFAULT true,UNIQUE(event_id,offset_minutes));
 INSERT INTO schema_migrations(name) VALUES ('010_f06_calendar.sql');
 
 -- ---------------------------------------------------------------------
@@ -1199,6 +1198,30 @@ BEGIN
 END $$;
 CREATE TRIGGER ai_usage_ledger_finalize AFTER UPDATE OF status ON ai_usage_ledger FOR EACH ROW EXECUTE FUNCTION finalize_ai_usage_from_ledger();
 INSERT INTO schema_migrations(name) VALUES ('017_core04_f05_quota_trigger.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 018_admin_email_compatibility.sql
+-- ---------------------------------------------------------------------
+-- Server may already have applied the original 002_admin_email.sql.
+-- Keep this migration idempotent so fresh and existing pre-launch databases converge.
+
+ALTER TABLE email_logs
+  ADD COLUMN IF NOT EXISTS category text,
+  ADD COLUMN IF NOT EXISTS correlation_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS provider_message_id text;
+
+ALTER TABLE email_logs DROP CONSTRAINT IF EXISTS email_logs_status_check;
+ALTER TABLE email_logs
+  ADD CONSTRAINT email_logs_status_check
+  CHECK (status IN ('sent','failed','logged','disabled','dry_run'));
+
+UPDATE users
+SET email = 'admin@lophoctructuyen.com.vn'
+WHERE email = 'admin@teacher.local'
+  AND NOT EXISTS (
+    SELECT 1 FROM users WHERE email = 'admin@lophoctructuyen.com.vn'
+  );
+INSERT INTO schema_migrations(name) VALUES ('018_admin_email_compatibility.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)
