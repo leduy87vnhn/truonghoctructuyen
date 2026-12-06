@@ -38,12 +38,16 @@ function AuthShell({ title, sub, children, footer }) {
   );
 }
 
-const PwInput = (props) => (
-  <div className="input-icon">
+const PwInput = (props) => {
+  const [visible, setVisible] = useState(false);
+  return <div className="input-icon">
     <Lock size={18} />
-    <input className="input" type="password" autoComplete="new-password" minLength={12} required {...props} />
-  </div>
-);
+    <input className="input password-input" type={visible ? 'text' : 'password'} autoComplete="new-password" minLength={12} required {...props} />
+    <button type="button" className="password-toggle" onClick={() => setVisible((value) => !value)} aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>
+      {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+    </button>
+  </div>;
+};
 
 export function Login() {
   const { t } = useTranslation();
@@ -418,10 +422,7 @@ export function ForceChangePassword() {
     <AuthShell title={t('auth.forceChangeTitle')} sub={t('auth.forceChangeSub', { email: user.email })} footer={<button className="btn btn-ghost" onClick={logout}>{t('auth.logout')}</button>}>
       <form className="stack" onSubmit={submit}>
         <Field label={t('auth.currentPassword')}>
-          <div className="input-icon">
-            <KeyRound size={18} />
-            <input className="input" type="password" required value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
-          </div>
+          <PwInput autoComplete="current-password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
         </Field>
         <Field label={t('auth.newPassword')} hint={t('auth.passwordHint')}>
           <PwInput value={f.a} onChange={(e) => setF({ ...f, a: e.target.value })} />

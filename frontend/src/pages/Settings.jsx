@@ -1,10 +1,21 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BellRing, KeyRound, LogOut, MailCheck, UserRound } from 'lucide-react';
+import { BellRing, Eye, EyeOff, KeyRound, Lock, LogOut, MailCheck, UserRound } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { AsyncButton, Avatar, Field, PageHead, useErrorText, useToast } from '../ui.jsx';
 import { LangSwitch } from './Auth.jsx';
+
+function PasswordField({ autoComplete, ...props }) {
+  const [visible, setVisible] = useState(false);
+  return <div className="input-icon">
+    <Lock size={18} />
+    <input className="input password-input" type={visible ? 'text' : 'password'} autoComplete={autoComplete} {...props} />
+    <button type="button" className="password-toggle" onClick={() => setVisible((value) => !value)} aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}>
+      {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+    </button>
+  </div>;
+}
 
 export default function Settings() {
   const { t } = useTranslation();
@@ -103,13 +114,13 @@ export default function Settings() {
           <>
             <p className="small muted">{t('settings.changePasswordNote')}</p>
             <Field label={t('auth.currentPassword')}>
-              <input className="input" type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
+              <PasswordField autoComplete="current-password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
             </Field>
             <Field label={t('auth.newPassword')} hint={t('auth.passwordHint')}>
-              <input className="input" type="password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
+              <PasswordField autoComplete="new-password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
             </Field>
             <Field label={t('auth.confirmPassword')}>
-              <input className="input" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
+              <PasswordField autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />
             </Field>
             <AsyncButton className="btn btn-soft" onClick={changePw} disabled={!pw.currentPassword || pw.newPassword.length < 12}>
               {t('settings.sendConfirm')}
