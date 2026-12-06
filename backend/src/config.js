@@ -72,7 +72,7 @@ export const config = {
   },
   openai: {
     apiKey: env.OPENAI_API_KEY || '',
-    model: env.OPENAI_MODEL || 'gpt-5',
+    model: env.OPENAI_MODEL || 'gpt-5.4',
     baseURL: env.OPENAI_BASE_URL || undefined,
     dailyRequestLimit: Math.max(0, Number(env.OPENAI_DAILY_REQUEST_LIMIT) || 0),
   },

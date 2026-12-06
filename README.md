@@ -6,7 +6,7 @@ Web app (ưu tiên hiển thị mobile) cho **giáo viên cá nhân + trường 
 |---|---|
 | Backend | Node.js 20+ · Express 5 (modular monolith) · PostgreSQL 13+ · JWT · Zod |
 | Frontend | React 18 · Vite · React Router · i18next · lucide-react (CSS tự viết, mobile-first) |
-| AI | OpenAI Chat Completions (`gpt-5` mặc định, đọc được ảnh bài làm) |
+| AI | OpenAI Chat Completions (`gpt-5.4` mặc định, đọc được ảnh bài làm) |
 | Email | SMTP qua nodemailer · Mailpit cho môi trường dev |
 
 ---
@@ -61,7 +61,7 @@ Thứ tự ưu tiên: biến môi trường hệ thống > `.env` > `.env.<APP_E
 | Biến | Ý nghĩa |
 |---|---|
 | `OPENAI_API_KEY` | **Key OpenAI của bạn.** Để trống → các chức năng AI tự tắt, phần còn lại vẫn chạy |
-| `OPENAI_MODEL` | Mặc định `gpt-5`. Cần model đọc được ảnh để chấm bài giấy |
+| `OPENAI_MODEL` | Mặc định `gpt-5.4`. Cần model đọc được ảnh để chấm bài giấy |
 | `OPENAI_BASE_URL` | Tùy chọn: proxy / endpoint tương thích OpenAI |
 | `DATABASE_URL` | Chuỗi kết nối PostgreSQL |
 | `JWT_SECRET` | Chuỗi bí mật ngẫu nhiên (đã sinh sẵn). **Bắt buộc đổi** khi chạy production |
