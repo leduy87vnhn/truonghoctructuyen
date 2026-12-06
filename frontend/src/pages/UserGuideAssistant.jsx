@@ -35,7 +35,7 @@ export default function UserGuideAssistant() {
     setLoading(true);
     try {
       const result = await api.post(`/web-assistant/sessions/${sessionId}/turns`, {
-        request_id: crypto.randomUUID(), question: text, route_key: '',
+        request_id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, question: text, route_key: '',
       });
       setTurns((current) => [...current, { ...result, question: text, helpful: null }]);
       setQuestion('');
