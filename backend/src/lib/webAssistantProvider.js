@@ -67,10 +67,9 @@ export async function searchKb(question, roleScope, routeKey) {
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .trim()
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((term) => term.length >= 2)
     .slice(0, 15);
   if (!terms.length) return [];
-  const tsQuery = terms.map((t) => `'${t.replace(/'/g, "''")}'`).join(' | ');
   const { rows } = await query(
     `SELECT av.id, av.body, a.slug, a.route_key
      FROM wa_articles a
@@ -78,10 +77,16 @@ export async function searchKb(question, roleScope, routeKey) {
      WHERE a.status = 'PUBLISHED'
        AND (a.role_scope = 'ALL' OR a.role_scope = $1)
        AND ($2 = '' OR a.route_key = '' OR a.route_key = $2)
-       AND to_tsvector('simple', av.body) @@ to_tsquery('simple', $3)
-     ORDER BY ts_rank(to_tsvector('simple', av.body), to_tsquery('simple', $3)) DESC
+       AND EXISTS (
+         SELECT 1 FROM unnest($3::text[]) AS term
+         WHERE av.body ILIKE '%' || term || '%'
+       )
+     ORDER BY (
+       SELECT count(*) FROM unnest($3::text[]) AS term
+       WHERE av.body ILIKE '%' || term || '%'
+     ) DESC, av.published_at DESC
      LIMIT 5`,
-    [roleScope, routeKey, tsQuery],
+    [roleScope, routeKey, terms],
   );
   return rows;
 }
@@ -158,7 +163,8 @@ function isFallbackEligible(err) {
   const status = err.status ?? err.statusCode ?? 0;
   if (status >= 502 && status <= 504) return true;
   const code = err.cause?.code ?? err.code ?? '';
-  return ['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].includes(code);
+  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED'].includes(code)) return true;
+  return err.name === 'APIConnectionTimeoutError' || /timed?\s*out/i.test(err.message || '');
 }
 
 const STATIC_FALLBACK = 'Dịch vụ hỗ trợ tạm thời không khả dụng. Vui lòng liên hệ hỗ trợ hoặc thử lại sau.';

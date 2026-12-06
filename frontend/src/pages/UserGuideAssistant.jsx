@@ -14,9 +14,17 @@ export default function UserGuideAssistant() {
   const toast = useToast();
   const errorText = useErrorText();
   const endRef = useRef(null);
+  const sessionStartedRef = useRef(false);
 
   useEffect(() => {
-    api.post('/web-assistant/sessions', {}).then((session) => setSessionId(session.id)).catch((e) => toast.error(errorText(e)));
+    if (sessionStartedRef.current) return;
+    sessionStartedRef.current = true;
+    api.post('/web-assistant/sessions', {})
+      .then((session) => setSessionId(session.id))
+      .catch((e) => {
+        sessionStartedRef.current = false;
+        toast.error(errorText(e));
+      });
   }, [errorText, toast]);
   useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [turns, loading]);
 
