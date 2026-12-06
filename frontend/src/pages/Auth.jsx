@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CheckCircle2, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, Users, XCircle } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, Eye, EyeOff, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
@@ -57,6 +57,7 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   const [mfa, setMfa] = useState(null);
   const [code, setCode] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -118,7 +119,16 @@ export function Login() {
         <Field label={t('auth.password')}>
           <div className="input-icon">
             <Lock size={18} />
-            <input className="input" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            <input className="input password-input" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+            >
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
           </div>
         </Field>
         <div className="right"><Link to="/forgot-password" className="small bold">{t('auth.forgot')}</Link></div>

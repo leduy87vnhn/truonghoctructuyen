@@ -249,6 +249,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .input-icon { position: relative; }
 .input-icon > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .input-icon > .input { padding-left: 40px; }
+.input-icon > .password-input { padding-right: 42px; }
+.password-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.password-toggle:hover, .password-toggle:focus-visible { color: var(--text); background: var(--surface-2); }
 .form-error { color: var(--red); font-size: 0.85rem; background: var(--red-50); padding: 10px 12px; border-radius: 10px; }
 .check { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 0.92rem; }
 .check input { width: 20px; height: 20px; accent-color: var(--primary); }
