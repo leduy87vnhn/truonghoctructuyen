@@ -16,6 +16,7 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [ws, setWs] = useState(null);
   const [connected, setConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const toast = useToast();
   const errorText = useErrorText();
   const messagesEndRef = useRef(null);
@@ -69,10 +70,17 @@ export default function ChatPage() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws/chat?token=${encodeURIComponent(token)}`;
 
-    const wsInstance = new WebSocket(wsUrl);
+    let wsInstance;
+    let retryTimer;
+    let stopped = false;
+
+    const connect = () => {
+      setConnecting(true);
+      wsInstance = new WebSocket(wsUrl);
 
     wsInstance.onopen = () => {
       setConnected(true);
+      setConnecting(false);
       wsInstance.send(
         JSON.stringify({ type: 'subscribe', room_id: selectedRoom })
       );
@@ -106,16 +114,24 @@ export default function ChatPage() {
 
     wsInstance.onerror = () => {
       setConnected(false);
+      setConnecting(false);
     };
 
     wsInstance.onclose = () => {
       setConnected(false);
+      setConnecting(false);
+      if (!stopped) retryTimer = window.setTimeout(connect, 3000);
     };
 
     setWs(wsInstance);
+    };
+
+    connect();
 
     return () => {
-      wsInstance?.send(JSON.stringify({ type: 'unsubscribe', room_id: selectedRoom }));
+      stopped = true;
+      window.clearTimeout(retryTimer);
+      if (wsInstance?.readyState === WebSocket.OPEN) wsInstance.send(JSON.stringify({ type: 'unsubscribe', room_id: selectedRoom }));
       wsInstance?.close();
     };
   }, [selectedRoom, toast]);
@@ -175,9 +191,9 @@ export default function ChatPage() {
   const selectedRoomData = rooms.find((r) => r.id === selectedRoom);
   const roomLabel =
     selectedRoomData?.kind === 'SCHOOL'
-      ? `[Trường] ${selectedRoomData?.scope_id?.slice(0, 8)}`
+      ? `[Trường] ${selectedRoomData?.display_name || 'Phòng trường học'}`
       : selectedRoomData?.kind === 'CLASS'
-        ? `[Lớp] ${selectedRoomData?.scope_id?.slice(0, 8)}`
+        ? `[Lớp] ${selectedRoomData?.display_name || 'Phòng lớp học'}`
         : '[Tin nhắn trực tiếp]';
 
   return (
@@ -202,11 +218,11 @@ export default function ChatPage() {
                     : room.kind === 'CLASS'
                       ? '📚'
                       : '👤'}
-                  {room.kind === 'SCHOOL'
+                  {room.display_name || (room.kind === 'SCHOOL'
                     ? 'Trường'
                     : room.kind === 'CLASS'
                       ? 'Lớp'
-                      : 'DM'}
+                      : 'Tin nhắn riêng')}
                 </div>
                 {room.unread_count > 0 && (
                   <span className="badge">{room.unread_count}</span>
@@ -226,7 +242,7 @@ export default function ChatPage() {
               <div>
                 <div className="bold">{roomLabel}</div>
                 <div className={`xs ${connected ? 'text-success' : 'muted'}`}>
-                  {connected ? '● Kết nối' : '○ Mất kết nối'}
+                  {connected ? '● Đã kết nối' : connecting ? '○ Đang kết nối…' : '○ Mất kết nối — đang thử lại'}
                 </div>
               </div>
             </div>

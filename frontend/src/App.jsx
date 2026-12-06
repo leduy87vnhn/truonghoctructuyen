@@ -19,7 +19,7 @@ import Grading from './pages/Grading.jsx';
 import GradeSubmission from './pages/GradeSubmission.jsx';
 import Reports from './pages/Reports.jsx';
 import Notifications from './pages/Notifications.jsx';
-import AIAssistant from './pages/AIAssistant.jsx';
+import UserGuideAssistant from './pages/UserGuideAssistant.jsx';
 import Chat from './pages/Chat.jsx';
 import Org from './pages/Org.jsx';
 import Workspaces from './pages/Workspaces.jsx';
@@ -144,7 +144,7 @@ export default function App() {
             <Route path="/grading/submissions/:id" element={<GradeSubmission />} />
             <Route path="/grading/runs/:id" element={<GradeSubmission aiRun />} />
             <Route path="/reports" element={<Reports />} />
-            <Route path="/ai" element={<AIAssistant />} />
+            <Route path="/ai" element={<UserGuideAssistant />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/org" element={<Org />} />
           </>

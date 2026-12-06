@@ -54,7 +54,7 @@ export function attachWss(wss) {
       if (!token) throw new Error('NO_TOKEN');
       const payload = jwt.verify(token, config.jwtSecret);
       const { rows } = await query(
-        `SELECT id, account_type, status FROM users WHERE id=$1`,
+        `SELECT id, account_type, status, auth_version FROM users WHERE id=$1`,
         [payload.sub],
       );
       const u = rows[0];

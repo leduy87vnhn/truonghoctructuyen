@@ -61,12 +61,19 @@ r.get('/rooms', async (req, res) => {
   if (cursor) { params.push(cursor); cursorClause = `AND cr.created_at < $${params.length}`; }
   const { rows } = await query(
     `SELECT cr.id, cr.kind, cr.scope_id, cr.status,
+            CASE
+              WHEN cr.kind='CLASS' THEN cls.name
+              WHEN cr.kind='SCHOOL' THEN sch.name
+              ELSE NULL
+            END AS display_name,
             cm.last_read_seq, cm.muted_until, cm.role,
             (SELECT COUNT(*)::int FROM chat_messages m
              WHERE m.room_id=cr.id AND m.seq > cm.last_read_seq AND m.status='VISIBLE') AS unread_count,
             (SELECT MAX(seq) FROM chat_messages WHERE room_id=cr.id AND status='VISIBLE') AS last_seq
      FROM chat_members cm
      JOIN chat_rooms cr ON cr.id=cm.room_id
+     LEFT JOIN classes cls ON cr.kind='CLASS' AND cls.id=cr.scope_id
+     LEFT JOIN schools sch ON cr.kind='SCHOOL' AND sch.id=cr.scope_id
      WHERE cm.account_id=$1 AND cm.left_at IS NULL ${cursorClause}
      ORDER BY last_seq DESC NULLS LAST, cr.created_at DESC
      LIMIT 50`,

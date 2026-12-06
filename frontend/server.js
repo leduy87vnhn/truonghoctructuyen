@@ -104,6 +104,43 @@ const server = http.createServer((req, res) => {
     sendFile(res, INDEX, req.method);
   });
 });
+
+// Chuyển tiếp WebSocket chat qua cùng cổng frontend. Nếu thiếu đoạn này,
+// trình duyệt kết nối /ws/chat vào cổng 8602 nhưng backend thực tế ở 8601.
+server.on('upgrade', (req, socket, head) => {
+  const pathname = (req.url || '').split('?')[0];
+  if (pathname !== '/ws/chat') return socket.destroy();
+
+  const headers = { ...req.headers, host: API.host };
+  headers['x-forwarded-for'] = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  headers['x-forwarded-proto'] = req.headers['x-forwarded-proto'] || 'http';
+  headers['x-forwarded-host'] = req.headers.host || '';
+  const upstream = http.request({
+    protocol: API.protocol,
+    hostname: API.hostname,
+    port: API.port,
+    method: req.method,
+    path: req.url,
+    headers,
+  });
+  upstream.on('upgrade', (upRes, upSocket, upHead) => {
+    const status = `HTTP/${upRes.httpVersion} ${upRes.statusCode} ${upRes.statusMessage}\r\n`;
+    const responseHeaders = Object.entries(upRes.headers)
+      .flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map((v) => `${name}: ${v}\r\n`))
+      .join('');
+    socket.write(`${status}${responseHeaders}\r\n`);
+    if (head.length) upSocket.write(head);
+    if (upHead.length) socket.write(upHead);
+    upSocket.pipe(socket);
+    socket.pipe(upSocket);
+  });
+  upstream.on('response', () => socket.destroy());
+  upstream.on('error', (err) => {
+    console.error('[ws-proxy]', req.url, err.message);
+    socket.destroy();
+  });
+  upstream.end();
+});
 server.requestTimeout = 0; // upload ảnh qua mạng chậm
 server.listen(PORT, HOST, () => console.log(`🌐 Frontend: http://${HOST}:${PORT}  →  API ${API.origin}`));
 

@@ -174,7 +174,7 @@ function TeacherSidebar() {
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
           <L to="/notifications" icon={Bell} label={t('nav.interaction')} />
           <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
-          <L to="/ai" icon={Sparkles} label={t('nav.ai')} />
+          <L to="/ai" icon={Sparkles} label="Hướng dẫn sử dụng" />
           {showOrg && <L to="/org" icon={Building2} label={t('nav.org')} />}
         </>
       )}

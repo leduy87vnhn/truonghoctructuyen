@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import { BookOpen, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { api } from '../api.js';
+import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
+
+const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
+
+export default function UserGuideAssistant() {
+  const [sessionId, setSessionId] = useState(null);
+  const [turns, setTurns] = useState([]);
+  const [question, setQuestion] = useState('');
+  const [loading, setLoading] = useState(false);
+  const toast = useToast();
+  const errorText = useErrorText();
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    api.post('/web-assistant/sessions', {}).then((session) => setSessionId(session.id)).catch((e) => toast.error(errorText(e)));
+  }, [errorText, toast]);
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [turns, loading]);
+
+  const send = async (event, suggestedQuestion) => {
+    event?.preventDefault();
+    const text = (suggestedQuestion ?? question).trim();
+    if (!text || loading || !sessionId) return;
+    setLoading(true);
+    try {
+      const result = await api.post(`/web-assistant/sessions/${sessionId}/turns`, {
+        request_id: crypto.randomUUID(), question: text, route_key: '',
+      });
+      setTurns((current) => [...current, { ...result, question: text, helpful: null }]);
+      setQuestion('');
+    } catch (e) { toast.error(errorText(e)); } finally { setLoading(false); }
+  };
+
+  const feedback = async (id, helpful) => {
+    try {
+      await api.post(`/web-assistant/turns/${id}/feedback`, { helpful });
+      setTurns((current) => current.map((turn) => turn.id === id ? { ...turn, helpful } : turn));
+    } catch (e) { toast.error(errorText(e)); }
+  };
+
+  return <div className="stack">
+    <PageHead title={<span className="row"><BookOpen /> Hướng dẫn sử dụng</span>} sub="Hỏi cách sử dụng website. Trợ lý trả lời dựa trên tài liệu hướng dẫn đã được hệ thống công bố." />
+    <section className="card stack" style={{ maxWidth: 900, width: '100%', margin: '0 auto', minHeight: 520 }}>
+      {!turns.length && <div className="stack" style={{ textAlign: 'center', padding: '28px 12px' }}>
+        <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn bạn sử dụng Lớp Học Trực Tuyến</b>
+        <div className="muted small">Chọn một câu hỏi gợi ý hoặc nhập nội dung bạn cần trợ giúp.</div>
+        <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>{SUGGESTIONS.map((item) => <button key={item} className="btn btn-soft btn-sm" disabled={!sessionId || loading} onClick={(e) => send(e, item)}>{item}</button>)}</div>
+      </div>}
+      {turns.map((turn) => <div className="stack-sm" key={turn.id}>
+        <div style={{ alignSelf: 'flex-end', maxWidth: '80%', background: 'var(--primary-soft)', padding: 12, borderRadius: 12 }}>{turn.question}</div>
+        <div style={{ maxWidth: '90%', background: 'var(--surface-2)', padding: 12, borderRadius: 12 }}>
+          <div className="markdown"><ReactMarkdown>{turn.answer}</ReactMarkdown></div>
+          <div className="row" style={{ marginTop: 8 }}><span className="xs muted">Câu trả lời này có hữu ích không?</span><button className={`btn btn-ghost btn-xs ${turn.helpful === true ? 'active' : ''}`} onClick={() => feedback(turn.id, true)}><ThumbsUp size={14} /></button><button className={`btn btn-ghost btn-xs ${turn.helpful === false ? 'active' : ''}`} onClick={() => feedback(turn.id, false)}><ThumbsDown size={14} /></button></div>
+        </div>
+      </div>)}
+      {loading && <div className="row small muted"><Spinner small /> Đang tìm trong tài liệu hướng dẫn…</div>}
+      <div ref={endRef} />
+      <form className="row" onSubmit={send} style={{ marginTop: 'auto' }}><input className="input grow" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ví dụ: Làm thế nào để tạo bài kiểm tra?" disabled={!sessionId || loading} /><button className="btn btn-primary btn-icon" disabled={!sessionId || loading || !question.trim()}><Send size={18} /></button></form>
+    </section>
+  </div>;
+}
