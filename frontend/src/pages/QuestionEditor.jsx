@@ -14,7 +14,7 @@ export function emptyQuestion(type = 'single_choice', base = {}) {
     explanation: '',
     rubric: '',
     points: 1,
-    difficulty: 'medium',
+    difficulty: 'comprehension',
     subject: base.subject || '',
     gradeLevel: base.gradeLevel || '',
     topic: base.topic || '',
@@ -31,7 +31,7 @@ export function fromApi(q) {
     explanation: q.explanation || '',
     rubric: q.rubric || '',
     points: Number(q.default_points ?? q.points ?? 1),
-    difficulty: q.difficulty || 'medium',
+    difficulty: q.difficulty || 'comprehension',
     subject: q.subject || '',
     gradeLevel: q.grade_level ?? q.gradeLevel ?? '',
     topic: q.topic || '',
@@ -144,7 +144,7 @@ export function QuestionEditor({ value: f, onChange, compact }) {
         </Field>
         <Field label={t('questions.difficulty')}>
           <select className="select" value={f.difficulty} onChange={(e) => set({ difficulty: e.target.value })}>
-            {['easy', 'medium', 'hard'].map((d) => <option key={d} value={d}>{t(`difficulty.${d}`)}</option>)}
+            {['recognition', 'comprehension', 'application_low', 'application_high'].map((d) => <option key={d} value={d}>{t(`difficulty.${d}`)}</option>)}
           </select>
         </Field>
       </div>

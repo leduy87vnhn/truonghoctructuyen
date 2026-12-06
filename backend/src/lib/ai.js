@@ -99,7 +99,7 @@ const TYPE_SPEC = {
 export async function generateQuestions({ subject, gradeLevel, topic, type, count, difficulty, notes, locale = 'vi' }) {
   const system = `You create high-quality assessment questions for school teachers. Content must be accurate and age-appropriate.
 Write all question content, options, explanation and rubric in ${langName(locale)}. Use plain text; for math you may use simple notation like x^2, sqrt(x), a/b.
-Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"easy|medium|hard","points":<number>}]}`;
+Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
   const user = `Create ${count} questions.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
@@ -140,7 +140,7 @@ function normalizeQuestion(q, type, difficulty, points) {
     correct_answer: correct,
     explanation: q.explanation || '',
     rubric: q.rubric || '',
-    difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : ['easy', 'medium', 'hard'].includes(difficulty) ? difficulty : 'medium',
+    difficulty: ['recognition', 'comprehension', 'application_low', 'application_high'].includes(q.difficulty) ? q.difficulty : ['recognition', 'comprehension', 'application_low', 'application_high'].includes(difficulty) ? difficulty : 'comprehension',
     points: points ?? (Number(q.points) > 0 ? Number(q.points) : 1),
   };
 }
@@ -155,7 +155,7 @@ export async function generateExam({ title, subject, gradeLevel, topic, sections
   const remaining = { ...difficultyCounts };
   const difficultyPlan = [];
   while (difficultyPlan.length < total) {
-    for (const level of ['easy', 'medium', 'hard']) {
+    for (const level of ['recognition', 'comprehension', 'application_low', 'application_high']) {
       if (remaining[level] > 0) {
         difficultyPlan.push(level);
         remaining[level]--;
@@ -172,12 +172,13 @@ export async function generateExam({ title, subject, gradeLevel, topic, sections
 Questions must be accurate, unambiguous, age-appropriate, cover different aspects of the topic, and must not repeat each other.
 Write everything (content, options, explanation, rubric) in ${langName(locale)}. Plain text only; for math use simple notation like x^2, sqrt(x), a/b.
 For each question also give a short "explanation" of the correct answer. For essay questions give a "rubric" with a point breakdown that sums to the question's points.
-Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"easy|medium|hard"}]}]}`;
+Difficulty definitions: recognition = recall or directly identify learned knowledge; comprehension = explain, classify, compare, or show understanding; application_low = apply one familiar rule or procedure in a simple situation; application_high = combine knowledge, reason through a novel or complex situation.
+Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
   const user = `Create a ${total}-question ${title ? `exam titled "${title}"` : 'exam'}.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
 Topic / scope: ${topic}
-Exact difficulty totals: ${difficultyCounts.easy} easy, ${difficultyCounts.medium} medium, ${difficultyCounts.hard} hard.
+Exact cognitive-level totals: ${difficultyCounts.recognition} recognition, ${difficultyCounts.comprehension} comprehension, ${difficultyCounts.application_low} low application, ${difficultyCounts.application_high} high application.
 ${notes ? `Additional requirements: ${notes}\n` : ''}Sections (keep this exact order and exact question counts):
 ${sections.map((s, i) => `${i + 1}. type "${s.type}" — ${s.count} questions, ${s.points} point(s) each — difficulty sequence: ${sectionPlans[i].join(', ')} — ${TYPE_SPEC[s.type]}`).join('\n')}
 ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${sourceText.slice(0, 15000)}\n"""` : ''}`;

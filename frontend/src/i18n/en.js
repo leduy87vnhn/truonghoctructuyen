@@ -102,7 +102,7 @@ export default {
     invalid: { content: 'Question text is empty', options: 'At least 2 options required', correct: 'Correct answer is missing' },
   },
   qtype: { single_choice: 'Single choice', multiple_choice: 'Multiple choice', true_false: 'True / False', short_answer: 'Short answer', essay: 'Essay' },
-  difficulty: { easy: 'Easy', medium: 'Medium', hard: 'Hard' },
+  difficulty: { recognition: 'Recognition (easy)', comprehension: 'Comprehension', application_low: 'Low application', application_high: 'High application (hard)' },
   exam: { status: { draft: 'Draft', pending_review: 'Pending review', published: 'Published', archived: 'Archived' } },
   exams: {
     sub: 'Tests and exercises to assign to classes', create: 'New exam', createWithAI: 'Create with AI', search: 'Search exams...',

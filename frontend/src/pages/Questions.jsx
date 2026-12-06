@@ -31,7 +31,7 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
   const { t } = useTranslation();
   const toast = useToast();
   const errText = useErrorText();
-  const [f, setF] = useState({ subject: '', gradeLevel: '', topic: '', type: 'single_choice', count: 5, difficulty: 'medium', notes: '' });
+  const [f, setF] = useState({ subject: '', gradeLevel: '', topic: '', type: 'single_choice', count: 5, difficulty: 'comprehension', notes: '' });
   const [drafts, setDrafts] = useState(null);
   const [selected, setSelected] = useState({});
   const [busy, setBusy] = useState(false);
@@ -78,7 +78,7 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
             <Field label={t('ai.count')}><input className="input" type="number" min="1" max="20" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></Field>
             <Field label={t('questions.difficulty')}>
               <select className="select" value={f.difficulty} onChange={(e) => setF({ ...f, difficulty: e.target.value })}>
-                {['easy', 'medium', 'hard'].map((d) => <option key={d} value={d}>{t(`difficulty.${d}`)}</option>)}
+                {['recognition', 'comprehension', 'application_low', 'application_high'].map((d) => <option key={d} value={d}>{t(`difficulty.${d}`)}</option>)}
               </select>
             </Field>
           </div>

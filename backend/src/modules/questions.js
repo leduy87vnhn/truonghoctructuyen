@@ -20,7 +20,7 @@ export const questionSchema = z
     subject: z.string().trim().max(100).nullish(),
     gradeLevel: z.string().trim().max(50).nullish(),
     topic: z.string().trim().max(200).nullish(),
-    difficulty: z.enum(['easy', 'medium', 'hard']).default('medium'),
+    difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']).default('comprehension'),
     tags: z.array(z.string().max(50)).max(20).default([]),
   })
   .superRefine((q, ctx) => {

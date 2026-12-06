@@ -32,7 +32,7 @@ export default function AIExamGenerator() {
   const [info, setInfo] = useState({ ...emptyExamInfo(), kind: 'test', durationMinutes: 45 });
   const [topic, setTopic] = useState('');
   const [sourceText, setSourceText] = useState('');
-  const [difficultyCounts, setDifficultyCounts] = useState({ easy: 6, medium: 7, hard: 3 });
+  const [difficultyCounts, setDifficultyCounts] = useState({ recognition: 4, comprehension: 4, application_low: 4, application_high: 4 });
   const [notes, setNotes] = useState('');
   const [sections, setSections] = useState(PRESETS.mixed);
   const [busy, setBusy] = useState(false);
@@ -117,8 +117,8 @@ export default function AIExamGenerator() {
               <textarea className="textarea" value={sourceText} onChange={(e) => setSourceText(e.target.value)} maxLength={15000} placeholder={t('aiExam.sourcePh')} />
             </Field>
             <Field label="Phân bổ độ khó" hint="Tổng số câu Dễ, Trung bình và Khó phải bằng tổng số câu trong ma trận đề.">
-              <div className="grid-3">
-                {['easy', 'medium', 'hard'].map((level) => (
+              <div className="grid-2">
+                {['recognition', 'comprehension', 'application_low', 'application_high'].map((level) => (
                   <Field key={level} label={t(`difficulty.${level}`)}>
                     <input className="input" type="number" min="0" max="40" value={difficultyCounts[level]} onChange={(e) => setDifficultyCounts({ ...difficultyCounts, [level]: e.target.value })} />
                   </Field>
@@ -139,10 +139,15 @@ export default function AIExamGenerator() {
               {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => {
                 const next = PRESETS[k];
                 const count = next.reduce((sum, section) => sum + section.count, 0);
-                const easy = Math.round(count * 0.4);
-                const hard = Math.round(count * 0.2);
+                const base = Math.floor(count / 4);
+                const remainder = count % 4;
                 setSections(next);
-                setDifficultyCounts({ easy, medium: count - easy - hard, hard });
+                setDifficultyCounts({
+                  recognition: base + (remainder > 0 ? 1 : 0),
+                  comprehension: base + (remainder > 1 ? 1 : 0),
+                  application_low: base + (remainder > 2 ? 1 : 0),
+                  application_high: base,
+                });
               }}>{t(`aiExam.preset.${k}`)}</button>)}
             </div>
             {sections.map((s, i) => (

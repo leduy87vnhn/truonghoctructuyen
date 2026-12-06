@@ -102,7 +102,7 @@ export default {
     invalid: { content: 'Chưa nhập nội dung câu hỏi', options: 'Cần ít nhất 2 phương án', correct: 'Chưa chọn / nhập đáp án đúng' },
   },
   qtype: { single_choice: 'Trắc nghiệm 1 đáp án', multiple_choice: 'Nhiều đáp án', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn', essay: 'Tự luận' },
-  difficulty: { easy: 'Dễ', medium: 'Trung bình', hard: 'Khó' },
+  difficulty: { recognition: 'Nhận biết (dễ)', comprehension: 'Thông hiểu (hiểu vấn đề)', application_low: 'Vận dụng thấp (sử dụng đơn giản)', application_high: 'Vận dụng cao (khó)' },
   exam: { status: { draft: 'Nháp', pending_review: 'Chờ duyệt', published: 'Đã xuất bản', archived: 'Lưu trữ' } },
   exams: {
     sub: 'Đề kiểm tra và bài tập dùng để giao cho lớp', create: 'Tạo đề', createWithAI: 'Tạo đề bằng AI', search: 'Tìm đề...',

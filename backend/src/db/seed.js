@@ -65,11 +65,11 @@ async function main() {
 
     // ---- Ngân hàng câu hỏi ----
     const qs = [
-      { type: 'single_choice', content: 'Kết quả của phép tính (x + 2)(x - 2) là:', options: [{ id: 'A', text: 'x² - 4' }, { id: 'B', text: 'x² + 4' }, { id: 'C', text: 'x² - 4x + 4' }, { id: 'D', text: 'x² + 4x + 4' }], correctAnswer: 'A', points: 2, topic: 'Hằng đẳng thức', difficulty: 'easy' },
-      { type: 'true_false', content: '(a + b)² = a² + b² với mọi số thực a, b.', correctAnswer: false, points: 1, topic: 'Hằng đẳng thức', difficulty: 'easy', explanation: '(a + b)² = a² + 2ab + b²' },
-      { type: 'multiple_choice', content: 'Những biểu thức nào bằng (x - 1)²?', options: [{ id: 'A', text: 'x² - 2x + 1' }, { id: 'B', text: '(1 - x)²' }, { id: 'C', text: 'x² - 1' }, { id: 'D', text: 'x² + 1' }], correctAnswer: ['A', 'B'], points: 2, topic: 'Hằng đẳng thức', difficulty: 'medium' },
-      { type: 'short_answer', content: 'Tìm x biết 2x + 6 = 0. (Ghi kết quả là một số)', correctAnswer: ['-3', 'x = -3', 'x=-3'], points: 1, topic: 'Phương trình bậc nhất', difficulty: 'easy' },
-      { type: 'essay', content: 'Phân tích đa thức thành nhân tử: x³ - 4x. Trình bày lời giải.', rubric: 'Đặt nhân tử chung x: x(x² - 4) được 2 điểm. Dùng hằng đẳng thức ra x(x - 2)(x + 2) được 2 điểm. Trình bày rõ ràng.', points: 4, topic: 'Phân tích đa thức', difficulty: 'medium' },
+      { type: 'single_choice', content: 'Kết quả của phép tính (x + 2)(x - 2) là:', options: [{ id: 'A', text: 'x² - 4' }, { id: 'B', text: 'x² + 4' }, { id: 'C', text: 'x² - 4x + 4' }, { id: 'D', text: 'x² + 4x + 4' }], correctAnswer: 'A', points: 2, topic: 'Hằng đẳng thức', difficulty: 'recognition' },
+      { type: 'true_false', content: '(a + b)² = a² + b² với mọi số thực a, b.', correctAnswer: false, points: 1, topic: 'Hằng đẳng thức', difficulty: 'recognition', explanation: '(a + b)² = a² + 2ab + b²' },
+      { type: 'multiple_choice', content: 'Những biểu thức nào bằng (x - 1)²?', options: [{ id: 'A', text: 'x² - 2x + 1' }, { id: 'B', text: '(1 - x)²' }, { id: 'C', text: 'x² - 1' }, { id: 'D', text: 'x² + 1' }], correctAnswer: ['A', 'B'], points: 2, topic: 'Hằng đẳng thức', difficulty: 'comprehension' },
+      { type: 'short_answer', content: 'Tìm x biết 2x + 6 = 0. (Ghi kết quả là một số)', correctAnswer: ['-3', 'x = -3', 'x=-3'], points: 1, topic: 'Phương trình bậc nhất', difficulty: 'application_low' },
+      { type: 'essay', content: 'Phân tích đa thức thành nhân tử: x³ - 4x. Trình bày lời giải.', rubric: 'Đặt nhân tử chung x: x(x² - 4) được 2 điểm. Dùng hằng đẳng thức ra x(x - 2)(x + 2) được 2 điểm. Trình bày rõ ràng.', points: 4, topic: 'Phân tích đa thức', difficulty: 'application_high' },
     ].map((q) => ({ subject: 'Toán', gradeLevel: '8', ...q }));
     const bulk = await call('POST', '/questions/bulk', { token: T, ws: personal, body: { questions: qs } });
 

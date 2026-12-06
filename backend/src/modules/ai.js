@@ -20,7 +20,7 @@ const genSchema = z.object({
   topic: z.string().trim().min(2).max(500),
   type: z.enum(['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay']).default('single_choice'),
   count: z.number().int().min(1).max(20).default(5),
-  difficulty: z.enum(['easy', 'medium', 'hard']).nullish(),
+  difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']).nullish(),
   notes: z.string().max(2000).nullish(),
 });
 
@@ -38,9 +38,10 @@ const genExamSchema = z.object({
   gradeLevel: z.string().trim().max(50).nullish(),
   topic: z.string().trim().min(2).max(1000),
   difficultyCounts: z.object({
-    easy: z.number().int().min(0).max(40),
-    medium: z.number().int().min(0).max(40),
-    hard: z.number().int().min(0).max(40),
+    recognition: z.number().int().min(0).max(40),
+    comprehension: z.number().int().min(0).max(40),
+    application_low: z.number().int().min(0).max(40),
+    application_high: z.number().int().min(0).max(40),
   }),
   notes: z.string().max(2000).nullish(),
   sourceText: z.string().max(15000).nullish(),
@@ -51,7 +52,7 @@ const genExamSchema = z.object({
     .refine((s) => s.reduce((n, x) => n + x.count, 0) <= 40, { message: 'Max 40 questions' }),
 }).superRefine((data, ctx) => {
   const questionTotal = data.sections.reduce((sum, section) => sum + section.count, 0);
-  const difficultyTotal = data.difficultyCounts.easy + data.difficultyCounts.medium + data.difficultyCounts.hard;
+  const difficultyTotal = Object.values(data.difficultyCounts).reduce((sum, count) => sum + count, 0);
   if (difficultyTotal !== questionTotal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['difficultyCounts'], message: 'Difficulty counts must equal question count' });
 });
 
