@@ -26,7 +26,9 @@ export default function UserGuideAssistant() {
         toast.error(errorText(e));
       });
   }, [errorText, toast]);
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [turns, loading]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [turns, loading]);
 
   const send = async (event, suggestedQuestion) => {
     event?.preventDefault();
@@ -60,7 +62,7 @@ export default function UserGuideAssistant() {
       {turns.map((turn) => <div className="stack-sm" key={turn.id}>
         <div style={{ alignSelf: 'flex-end', maxWidth: '80%', background: 'var(--primary-soft)', padding: 12, borderRadius: 12 }}>{turn.question}</div>
         <div style={{ maxWidth: '90%', background: 'var(--surface-2)', padding: 12, borderRadius: 12 }}>
-          <div className="markdown"><ReactMarkdown>{turn.answer}</ReactMarkdown></div>
+          <div className="markdown"><ReactMarkdown>{String(turn.answer || '')}</ReactMarkdown></div>
           <div className="row" style={{ marginTop: 8 }}><span className="xs muted">Câu trả lời này có hữu ích không?</span><button className={`btn btn-ghost btn-xs ${turn.helpful === true ? 'active' : ''}`} onClick={() => feedback(turn.id, true)}><ThumbsUp size={14} /></button><button className={`btn btn-ghost btn-xs ${turn.helpful === false ? 'active' : ''}`} onClick={() => feedback(turn.id, false)}><ThumbsDown size={14} /></button></div>
         </div>
       </div>)}
