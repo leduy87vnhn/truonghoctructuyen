@@ -211,13 +211,36 @@ router.post('/users/:id/send-reset', async (req, res) => {
 });
 
 // Admin đặt mật khẩu trực tiếp (vd: người dùng không nhận được email)
+router.post('/users/:id/reset-default-password', async (req, res) => {
+  const u = await getUser(req.params.id);
+  if (u.status === 'disabled') throw badRequest('ACCOUNT_DISABLED');
+  const temporaryPassword = '123456789abc';
+  await tx(async (c) => {
+    await c.query(
+      `UPDATE users SET password_hash=$2, must_change_password=true, password_changed_at=now(),
+              auth_version=auth_version+1,
+              status=CASE WHEN status='pending' THEN 'active' ELSE status END,
+              email_verified_at=COALESCE(email_verified_at,now()), row_version=row_version+1
+        WHERE id=$1`,
+      [u.id, await bcrypt.hash(temporaryPassword, 10)],
+    );
+    await c.query(
+      `UPDATE email_tokens SET used_at=COALESCE(used_at,now())
+        WHERE user_id=$1 AND purpose IN ('reset_password','set_password','change_password') AND used_at IS NULL`,
+      [u.id],
+    );
+    await audit(c, { userId: req.user.id, action: 'admin.user_reset_default_password', entity: 'user', entityId: u.id });
+  });
+  res.json({ ok: true, must_change_password: true });
+});
+
 router.post('/users/:id/set-password', async (req, res) => {
   const u = await getUser(req.params.id);
   const d = validate(z.object({ password: passwordSchema, mustChangePassword: z.boolean().default(true) }), req.body);
   await query(
-    `UPDATE users SET password_hash = $2, must_change_password = $3, password_changed_at = now(),
+    `UPDATE users SET password_hash = $2, must_change_password = $3, password_changed_at = now(), auth_version=auth_version+1,
             status = CASE WHEN status = 'pending' THEN 'active' ELSE status END,
-            email_verified_at = COALESCE(email_verified_at, now())
+            email_verified_at = COALESCE(email_verified_at, now()), row_version=row_version+1
       WHERE id = $1`,
     [u.id, await bcrypt.hash(d.password, 10), d.mustChangePassword],
   );

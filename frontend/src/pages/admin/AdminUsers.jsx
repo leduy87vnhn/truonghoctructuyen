@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Mail, MoreVertical, Pencil, Search, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { KeyRound, Mail, MoreVertical, Pencil, RotateCcw, Search, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Avatar, Badge, Empty, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
@@ -176,6 +176,16 @@ export default function AdminUsers() {
                     <button onClick={() => { setMenu(null); setForm(u); }}><Pencil size={16} /> {t('common.edit')}</button>
                     {u.status !== 'disabled' && <button onClick={() => { setMenu(null); act(() => api.post(`/admin/users/${u.id}/send-reset`), t('admin.resetSent')); }}><Mail size={16} /> {u.status === 'pending' ? t('admin.resendInvite') : t('admin.sendReset')}</button>}
                     <button onClick={() => { setMenu(null); setPw({ password: '', mustChangePassword: true }); setPwFor(u); }}><KeyRound size={16} /> {t('admin.setPassword')}</button>
+                    {u.status !== 'disabled' && <button onClick={async () => {
+                      setMenu(null);
+                      if (await confirm({
+                        title: 'Reset mật khẩu tạm thời',
+                        message: `Đặt mật khẩu của ${u.email} về 123456789abc, đăng xuất các phiên cũ và buộc đổi mật khẩu khi đăng nhập tiếp?`,
+                        danger: true,
+                      })) {
+                        act(() => api.post(`/admin/users/${u.id}/reset-default-password`), 'Đã reset mật khẩu về 123456789abc.');
+                      }
+                    }}><RotateCcw size={16} /> Reset về 123456789abc</button>}
                     {u.id !== me.id && (
                       <button style={{ color: 'var(--red)' }} onClick={async () => {
                         setMenu(null);
