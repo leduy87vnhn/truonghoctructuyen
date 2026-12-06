@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CheckCircle2, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, XCircle } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
@@ -206,6 +206,9 @@ export function Register() {
           </button>
           <button type="button" className={form.accountType === 'student' ? 'active' : ''} onClick={() => setForm({ ...form, accountType: 'student' })}>
             <BookOpenCheck size={17} /> {t('auth.iAmStudent')}
+          </button>
+          <button type="button" className={form.accountType === 'parent' ? 'active' : ''} onClick={() => setForm({ ...form, accountType: 'parent' })}>
+            <Users size={17} /> {t('auth.iAmParent')}
           </button>
         </div>
         <Field label={t('auth.fullName')}>

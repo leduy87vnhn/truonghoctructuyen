@@ -21,7 +21,7 @@ export default {
     welcome: 'Welcome back!', loginSub: 'Sign in to continue teaching', email: 'Email', password: 'Password',
     login: 'Sign in', logout: 'Sign out', forgot: 'Forgot password?', noAccount: 'No account yet?', register: 'Sign up',
     haveAccount: 'Already have an account?', registerTitle: 'Create account', registerSub: 'Free for teachers and students',
-    iAmTeacher: 'Teacher', iAmStudent: 'Student', fullName: 'Full name', createAccount: 'Create account',
+    iAmTeacher: 'Teacher', iAmStudent: 'Student', iAmParent: 'Parent', fullName: 'Full name', createAccount: 'Create account',
     passwordHint: 'At least 12 characters', checkEmail: 'Check your inbox',
     checkEmailDesc: 'We sent a confirmation link to {{email}}. Click it to activate your account.',
     resendVerification: 'Resend confirmation email', verificationResent: 'If the account exists, the email has been resent.',
@@ -240,7 +240,7 @@ export default {
     orgAdmin: 'Organization admin', orgAdminHint: 'Choose an active teacher account',
   },
   student: {
-    nav: { assignments: 'Assignments', classes: 'Classes', grades: 'Grades' },
+    nav: { assignments: 'Assignments', classes: 'Classes', grades: 'Grades', portal: 'Student portal' },
     todo: 'To do', done: 'Submitted', todoCount: 'You have {{n}} assignments to do', allDone: 'You have finished everything 🎉',
     noTodo: 'Nothing to do', noDone: 'Nothing submitted yet', joinHint: 'Enter the class code from your teacher to join a class.',
     joinClass: 'Join class', classCode: 'Class code', studentCode: 'Student ID (if any)', studentCodeHint: 'Enter the ID your teacher gave you to link your existing record and grades',
@@ -284,5 +284,10 @@ export default {
     MISSING_SCORES: 'Some questions have no score', MATERIAL_NOT_FOUND: 'Material not found',
     AI_DISABLED: 'AI is not enabled. An administrator must set OPENAI_API_KEY in backend/.env', AI_FAILED: 'AI processing failed, please retry', AI_IN_PROGRESS: 'AI is already grading this',
     DOWNLOAD_FAILED: 'Download failed',
+  },
+  parent: {
+    nav: { portal: 'Parent portal', children: 'My children' },
+    noChildren: 'No children linked yet',
+    noChildrenHint: 'Contact the teacher or school to be linked to your child.',
   },
 };

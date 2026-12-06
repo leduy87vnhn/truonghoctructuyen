@@ -194,6 +194,7 @@ function TeacherSidebar() {
 
 function StudentSidebar() {
   const { t } = useTranslation();
+  const { isParent } = useAuth();
   const L = ({ to, icon: Icon, label, end }) => (
     <NavLink to={to} end={end} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}>
       <Icon size={19} /> {label}
@@ -202,7 +203,8 @@ function StudentSidebar() {
   return (
     <aside className="sidebar">
       <div style={{ padding: '0 8px 14px' }}><Brand /></div>
-      <L to="/s" end icon={ClipboardList} label={t('student.nav.assignments')} />
+      <div className="side-label">{isParent ? t('parent.nav.portal') : t('student.nav.portal')}</div>
+      <L to="/s" end icon={ClipboardList} label={isParent ? t('parent.nav.children') : t('student.nav.assignments')} />
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/notifications" icon={Bell} label={t('nav.notifications')} />
@@ -230,7 +232,7 @@ function BottomNav({ items }) {
 
 export default function AppLayout({ student }) {
   const { t } = useTranslation();
-  const { workspace, isAdmin } = useAuth();
+  const { workspace, isAdmin, isParent } = useAuth();
   const unread = useUnread();
   const nav = useNavigate();
   const loc = useLocation();
@@ -259,7 +261,7 @@ export default function AppLayout({ student }) {
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];
   const studentItems = [
-    { to: '/s', end: true, icon: ClipboardList, label: t('student.nav.assignments'), match: starts('/s/assignments') },
+    { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments') },
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
     { to: '/notifications', icon: Bell, label: t('nav.notifications'), badge: unread },

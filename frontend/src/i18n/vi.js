@@ -21,7 +21,7 @@ export default {
     welcome: 'Chào mừng trở lại!', loginSub: 'Đăng nhập để tiếp tục công việc giảng dạy', email: 'Email', password: 'Mật khẩu',
     login: 'Đăng nhập', logout: 'Đăng xuất', forgot: 'Quên mật khẩu?', noAccount: 'Chưa có tài khoản?', register: 'Đăng ký ngay',
     haveAccount: 'Đã có tài khoản?', registerTitle: 'Tạo tài khoản', registerSub: 'Miễn phí cho giáo viên và học sinh',
-    iAmTeacher: 'Giáo viên', iAmStudent: 'Học sinh', fullName: 'Họ và tên', createAccount: 'Tạo tài khoản',
+    iAmTeacher: 'Giáo viên', iAmStudent: 'Học sinh', iAmParent: 'Phụ huynh', fullName: 'Họ và tên', createAccount: 'Tạo tài khoản',
     passwordHint: 'Tối thiểu 12 ký tự', checkEmail: 'Kiểm tra hộp thư của bạn',
     checkEmailDesc: 'Chúng tôi đã gửi liên kết xác nhận tới {{email}}. Bấm vào liên kết để kích hoạt tài khoản.',
     resendVerification: 'Gửi lại email xác nhận', verificationResent: 'Nếu tài khoản tồn tại, email đã được gửi lại.',
@@ -240,7 +240,7 @@ export default {
     orgAdmin: 'Người quản trị tổ chức', orgAdminHint: 'Chọn một tài khoản giáo viên đang hoạt động',
   },
   student: {
-    nav: { assignments: 'Bài tập', classes: 'Lớp học', grades: 'Điểm số' },
+    nav: { assignments: 'Bài tập', classes: 'Lớp học', grades: 'Điểm số', portal: 'Cổng học sinh' },
     todo: 'Cần làm', done: 'Đã nộp', todoCount: 'Bạn có {{n}} bài cần làm', allDone: 'Bạn đã hoàn thành tất cả bài tập 🎉',
     noTodo: 'Không có bài cần làm', noDone: 'Chưa có bài đã nộp', joinHint: 'Nhập mã lớp do giáo viên cung cấp để tham gia lớp.',
     joinClass: 'Tham gia lớp', classCode: 'Mã lớp', studentCode: 'Mã học sinh (nếu có)', studentCodeHint: 'Nhập mã HS giáo viên cấp để nhận đúng hồ sơ và điểm của bạn',
@@ -284,5 +284,10 @@ export default {
     MISSING_SCORES: 'Còn câu chưa có điểm', MATERIAL_NOT_FOUND: 'Không tìm thấy học liệu',
     AI_DISABLED: 'Chức năng AI chưa được bật. Quản trị viên cần nhập OPENAI_API_KEY trong file backend/.env', AI_FAILED: 'AI xử lý thất bại, vui lòng thử lại', AI_IN_PROGRESS: 'AI đang chấm bài này',
     DOWNLOAD_FAILED: 'Tải file thất bại',
+  },
+  parent: {
+    nav: { portal: 'Cổng phụ huynh', children: 'Học sinh của tôi' },
+    noChildren: 'Chưa có học sinh nào được liên kết',
+    noChildrenHint: 'Liên hệ giáo viên hoặc nhà trường để được liên kết với học sinh của bạn.',
   },
 };
