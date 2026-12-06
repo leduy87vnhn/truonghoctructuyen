@@ -21,6 +21,21 @@ export default function ChatPage() {
   const errorText = useErrorText();
   const messagesEndRef = useRef(null);
 
+  const upsertMessage = (incoming) => {
+    const normalized = {
+      ...incoming,
+      id: incoming.id || incoming.event_id,
+      created_at: incoming.created_at || incoming.timestamp,
+    };
+    setMessages((current) => {
+      const index = current.findIndex((item) => item.id === normalized.id);
+      if (index < 0) return [...current, normalized];
+      const next = [...current];
+      next[index] = { ...current[index], ...normalized };
+      return next;
+    });
+  };
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -92,7 +107,7 @@ export default function ChatPage() {
       if (msg.type === 'subscribed') {
         // Successfully subscribed
       } else if (msg.type === 'message.created') {
-        setMessages((prev) => [...prev, msg]);
+        upsertMessage(msg);
       } else if (msg.type === 'message.hidden') {
         setMessages((prev) =>
           prev.map((m) =>
@@ -149,7 +164,7 @@ export default function ChatPage() {
         text,
       });
 
-      setMessages((prev) => [...prev, result]);
+      upsertMessage(result);
       setMessageText('');
 
       // Update read marker

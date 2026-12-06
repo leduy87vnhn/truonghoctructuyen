@@ -134,7 +134,9 @@ r.post('/rooms/:id/messages', async (req, res) => {
 
   // Idempotency: return existing message if same client_msg_id
   const existing = (await query(
-    `SELECT * FROM chat_messages WHERE room_id=$1 AND sender_id=$2 AND client_msg_id=$3`,
+    `SELECT m.*, u.full_name AS sender_name
+     FROM chat_messages m JOIN users u ON u.id=m.sender_id
+     WHERE m.room_id=$1 AND m.sender_id=$2 AND m.client_msg_id=$3`,
     [room.id, req.user.id, d.client_msg_id],
   )).rows[0];
   if (existing) return res.json(existing);
@@ -154,17 +156,22 @@ r.post('/rooms/:id/messages', async (req, res) => {
     return rows[0];
   });
 
+  const sender = (await query(`SELECT full_name FROM users WHERE id=$1`, [msg.sender_id])).rows[0];
+  const normalizedMsg = { ...msg, sender_name: sender?.full_name || '' };
   const event = {
     type: 'message.created',
+    id: msg.id,
     event_id: msg.id,
     room_id: room.id,
     seq: msg.seq,
     sender_id: msg.sender_id,
+    sender_name: normalizedMsg.sender_name,
     body_text: msg.body_text,
-    timestamp: msg.created_at,
+    status: msg.status,
+    created_at: msg.created_at,
   };
   broadcastToRoom(room.id, event);
-  res.status(201).json(msg);
+  res.status(201).json(normalizedMsg);
 });
 
 // ── POST /api/chat/rooms/:id/read ─────────────────────────────────────────────
