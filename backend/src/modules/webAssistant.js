@@ -343,12 +343,22 @@ async function ownSession(accountId, sessionId) {
 async function referencesFor(versionIds = []) {
   if (!versionIds.length) return [];
   const { rows } = await query(
-    `SELECT av.id AS "articleVersionId", av.title, av.reference_label AS "referenceLabel",
-            av.source_document AS "documentTitle", av.source_url AS "documentUrl",
-            av.slide_number AS "slideNumber", a.route_key AS "routeKey"
+    `SELECT ref.*
      FROM unnest($1::uuid[]) WITH ORDINALITY requested(id, position)
-     JOIN wa_article_versions av ON av.id=requested.id
-     JOIN wa_articles a ON a.id=av.article_id
+     JOIN (
+       SELECT av.id AS "articleVersionId", av.title, av.reference_label AS "referenceLabel",
+              av.source_document AS "documentTitle", av.source_url AS "documentUrl",
+              av.slide_number AS "slideNumber", a.route_key AS "routeKey",
+              'USER_GUIDE'::text AS category, NULL::text AS "documentNumber",
+              NULL::text AS issuer, NULL::text AS "officialSourceUrl"
+       FROM wa_article_versions av JOIN wa_articles a ON a.id=av.article_id
+       UNION ALL
+       SELECT kc.id, kd.title,
+              concat_ws(' · ', NULLIF(kd.document_number,''), kd.title, 'đoạn ' || (kc.chunk_index + 1)),
+              kd.title, '/knowledge/documents/' || kd.id || '/file', NULL, '', kd.category,
+              kd.document_number, kd.issuer, kd.source_url
+       FROM knowledge_chunks kc JOIN knowledge_documents kd ON kd.id=kc.document_id
+     ) ref ON ref."articleVersionId"=requested.id
      ORDER BY requested.position`,
     [versionIds],
   );

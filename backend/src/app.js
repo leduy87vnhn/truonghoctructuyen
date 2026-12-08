@@ -30,6 +30,7 @@ import aiGradingRoutes from './modules/aiGrading.js';
 import calendarRoutes from './modules/calendar.js';
 import analyticsRoutes from './modules/analytics.js';
 import assistantV2Routes from './modules/assistantV2.js';
+import knowledgeRoutes, { knowledgeAdminRouter } from './modules/knowledge.js';
 import parentPortalRoutes from './modules/parentPortal.js';
 import studentPortalV2Routes from './modules/studentPortalV2.js';
 import webAssistantRoutes, { waAdminRouter } from './modules/webAssistant.js';
@@ -75,6 +76,7 @@ export function createApp() {
   app.use('/api/v1', authRequired, studentPortalV2Routes);
   app.use('/api/admin', authRequired, requireSystemAdmin, adminRoutes);
   app.use('/api/admin/web-assistant', authRequired, waAdminRouter);
+  app.use('/api/admin/knowledge', authRequired, knowledgeAdminRouter);
   app.use('/api/admin/chat', authRequired, requireSystemAdmin, chatAdminRouter);
   app.use('/api/schools', authRequired, schoolRoutes);
 
@@ -89,6 +91,7 @@ export function createApp() {
   app.use('/api/v1', ws, analyticsRoutes);
   app.use('/api/v1', ws, assistantV2Routes);
   app.use('/api/web-assistant', authRequired, webAssistantRoutes);
+  app.use('/api/knowledge', authRequired, knowledgeRoutes);
   app.use('/api/chat', authRequired, chatRoutes);
   app.use('/api/dashboard', ws, dashboardRouter);
   app.use('/api/classes', ws, classRoutes);

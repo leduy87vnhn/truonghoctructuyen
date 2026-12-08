@@ -3,6 +3,7 @@
 import OpenAI from 'openai';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
+import { searchKnowledgeDocuments } from './knowledgeBase.js';
 
 // In-process circuit breaker — resets on server restart; acceptable for single-instance MVP.
 const CB = {
@@ -93,7 +94,7 @@ export function rankKbDocuments(documents, question, routeKey = '') {
 
 /** Hybrid Vietnamese retrieval over the published guide. */
 export async function searchKb(question, roleScope, routeKey) {
-  const { rows } = await query(
+  const [{ rows }, knowledgeDocs] = await Promise.all([query(
     `SELECT av.id, av.body, av.title, av.reference_label, av.source_document,
             av.source_url, av.slide_number, a.slug, a.route_key, a.keywords
      FROM wa_articles a
@@ -104,8 +105,11 @@ export async function searchKb(question, roleScope, routeKey) {
        AND av.source_document IS NOT NULL
      ORDER BY av.published_at DESC`,
     [roleScope, routeKey],
-  );
-  return rankKbDocuments(rows, question, routeKey);
+  ), searchKnowledgeDocuments(question)]);
+  const guideDocs = rankKbDocuments(rows, question, routeKey);
+  return [...guideDocs, ...knowledgeDocs]
+    .sort((a, b) => Number(b._score || 0) - Number(a._score || 0))
+    .slice(0, 5);
 }
 
 function toReference(doc, index) {
@@ -118,6 +122,10 @@ function toReference(doc, index) {
     documentUrl: doc.source_url,
     slideNumber: doc.slide_number,
     routeKey: doc.route_key,
+    category: doc.category || 'USER_GUIDE',
+    documentNumber: doc.document_number || null,
+    issuer: doc.issuer || null,
+    officialSourceUrl: doc.official_source_url || null,
   };
 }
 
@@ -129,7 +137,7 @@ function roleLabel(roleScope) {
 }
 
 function buildMessages(question, roleScope, kbDocs) {
-  const system = `Bạn là trợ lý hướng dẫn sử dụng Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}. Chỉ trả lời bằng tiếng Việt và chỉ dùng thông tin trong các nguồn được cung cấp. Mỗi hướng dẫn phải dẫn nguồn dạng [1], [2] ngay sau nội dung tương ứng. Không bịa tính năng hoặc thao tác. Nếu nguồn không đủ, nói rõ chưa tìm thấy trong tài liệu. Không nhắc lại dữ liệu cá nhân hoặc thông tin nhạy cảm.`;
+  const system = `Bạn là AI Chat của Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}, có nhiệm vụ hướng dẫn sử dụng và tra cứu tài liệu giáo dục, văn bản pháp luật. Chỉ trả lời bằng tiếng Việt và chỉ dùng thông tin trong các nguồn được cung cấp. Mỗi nhận định phải dẫn nguồn dạng [1], [2] ngay sau nội dung tương ứng. Không bịa nội dung, hiệu lực hoặc thao tác. Với văn bản pháp luật, nêu rõ số/ký hiệu và ngày hiệu lực nếu nguồn có cung cấp; đây là thông tin tra cứu, không thay thế tư vấn pháp lý. Nếu nguồn không đủ, nói rõ chưa tìm thấy trong thư viện. Không nhắc lại dữ liệu cá nhân hoặc thông tin nhạy cảm.`;
   const msgs = [{ role: 'system', content: system }];
   if (kbDocs.length) {
     msgs.push({

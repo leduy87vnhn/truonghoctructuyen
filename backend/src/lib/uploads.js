@@ -41,6 +41,11 @@ const filter = (allowed) => (_req, file, cb) => {
 export const uploadImages = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 10 }, fileFilter: filter(IMAGE_TYPES) });
 export const uploadPrivateImages = multer({ storage: privateStorage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(IMAGE_TYPES) });
 export const uploadDocs = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(DOC_TYPES) });
+export const uploadKnowledgeDocument = multer({
+  storage: privateStorage,
+  limits: { fileSize: config.maxUploadBytes, files: 1 },
+  fileFilter: filter(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain']),
+});
 // File Excel/CSV nhập học sinh: giữ trong bộ nhớ
 export const uploadSheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { BookOpen, ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { api } from '../api.js';
+import { api, download } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
 
 const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
@@ -52,11 +52,11 @@ export default function UserGuideAssistant() {
   };
 
   return <div className="stack">
-    <PageHead title={<span className="row"><BookOpen /> Hướng dẫn sử dụng</span>} sub="Hỏi cách sử dụng website. Trợ lý trả lời dựa trên tài liệu hướng dẫn đã được hệ thống công bố." />
+    <PageHead title={<span className="row"><BookOpen /> AI Chat và tra cứu</span>} sub="Hỏi cách sử dụng website hoặc tra cứu tài liệu giáo dục, văn bản pháp luật đã được quản trị viên công bố." />
     <section className="card stack" style={{ maxWidth: 900, width: '100%', margin: '0 auto', minHeight: 520 }}>
       {!turns.length && <div className="stack" style={{ textAlign: 'center', padding: '28px 12px' }}>
-        <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn bạn sử dụng Lớp Học Trực Tuyến</b>
-        <div className="muted small">Chọn một câu hỏi gợi ý hoặc nhập nội dung bạn cần trợ giúp.</div>
+        <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn sử dụng và tra cứu thư viện tài liệu</b>
+        <div className="muted small">Câu trả lời chỉ dựa trên tài liệu đã xuất bản và luôn kèm nguồn tham khảo.</div>
         <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>{SUGGESTIONS.map((item) => <button key={item} className="btn btn-soft btn-sm" disabled={!sessionId || loading} onClick={(e) => send(e, item)}>{item}</button>)}</div>
       </div>}
       {turns.map((turn) => <div className="stack-sm" key={turn.id}>
@@ -69,7 +69,10 @@ export default function UserGuideAssistant() {
               <span><b>[{reference.index}] {reference.title}</b><br /><span className="xs muted">{reference.documentTitle} · {reference.referenceLabel || `Slide ${reference.slideNumber}`}</span></span>
               <span className="row" style={{ flexShrink: 0 }}>
                 {reference.routeKey && <a className="btn btn-soft btn-xs" href={reference.routeKey}>Mở tính năng <ExternalLink size={12} /></a>}
-                {reference.documentUrl && <a className="btn btn-ghost btn-xs" href={reference.documentUrl} target="_blank" rel="noreferrer">Xem tài liệu</a>}
+                {reference.documentUrl?.startsWith('/knowledge/')
+                  ? <button className="btn btn-ghost btn-xs" onClick={() => download(reference.documentUrl, reference.documentTitle || 'tai-lieu')}>Tải tài liệu</button>
+                  : reference.documentUrl && <a className="btn btn-ghost btn-xs" href={reference.documentUrl} target="_blank" rel="noreferrer">Xem tài liệu</a>}
+                {reference.officialSourceUrl && <a className="btn btn-ghost btn-xs" href={reference.officialSourceUrl} target="_blank" rel="noreferrer">Nguồn chính thức</a>}
               </span>
             </div>)}
           </div>}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Building2, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, UsersRound } from 'lucide-react';
+import { BookOpen, Building2, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -223,6 +223,31 @@ function SchoolVerificationPanel() {
   return <div className="card list" style={{padding:'4px 12px'}}>{!queue.data?.length?<p className="small muted" style={{padding:12}}>Không có yêu cầu đang chờ.</p>:queue.data.map(v=><div className="list-item" key={v.id}><div className="grow"><div className="bold">{v.school_name}</div><div className="small muted">{v.address}</div><div className="xs muted">{v.requester_name} · {v.claimed_position}</div></div><div className="row-wrap"><button className="btn btn-sm" onClick={()=>decide(v,'request_info')}>Yêu cầu bổ sung</button><button className="btn btn-sm" onClick={()=>decide(v,'reject')}>Từ chối</button><button className="btn btn-primary btn-sm" onClick={()=>decide(v,'approve')}>Duyệt</button></div></div>)}</div>;
 }
 
+function KnowledgePanel() {
+  const docs = useApi('/admin/knowledge/documents');
+  const [form, setForm] = useState({ title: '', category: 'EDUCATION', issuer: '', document_number: '', effective_date: '', source_url: '', file: null });
+  const toast = useToast(); const errText = useErrorText();
+  const upload = async () => {
+    try {
+      const data = new FormData();
+      Object.entries(form).forEach(([key, value]) => { if (value) data.append(key, value); });
+      await api.upload('/admin/knowledge/documents', data);
+      toast.success('Đã xử lý tài liệu. Hãy kiểm tra thông tin rồi xuất bản để AI sử dụng.');
+      setForm({ title: '', category: 'EDUCATION', issuer: '', document_number: '', effective_date: '', source_url: '', file: null });
+      docs.reload();
+    } catch (e) { toast.error(errText(e)); }
+  };
+  const action = async (doc, name) => { try { if (name === 'delete') await api.del(`/admin/knowledge/documents/${doc.id}`); else await api.post(`/admin/knowledge/documents/${doc.id}/${name}`); docs.reload(); } catch (e) { toast.error(errText(e)); } };
+  if (docs.loading) return <Spinner />;
+  return <div className="stack">
+    <div className="card stack"><h3 className="row"><BookOpen size={18} /> Thêm tài liệu tra cứu cho AI Chat</h3><p className="small muted">Hỗ trợ PDF có lớp chữ, DOCX và TXT. Tài liệu mới ở trạng thái nháp và chỉ được AI sử dụng sau khi Dev Admin xuất bản.</p>
+      <div className="grid-3"><Field label="Tên tài liệu"><input className="input" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /></Field><Field label="Phân loại"><select className="select" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option value="EDUCATION">Giáo dục</option><option value="LEGAL">Văn bản pháp luật</option><option value="OTHER">Khác</option></select></Field><Field label="Cơ quan ban hành"><input className="input" value={form.issuer} onChange={e => setForm({ ...form, issuer: e.target.value })} /></Field><Field label="Số/ký hiệu văn bản"><input className="input" value={form.document_number} onChange={e => setForm({ ...form, document_number: e.target.value })} /></Field><Field label="Ngày hiệu lực"><input className="input" type="date" value={form.effective_date} onChange={e => setForm({ ...form, effective_date: e.target.value })} /></Field><Field label="URL nguồn chính thức"><input className="input" type="url" value={form.source_url} onChange={e => setForm({ ...form, source_url: e.target.value })} /></Field></div>
+      <Field label="Tệp tài liệu"><input className="input" type="file" accept=".pdf,.docx,.txt" onChange={e => setForm({ ...form, file: e.target.files?.[0] || null })} /></Field><AsyncButton className="btn btn-primary" disabled={!form.title.trim() || !form.file} onClick={upload}><Plus size={16} /> Tải lên và xử lý</AsyncButton>
+    </div>
+    <div className="card table-wrap"><table><thead><tr><th>Tài liệu</th><th>Loại</th><th>Nguồn</th><th>Đoạn</th><th>Trạng thái</th><th></th></tr></thead><tbody>{(docs.data || []).map(doc => <tr key={doc.id}><td><b>{doc.title}</b><div className="xs muted">{doc.original_name}</div></td><td>{doc.category === 'LEGAL' ? 'Pháp luật' : doc.category === 'EDUCATION' ? 'Giáo dục' : 'Khác'}</td><td>{doc.document_number || '—'}<div className="xs muted">{doc.issuer}</div></td><td>{doc.chunk_count}</td><td><Badge tone={doc.status === 'PUBLISHED' ? 'green' : 'gray'}>{doc.status === 'PUBLISHED' ? 'Đã xuất bản' : 'Bản nháp'}</Badge></td><td><div className="row-wrap">{doc.status === 'PUBLISHED' ? <button className="btn btn-soft btn-xs" onClick={() => action(doc, 'unpublish')}>Gỡ xuất bản</button> : <button className="btn btn-primary btn-xs" onClick={() => action(doc, 'publish')}>Xuất bản</button>}<button className="btn btn-ghost btn-xs" onClick={() => action(doc, 'delete')}><Trash2 size={13} /></button></div></td></tr>)}</tbody></table></div>
+  </div>;
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -245,6 +270,7 @@ export default function AdminSystem() {
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
+        { key: 'knowledge', label: 'Tài liệu AI', icon: BookOpen },
         { key: 'orgs', label: t('admin.organizations'), icon: Building2 },
         { key: 'audit', label: t('admin.audit'), icon: ScrollText },
       ]} />
@@ -253,6 +279,7 @@ export default function AdminSystem() {
       {tab === 'limits' && <LimitsPanel />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}
+      {tab === 'knowledge' && <KnowledgePanel />}
       {tab === 'orgs' && <OrgPanel />}
       {tab === 'audit' && <AuditPanel />}
     </div>
