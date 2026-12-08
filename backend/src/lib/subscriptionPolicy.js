@@ -33,6 +33,22 @@ export async function reserveAiQuota(db, { accountId, jobId, capability, units =
   return policy;
 }
 
+/** Atomically consume quota for synchronous AI requests that do not create a job. */
+export async function consumeAiQuota(db, { accountId, capability, units = 1 }) {
+  const policy = await routingPolicy(db, accountId, capability);
+  const period = periodKey(new Date());
+  await db.query(`INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [accountId, capability, period]);
+  const { rows } = await db.query(
+    `UPDATE ai_usage_counters SET used=used+$4,row_version=row_version+1
+      WHERE account_id=$1 AND capability=$2 AND period_key=$3
+        AND used+reserved+$4 <= $5
+      RETURNING used`,
+    [accountId, capability, period, units, policy.quota_units],
+  );
+  if (!rows[0]) throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
+  return policy;
+}
+
 export async function settleAiQuota(db, jobId, actualUnits = 1) {
   const row = (await db.query(`SELECT * FROM ai_usage_reservations WHERE job_id=$1 FOR UPDATE`, [jobId])).rows[0];
   if (!row || row.state !== 'RESERVED') return;

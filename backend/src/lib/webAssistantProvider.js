@@ -4,7 +4,7 @@ import OpenAI from 'openai';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { searchKnowledgeDocuments } from './knowledgeBase.js';
-import { routingPolicy } from './subscriptionPolicy.js';
+import { consumeAiQuota } from './subscriptionPolicy.js';
 
 // In-process circuit breaker — resets on server restart; acceptable for single-instance MVP.
 const CB = {
@@ -234,7 +234,7 @@ const STATIC_FALLBACK = 'Dịch vụ hỗ trợ tạm thời không khả dụng
 export async function routeQuestion({ question, roleScope, routeKey = '', accountId } = {}) {
   const cfg = await getActiveConfig();
   if (accountId) {
-    const policy = await routingPolicy({ query }, accountId, 'WEB_ASSISTANT');
+    const policy = await consumeAiQuota({ query }, { accountId, capability: 'WEB_ASSISTANT' });
     cfg.mode = policy.provider === 'LOCAL' ? 'LOCAL_ONLY' : 'OPENAI_ONLY';
     if (policy.provider === 'LOCAL') cfg.local_model = policy.model || config.localAi.model;
     if (policy.provider === 'OPENAI') cfg.cloud_model = policy.model || config.openai.model;
