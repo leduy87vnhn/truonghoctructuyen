@@ -61,34 +61,64 @@ export async function getActiveConfig() {
   };
 }
 
-/** Full-text search over published KB articles. Returns up to 5 matching versions. */
-export async function searchKb(question, roleScope, routeKey) {
-  const terms = question
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((term) => term.length >= 2)
-    .slice(0, 15);
+const VI_STOP_WORDS = new Set(['cach', 'cho', 'co', 'cua', 'de', 'duoc', 'gi', 'khi', 'la', 'lam', 'mot', 'nao', 'nhu', 'sao', 'the', 'thi', 'toi', 'tren', 'va', 'vao', 'voi']);
+
+export function normalizeSearchText(value = '') {
+  return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+
+export function rankKbDocuments(documents, question, routeKey = '') {
+  const normalizedQuestion = normalizeSearchText(question);
+  const terms = [...new Set(normalizedQuestion.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)
+    .filter((term) => term.length >= 2 && !VI_STOP_WORDS.has(term)))];
   if (!terms.length) return [];
+  return documents.map((doc) => {
+    const title = normalizeSearchText(doc.title || '');
+    const keywords = normalizeSearchText((doc.keywords || []).join(' '));
+    const body = normalizeSearchText(doc.body || '');
+    const slug = normalizeSearchText(doc.slug || '');
+    let score = routeKey && doc.route_key === routeKey ? 20 : 0;
+    for (const term of terms) {
+      if (title.includes(term)) score += 9;
+      if (keywords.includes(term)) score += 7;
+      if (slug.includes(term)) score += 4;
+      if (body.includes(term)) score += 2;
+    }
+    if (title && normalizedQuestion.includes(title)) score += 18;
+    return { ...doc, _score: score };
+  }).filter((doc) => doc._score > 0)
+    .sort((a, b) => b._score - a._score || Number(a.slide_number || 0) - Number(b.slide_number || 0))
+    .slice(0, 5);
+}
+
+/** Hybrid Vietnamese retrieval over the published guide. */
+export async function searchKb(question, roleScope, routeKey) {
   const { rows } = await query(
-    `SELECT av.id, av.body, a.slug, a.route_key
+    `SELECT av.id, av.body, av.title, av.reference_label, av.source_document,
+            av.source_url, av.slide_number, a.slug, a.route_key, a.keywords
      FROM wa_articles a
      JOIN wa_article_versions av ON av.id = a.current_version_id
      WHERE a.status = 'PUBLISHED'
        AND (a.role_scope = 'ALL' OR a.role_scope = $1)
        AND ($2 = '' OR a.route_key = '' OR a.route_key = $2)
-       AND EXISTS (
-         SELECT 1 FROM unnest($3::text[]) AS term
-         WHERE av.body ILIKE '%' || term || '%'
-       )
-     ORDER BY (
-       SELECT count(*) FROM unnest($3::text[]) AS term
-       WHERE av.body ILIKE '%' || term || '%'
-     ) DESC, av.published_at DESC
-     LIMIT 5`,
-    [roleScope, routeKey, terms],
+       AND av.source_document IS NOT NULL
+     ORDER BY av.published_at DESC`,
+    [roleScope, routeKey],
   );
-  return rows;
+  return rankKbDocuments(rows, question, routeKey);
+}
+
+function toReference(doc, index) {
+  return {
+    index: index + 1,
+    articleVersionId: doc.id,
+    title: doc.title || doc.slug,
+    referenceLabel: doc.reference_label,
+    documentTitle: doc.source_document,
+    documentUrl: doc.source_url,
+    slideNumber: doc.slide_number,
+    routeKey: doc.route_key,
+  };
 }
 
 function roleLabel(roleScope) {
@@ -99,12 +129,12 @@ function roleLabel(roleScope) {
 }
 
 function buildMessages(question, roleScope, kbDocs) {
-  const system = `Bạn là trợ lý hướng dẫn sử dụng web của ứng dụng Lớp Học Trực Tuyến. Nhiệm vụ của bạn là giải đáp câu hỏi về cách sử dụng các tính năng của ứng dụng dành cho ${roleLabel(roleScope)}. Chỉ trả lời bằng tiếng Việt. Không thực hiện các nghiệp vụ, không truy cập điểm, không thay thế bộ phận hỗ trợ kỹ thuật. Nếu không biết, hãy nói rõ và hướng dẫn người dùng liên hệ hỗ trợ. Không nhắc lại thông tin cá nhân (tên, CCCD, số điện thoại, email, điểm số).`;
+  const system = `Bạn là trợ lý hướng dẫn sử dụng Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}. Chỉ trả lời bằng tiếng Việt và chỉ dùng thông tin trong các nguồn được cung cấp. Mỗi hướng dẫn phải dẫn nguồn dạng [1], [2] ngay sau nội dung tương ứng. Không bịa tính năng hoặc thao tác. Nếu nguồn không đủ, nói rõ chưa tìm thấy trong tài liệu. Không nhắc lại dữ liệu cá nhân hoặc thông tin nhạy cảm.`;
   const msgs = [{ role: 'system', content: system }];
   if (kbDocs.length) {
     msgs.push({
       role: 'user',
-      content: `Tài liệu hướng dẫn liên quan:\n${kbDocs.map((d) => d.body).join('\n---\n')}`,
+      content: `Các đoạn được truy xuất từ tài liệu hướng dẫn:\n${kbDocs.map((d, i) => `[${i + 1}] ${d.reference_label || d.title || d.slug}\n${d.body}`).join('\n\n---\n\n')}`,
     });
     msgs.push({ role: 'assistant', content: 'Tôi đã đọc tài liệu hướng dẫn và sẵn sàng trả lời.' });
   }
@@ -184,6 +214,13 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
 
   const kbDocs = await searchKb(sanitized, roleScope, routeKey).catch(() => []);
   const articleVersionIds = kbDocs.map((d) => d.id);
+  const references = kbDocs.map(toReference);
+  if (!kbDocs.length) {
+    return {
+      answer: 'Tôi chưa tìm thấy nội dung phù hợp trong tài liệu hướng dẫn. Bạn hãy mô tả rõ tên màn hình hoặc thao tác cần thực hiện.',
+      runs: [], articleVersionIds, references,
+    };
+  }
   const messages = buildMessages(sanitized, roleScope, kbDocs);
   const runs = [];
 
@@ -200,21 +237,21 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
   if (cfg.mode === 'LOCAL_ONLY') {
     if (!cfg.local_url) {
       runs.push(makeRun('LOCAL', 'ERROR', { code: 'LOCAL_NOT_CONFIGURED' }, 0, null));
-      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds, references };
     }
     if (isCircuitOpen('local')) {
       runs.push(makeRun('LOCAL', 'CIRCUIT_OPEN', null, 0, null));
-      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds, references };
     }
     try {
       const r = await callLocal(cfg, messages);
       recordSuccess('local');
       runs.push(makeRun('LOCAL', 'OK', null, r.latency, r.tokens));
-      return { answer: r.text, runs, articleVersionIds };
+      return { answer: r.text, runs, articleVersionIds, references };
     } catch (err) {
       recordFailure('local');
       runs.push(makeRun('LOCAL', 'ERROR', err, 0, null));
-      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds, references };
     }
   }
 
@@ -223,10 +260,10 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
     try {
       const r = await callOpenAI(cfg, messages);
       runs.push(makeRun('OPENAI', 'OK', null, r.latency, r.tokens));
-      return { answer: r.text, runs, articleVersionIds };
+      return { answer: r.text, runs, articleVersionIds, references };
     } catch (err) {
       runs.push(makeRun('OPENAI', 'ERROR', err, 0, null));
-      return { answer: STATIC_FALLBACK, runs, articleVersionIds };
+      return { answer: STATIC_FALLBACK, runs, articleVersionIds, references };
     }
   }
 
@@ -237,7 +274,7 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
       const r = await callLocal(cfg, messages);
       recordSuccess('local');
       runs.push(makeRun('LOCAL', 'OK', null, r.latency, r.tokens));
-      return { answer: r.text, runs, articleVersionIds };
+      return { answer: r.text, runs, articleVersionIds, references };
     } catch (err) {
       recordFailure('local');
       localEligibleForFallback = isFallbackEligible(err);
@@ -246,7 +283,7 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
         const staticAnswer = kbDocs.length
           ? `Dựa trên hướng dẫn có sẵn:\n\n${kbDocs.map((d) => d.body).join('\n\n').slice(0, 1500)}`
           : STATIC_FALLBACK;
-        return { answer: staticAnswer, runs, articleVersionIds };
+        return { answer: staticAnswer, runs, articleVersionIds, references };
       }
     }
   } else if (!cfg.local_url) {
@@ -257,13 +294,13 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
   try {
     const r = await callOpenAI(cfg, messages);
     runs.push(makeRun('OPENAI', 'OK', null, r.latency, r.tokens));
-    return { answer: r.text, runs, articleVersionIds };
+    return { answer: r.text, runs, articleVersionIds, references };
   } catch (err) {
     runs.push(makeRun('OPENAI', 'ERROR', err, 0, null));
     const staticAnswer = kbDocs.length
       ? `Dựa trên hướng dẫn có sẵn:\n\n${kbDocs.map((d) => d.body).join('\n\n').slice(0, 1500)}`
       : STATIC_FALLBACK;
-    return { answer: staticAnswer, runs, articleVersionIds };
+    return { answer: staticAnswer, runs, articleVersionIds, references };
   }
 }
 

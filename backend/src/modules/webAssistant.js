@@ -79,7 +79,7 @@ r.post('/sessions/:id/turns', featureGuard, async (req, res) => {
 
   // Idempotency: return existing turn if request_id already used
   const existing = (await query(`SELECT * FROM wa_turns WHERE session_id=$1 AND request_id=$2`, [session.id, d.request_id])).rows[0];
-  if (existing) return res.json(existing);
+  if (existing) return res.json({ ...existing, references: await referencesFor(existing.article_version_ids) });
 
   const result = await routeQuestion({
     question: d.question,
@@ -109,6 +109,7 @@ r.post('/sessions/:id/turns', featureGuard, async (req, res) => {
     request_id: turn.request_id,
     answer: turn.answer,
     sources: result.articleVersionIds,
+    references: result.references || [],
     created_at: turn.created_at,
   });
 });
@@ -337,6 +338,21 @@ async function ownSession(accountId, sessionId) {
   const { rows } = await query(`SELECT * FROM wa_sessions WHERE id=$1 AND account_id=$2`, [sessionId, accountId]);
   if (!rows[0]) throw notFound('WA_SESSION_NOT_FOUND');
   return rows[0];
+}
+
+async function referencesFor(versionIds = []) {
+  if (!versionIds.length) return [];
+  const { rows } = await query(
+    `SELECT av.id AS "articleVersionId", av.title, av.reference_label AS "referenceLabel",
+            av.source_document AS "documentTitle", av.source_url AS "documentUrl",
+            av.slide_number AS "slideNumber", a.route_key AS "routeKey"
+     FROM unnest($1::uuid[]) WITH ORDINALITY requested(id, position)
+     JOIN wa_article_versions av ON av.id=requested.id
+     JOIN wa_articles a ON a.id=av.article_id
+     ORDER BY requested.position`,
+    [versionIds],
+  );
+  return rows.map((row, index) => ({ ...row, index: index + 1 }));
 }
 
 export { admin as waAdminRouter };

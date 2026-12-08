@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { BookOpen, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { BookOpen, ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { api } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
 
@@ -63,6 +63,16 @@ export default function UserGuideAssistant() {
         <div style={{ alignSelf: 'flex-end', maxWidth: '80%', background: 'var(--primary-soft)', padding: 12, borderRadius: 12 }}>{turn.question}</div>
         <div style={{ maxWidth: '90%', background: 'var(--surface-2)', padding: 12, borderRadius: 12 }}>
           <div className="markdown"><ReactMarkdown>{String(turn.answer || '')}</ReactMarkdown></div>
+          {!!turn.references?.length && <div className="stack-sm" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <b className="small"><FileText size={15} style={{ verticalAlign: 'text-bottom' }} /> Tham khảo trong tài liệu</b>
+            {turn.references.map((reference) => <div className="row small" key={reference.articleVersionId} style={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+              <span><b>[{reference.index}] {reference.title}</b><br /><span className="xs muted">{reference.documentTitle} · {reference.referenceLabel || `Slide ${reference.slideNumber}`}</span></span>
+              <span className="row" style={{ flexShrink: 0 }}>
+                {reference.routeKey && <a className="btn btn-soft btn-xs" href={reference.routeKey}>Mở tính năng <ExternalLink size={12} /></a>}
+                {reference.documentUrl && <a className="btn btn-ghost btn-xs" href={reference.documentUrl} target="_blank" rel="noreferrer">Xem tài liệu</a>}
+              </span>
+            </div>)}
+          </div>}
           <div className="row" style={{ marginTop: 8 }}><span className="xs muted">Câu trả lời này có hữu ích không?</span><button className={`btn btn-ghost btn-xs ${turn.helpful === true ? 'active' : ''}`} onClick={() => feedback(turn.id, true)}><ThumbsUp size={14} /></button><button className={`btn btn-ghost btn-xs ${turn.helpful === false ? 'active' : ''}`} onClick={() => feedback(turn.id, false)}><ThumbsDown size={14} /></button></div>
         </div>
       </div>)}
