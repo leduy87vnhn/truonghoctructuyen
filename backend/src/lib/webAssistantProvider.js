@@ -94,7 +94,7 @@ export function rankKbDocuments(documents, question, routeKey = '') {
 
 /** Hybrid Vietnamese retrieval over the published guide. */
 export async function searchKb(question, roleScope, routeKey) {
-  const [{ rows }, knowledgeDocs] = await Promise.all([query(
+  const { rows } = await query(
     `SELECT av.id, av.body, av.title, av.reference_label, av.source_document,
             av.source_url, av.slide_number, a.slug, a.route_key, a.keywords
      FROM wa_articles a
@@ -105,7 +105,12 @@ export async function searchKb(question, roleScope, routeKey) {
        AND av.source_document IS NOT NULL
      ORDER BY av.published_at DESC`,
     [roleScope, routeKey],
-  ), searchKnowledgeDocuments(question)]);
+  );
+  // The optional document library must never make the built-in user guide unavailable.
+  const knowledgeDocs = await searchKnowledgeDocuments(question).catch((err) => {
+    console.error('[web-assistant] knowledge retrieval failed:', err);
+    return [];
+  });
   const guideDocs = rankKbDocuments(rows, question, routeKey);
   return [...guideDocs, ...knowledgeDocs]
     .sort((a, b) => Number(b._score || 0) - Number(a._score || 0))
@@ -220,7 +225,10 @@ export async function routeQuestion({ question, roleScope, routeKey = '' } = {})
     .trim();
   if (!sanitized) return { answer: 'Vui lòng nhập câu hỏi.', runs: [], articleVersionIds: [] };
 
-  const kbDocs = await searchKb(sanitized, roleScope, routeKey).catch(() => []);
+  const kbDocs = await searchKb(sanitized, roleScope, routeKey).catch((err) => {
+    console.error('[web-assistant] guide retrieval failed:', err);
+    return [];
+  });
   const articleVersionIds = kbDocs.map((d) => d.id);
   const references = kbDocs.map(toReference);
   if (!kbDocs.length) {
