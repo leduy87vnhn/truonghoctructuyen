@@ -85,6 +85,7 @@ r.post('/sessions/:id/turns', featureGuard, async (req, res) => {
     question: d.question,
     roleScope: session.role_scope,
     routeKey: d.route_key,
+    accountId: req.user.id,
   });
 
   const turn = await tx(async (c) => {

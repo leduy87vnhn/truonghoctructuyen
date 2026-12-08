@@ -383,4 +383,46 @@ router.post('/auth-policy/publish', async (req, res) => {
   res.status(201).json(version);
 });
 
+const AI_CAPABILITIES = ['WEB_ASSISTANT','QUESTION_GENERATION','EXAM_GENERATION','ASSIST_TEXT','GRADE_TEXT','GRADE_VISION'];
+
+router.get('/ai-routing', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT p.code AS plan_code,p.name,v.id AS plan_version_id,a.capability,a.provider,a.model,a.quota_units
+       FROM subscription_plans p JOIN plan_versions v ON v.plan_id=p.id AND v.status='ACTIVE'
+       LEFT JOIN ai_routing_policies a ON a.plan_version_id=v.id
+      WHERE p.active ORDER BY CASE p.code WHEN 'FREE' THEN 1 WHEN 'VIP' THEN 2 ELSE 3 END,a.capability`,
+  );
+  res.json({
+    capabilities: AI_CAPABILITIES,
+    providers: {
+      local: { enabled: config.localAi.enabled && Boolean(config.localAi.baseURL), defaultModel: config.localAi.model },
+      openai: { enabled: Boolean(config.openai.apiKey), defaultModel: config.openai.model },
+    },
+    routes: rows,
+  });
+});
+
+router.put('/ai-routing', async (req, res) => {
+  const d = validate(z.object({
+    planCode: z.enum(['FREE','VIP','SUPER_VIP']),
+    capability: z.enum(AI_CAPABILITIES),
+    provider: z.enum(['DISABLED','LOCAL','OPENAI']),
+    model: z.string().trim().max(200).nullish(),
+    quotaUnits: z.number().int().nonnegative(),
+  }), req.body);
+  if (d.provider === 'LOCAL' && (!config.localAi.enabled || !config.localAi.baseURL)) throw badRequest('LOCAL_AI_NOT_CONFIGURED');
+  if (d.provider === 'OPENAI' && !config.openai.apiKey) throw badRequest('OPENAI_NOT_CONFIGURED');
+  const { rows } = await query(
+    `INSERT INTO ai_routing_policies(plan_version_id,capability,provider,model,quota_units)
+     SELECT v.id,$2,$3,NULLIF($4,''),$5 FROM plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
+      WHERE p.code=$1 AND v.status='ACTIVE'
+     ON CONFLICT(plan_version_id,capability) DO UPDATE SET provider=EXCLUDED.provider,model=EXCLUDED.model,quota_units=EXCLUDED.quota_units
+     RETURNING *`,
+    [d.planCode,d.capability,d.provider,d.model || '',d.quotaUnits],
+  );
+  if (!rows[0]) throw badRequest('ACTIVE_PLAN_VERSION_NOT_FOUND');
+  await audit(null,{userId:req.user.id,action:'admin.ai_routing.update',entity:'ai_routing_policy',entityId:rows[0].id,data:d});
+  res.json(rows[0]);
+});
+
 export default router;

@@ -6,6 +6,7 @@ import { validate } from '../lib/http.js';
 import { aiEnabled, generateExam, generateQuestions, teacherAssistant } from '../lib/ai.js';
 import { getAccessibleAssignment } from '../lib/access.js';
 import { config } from '../config.js';
+import { routingPolicy } from '../lib/subscriptionPolicy.js';
 
 const router = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -34,7 +35,8 @@ const genSchema = z.object({
 // Sinh câu hỏi nháp — giáo viên xem, sửa rồi mới lưu vào ngân hàng
 router.post('/generate-questions', requirePerm('ai.use'), async (req, res) => {
   const d = validate(genSchema, req.body);
-  const questions = await generateQuestions({ ...d, locale: localeOf(req) });
+  const route = await routingPolicy({ query }, req.user.id, 'QUESTION_GENERATION');
+  const questions = await generateQuestions({ ...d, locale: localeOf(req), route });
   res.json({
     questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic })),
     requested: Object.values(d.difficultyCounts).reduce((sum, count) => sum + count, 0),
@@ -69,7 +71,8 @@ const genExamSchema = z.object({
 // Tạo nguyên đề bằng AI (bản nháp để giáo viên xem/sửa, chưa lưu)
 router.post('/generate-exam', requirePerm('ai.use', 'exam.manage'), async (req, res) => {
   const d = validate(genExamSchema, req.body);
-  const questions = await generateExam({ ...d, locale: localeOf(req) });
+  const route = await routingPolicy({ query }, req.user.id, 'EXAM_GENERATION');
+  const questions = await generateExam({ ...d, locale: localeOf(req), route });
   res.json({
     questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic.slice(0, 200) })),
     requested: d.sections.reduce((n, s) => n + s.count, 0),
@@ -103,7 +106,8 @@ router.post('/assistant', requirePerm('ai.use'), async (req, res) => {
     );
     context = `Assignment: ${assignment.title}\n` + rows.map((r) => `Q${r.position} [${r.type}${r.topic ? `, topic: ${r.topic}` : ''}] correct rate ${r.correct_rate ?? 'n/a'}% (${r.answered} answers): ${r.content.slice(0, 300)}`).join('\n');
   }
-  const answer = await teacherAssistant({ mode: d.mode, prompt: d.prompt, context, locale: localeOf(req) });
+  const route = await routingPolicy({ query }, req.user.id, 'ASSIST_TEXT');
+  const answer = await teacherAssistant({ mode: d.mode, prompt: d.prompt, context, locale: localeOf(req), route });
   res.json({ answer });
 });
 

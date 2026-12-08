@@ -4,6 +4,7 @@ import OpenAI from 'openai';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { searchKnowledgeDocuments } from './knowledgeBase.js';
+import { routingPolicy } from './subscriptionPolicy.js';
 
 // In-process circuit breaker — resets on server restart; acceptable for single-instance MVP.
 const CB = {
@@ -230,8 +231,14 @@ const STATIC_FALLBACK = 'Dịch vụ hỗ trợ tạm thời không khả dụng
  * Returns { answer, runs, articleVersionIds }.
  * Never throws — all errors produce a user-facing message.
  */
-export async function routeQuestion({ question, roleScope, routeKey = '' } = {}) {
+export async function routeQuestion({ question, roleScope, routeKey = '', accountId } = {}) {
   const cfg = await getActiveConfig();
+  if (accountId) {
+    const policy = await routingPolicy({ query }, accountId, 'WEB_ASSISTANT');
+    cfg.mode = policy.provider === 'LOCAL' ? 'LOCAL_ONLY' : 'OPENAI_ONLY';
+    if (policy.provider === 'LOCAL') cfg.local_model = policy.model || config.localAi.model;
+    if (policy.provider === 'OPENAI') cfg.cloud_model = policy.model || config.openai.model;
+  }
   const sanitized = question
     .slice(0, config.webAssistant.maxQuestionLen)
     .replace(/<[^>]*>/g, '')

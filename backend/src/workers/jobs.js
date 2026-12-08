@@ -24,7 +24,7 @@ async function runAssistantCycle() {
   const job = await claim(); if (!job) return false;
   try {
     const context = job.input?.context && Object.keys(job.input.context).length ? JSON.stringify(job.input.context) : null;
-    const answer = await teacherAssistant({ mode: taskMode[job.task] || 'free', prompt: job.content, context });
+    const answer = await teacherAssistant({ mode: taskMode[job.task] || 'free', prompt: job.content, context, route: { provider: job.provider, model: job.model } });
     await tx(async c => {
       await c.query(`INSERT INTO assistant_messages(thread_id,role,content,task) VALUES($1,'ASSISTANT',$2,$3)`, [job.thread_id, answer, job.task]);
       if(['DRAFT_ASSIGNMENT','DRAFT_TEACHING_PLAN'].includes(job.task)){const ctx=job.input?.context||{};const payload=job.task==='DRAFT_ASSIGNMENT'?{title:ctx.title||job.content.slice(0,120),content:answer,subjectClassId:ctx.subjectClassId||null,termId:ctx.termId||null}:{title:ctx.title||job.content.slice(0,120),content:answer,goals:ctx.goals||'',subjectClassId:ctx.subjectClassId||null,termId:ctx.termId||null,weekStart:ctx.weekStart||new Date().toISOString().slice(0,10)};const payloadHash=crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');await c.query(`INSERT INTO assistant_artifacts(thread_id,kind,payload,payload_hash) VALUES($1,$2,$3,$4)`,[job.thread_id,job.task==='DRAFT_ASSIGNMENT'?'ASSIGNMENT_DRAFT':'TEACHING_PLAN_DRAFT',JSON.stringify(payload),payloadHash]);}

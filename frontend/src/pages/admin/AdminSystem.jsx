@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Building2, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { BookOpen, Building2, Cpu, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -248,6 +248,14 @@ function KnowledgePanel() {
   </div>;
 }
 
+const AI_LABELS={WEB_ASSISTANT:'AI Chat / RAG',QUESTION_GENERATION:'Sinh câu hỏi',EXAM_GENERATION:'Sinh đề kiểm tra',ASSIST_TEXT:'Trợ lý soạn bài',GRADE_TEXT:'Chấm bài văn bản',GRADE_VISION:'Chấm bài từ ảnh'};
+function AiRouteRow({plan,capability,current,providers,reload}){
+  const [provider,setProvider]=useState(current?.provider||'DISABLED'),[model,setModel]=useState(current?.model||''),[quota,setQuota]=useState(Number(current?.quota_units||0));const toast=useToast(),errText=useErrorText();
+  const save=async()=>{try{await api.put('/admin/ai-routing',{planCode:plan,capability,provider,model:model||null,quotaUnits:Number(quota)});toast.success('Đã cập nhật định tuyến AI.');reload();}catch(e){toast.error(errText(e));}};
+  return <tr><td><b>{plan==='FREE'?'Standard / Free':plan==='SUPER_VIP'?'Super VIP':'VIP'}</b></td><td>{AI_LABELS[capability]||capability}</td><td><select className="select" value={provider} onChange={e=>setProvider(e.target.value)}><option value="DISABLED">Tắt</option><option value="LOCAL" disabled={!providers.local.enabled}>AI Local</option><option value="OPENAI" disabled={!providers.openai.enabled}>OpenAI</option></select></td><td><input className="input" value={model} onChange={e=>setModel(e.target.value)} placeholder={provider==='LOCAL'?providers.local.defaultModel:providers.openai.defaultModel}/></td><td><input className="input" type="number" min="0" value={quota} onChange={e=>setQuota(e.target.value)}/></td><td><AsyncButton className="btn btn-primary btn-xs" onClick={save}>Lưu</AsyncButton></td></tr>;
+}
+function AiRoutingPanel(){const data=useApi('/admin/ai-routing');if(data.loading)return <Spinner/>;if(data.error)return <ErrorBox error={data.error} onRetry={data.reload}/>;const plans=['FREE','VIP','SUPER_VIP'];return <div className="stack"><div className="card stack-sm"><h3 className="row"><Cpu size={18}/> Định tuyến AI theo gói tài khoản</h3><p className="small muted">Chọn provider và model cho từng module. Giá trị model để trống sẽ dùng model mặc định trong ENV. Quota là số lượt tối đa mỗi tháng; 0 nghĩa là module bị hết quota.</p><div className="small">AI Local: <Badge tone={data.data.providers.local.enabled?'green':'red'}>{data.data.providers.local.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge> · OpenAI: <Badge tone={data.data.providers.openai.enabled?'green':'red'}>{data.data.providers.openai.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge></div></div><div className="card table-wrap"><table><thead><tr><th>Gói</th><th>Module</th><th>Provider</th><th>Model override</th><th>Quota/tháng</th><th></th></tr></thead><tbody>{plans.flatMap(plan=>data.data.capabilities.map(capability=><AiRouteRow key={`${plan}:${capability}`} plan={plan} capability={capability} current={data.data.routes.find(x=>x.plan_code===plan&&x.capability===capability)} providers={data.data.providers} reload={data.reload}/>))}</tbody></table></div></div>}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -271,6 +279,7 @@ export default function AdminSystem() {
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
         { key: 'knowledge', label: 'Tài liệu AI', icon: BookOpen },
+        { key: 'ai-routing', label: 'Định tuyến AI', icon: Cpu },
         { key: 'orgs', label: t('admin.organizations'), icon: Building2 },
         { key: 'audit', label: t('admin.audit'), icon: ScrollText },
       ]} />
@@ -280,6 +289,7 @@ export default function AdminSystem() {
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}
       {tab === 'knowledge' && <KnowledgePanel />}
+      {tab === 'ai-routing' && <AiRoutingPanel />}
       {tab === 'orgs' && <OrgPanel />}
       {tab === 'audit' && <AuditPanel />}
     </div>

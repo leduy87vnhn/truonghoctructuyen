@@ -7,22 +7,26 @@ import { HttpError } from './http.js';
 import { round2 } from './util.js';
 import { reserveDailyUsage } from './dailyLimits.js';
 
-let client = null;
-function getClient() {
-  if (!config.openai.apiKey) throw new HttpError(503, 'AI_DISABLED', 'OPENAI_API_KEY is not configured');
-  if (!client) client = new OpenAI({ apiKey: config.openai.apiKey, baseURL: config.openai.baseURL });
-  return client;
+const clients = new Map();
+function getClient(route = { provider: 'OPENAI' }) {
+  const local = route.provider === 'LOCAL';
+  const apiKey = local ? (config.localAi.token || 'ollama') : config.openai.apiKey;
+  const baseURL = local ? config.localAi.baseURL : config.openai.baseURL;
+  if (!apiKey || (local && !baseURL)) throw new HttpError(503, 'AI_DISABLED', `${route.provider} is not configured`);
+  const key = `${route.provider}:${baseURL || 'default'}`;
+  if (!clients.has(key)) clients.set(key, new OpenAI({ apiKey, baseURL }));
+  return clients.get(key);
 }
 
 export const aiEnabled = () => Boolean(config.openai.apiKey);
 
 const langName = (locale) => (locale === 'en' ? 'English' : 'Vietnamese (tiếng Việt)');
 
-async function chatJson(messages, { temperature = 0.2, category = 'CHAT' } = {}) {
+async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route = { provider: 'OPENAI' } } = {}) {
   try {
-    await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
-    const res = await getClient().chat.completions.create({
-      model: config.openai.model,
+    if (route.provider === 'OPENAI') await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
+    const res = await getClient(route).chat.completions.create({
+      model: route.model || (route.provider === 'LOCAL' ? config.localAi.model : config.openai.model),
       messages,
       temperature,
       response_format: { type: 'json_object' },
@@ -55,7 +59,7 @@ function describeQuestion(q, idx) {
  * @param {{items: Array, images?: string[], locale?: string, subject?: string}} p
  * @returns {Promise<Array<{id, score, feedback, extracted_answer, confidence}>>}
  */
-export async function gradeAnswers({ items, images = [], locale = 'vi', subject }) {
+export async function gradeAnswers({ items, images = [], locale = 'vi', subject, route }) {
   const system = `You are an experienced, fair teacher's grading assistant${subject ? ` for the subject "${subject}"` : ''}.
 Grade each question strictly according to the answer key and rubric. Award partial credit when appropriate (multiples of 0.25).
 If images of handwritten or printed student work are attached, first read (OCR) the student's answer for each question from the images, including math notation.
@@ -70,7 +74,7 @@ Return JSON: {"results":[{"id":"<question id>","extracted_answer":"<what the stu
   const data = await chatJson([
     { role: 'system', content: system },
     { role: 'user', content },
-  ], { category: images.length ? 'GRADING_VISION' : 'GRADING_TEXT' });
+  ], { category: images.length ? 'GRADING_VISION' : 'GRADING_TEXT', route });
   const byId = new Map(items.map((q) => [q.id, q]));
   return (data.results || [])
     .filter((r) => byId.has(r.id))
@@ -96,7 +100,7 @@ const TYPE_SPEC = {
 };
 
 /** Sinh câu hỏi bằng AI (trả về bản nháp, giáo viên duyệt trước khi lưu). */
-export async function generateQuestions({ subject, gradeLevel, topic, type, difficultyCounts, notes, locale = 'vi' }) {
+export async function generateQuestions({ subject, gradeLevel, topic, type, difficultyCounts, notes, locale = 'vi', route }) {
   const remaining = { ...difficultyCounts };
   const difficultyPlan = [];
   const levels = ['recognition', 'comprehension', 'application_low', 'application_high'];
@@ -126,7 +130,7 @@ ${notes ? `Additional requirements: ${notes}` : ''}`;
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { temperature: 0.7, category: 'QUESTION_GENERATION' },
+    { temperature: 0.7, category: 'QUESTION_GENERATION', route },
   );
   return (data.questions || []).slice(0, count).map((q, index) => normalizeQuestion(q, type, difficultyPlan[index]));
 }
@@ -164,7 +168,7 @@ function normalizeQuestion(q, type, difficulty, points) {
  * sections: [{ type, count, points }] — points là điểm cho MỖI câu của phần đó.
  * sourceText: (tùy chọn) nội dung bài học / tài liệu để AI ra đề bám sát.
  */
-export async function generateExam({ title, subject, gradeLevel, topic, sections, difficultyCounts, notes, sourceText, locale = 'vi' }) {
+export async function generateExam({ title, subject, gradeLevel, topic, sections, difficultyCounts, notes, sourceText, locale = 'vi', route }) {
   const total = sections.reduce((s, x) => s + x.count, 0);
   const remaining = { ...difficultyCounts };
   const difficultyPlan = [];
@@ -201,7 +205,7 @@ ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${s
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { temperature: 0.6, category: 'EXAM_GENERATION' },
+    { temperature: 0.6, category: 'EXAM_GENERATION', route },
   );
   const out = [];
   sections.forEach((s, i) => {
@@ -223,12 +227,12 @@ const ASSISTANT_MODES = {
 };
 
 /** Trợ lý AI dạng hỏi-đáp cho giáo viên. Trả về Markdown. */
-export async function teacherAssistant({ mode = 'free', prompt, context, locale = 'vi' }) {
+export async function teacherAssistant({ mode = 'free', prompt, context, locale = 'vi', route }) {
   const system = `You are "Trợ lý AI", a supportive teaching assistant inside the Teacher Workspace app. ${ASSISTANT_MODES[mode] || ASSISTANT_MODES.free}
 Always answer in ${langName(locale)}. Return JSON: {"answer":"<markdown>"}`;
   const messages = [{ role: 'system', content: system }];
   if (context) messages.push({ role: 'user', content: `Context data:\n${context}` });
   messages.push({ role: 'user', content: prompt });
-  const data = await chatJson(messages, { temperature: 0.6, category: 'ASSISTANT' });
+  const data = await chatJson(messages, { temperature: 0.6, category: 'ASSISTANT', route });
   return String(data.answer || '');
 }

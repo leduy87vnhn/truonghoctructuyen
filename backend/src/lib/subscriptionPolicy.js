@@ -10,7 +10,14 @@ export async function effectivePlan(db, accountId) {
 
 export async function routingPolicy(db, accountId, capability) {
   const plan = await effectivePlan(db, accountId);
-  const policy = (await db.query(`SELECT * FROM ai_routing_policies WHERE plan_version_id=$1 AND capability=$2`, [plan.plan_version_id, capability])).rows[0];
+  const policy = (await db.query(
+    `SELECT a.* FROM ai_routing_policies a
+      JOIN plan_versions v ON v.id=a.plan_version_id
+      JOIN subscription_plans p ON p.id=v.plan_id
+     WHERE p.code=$1 AND v.status='ACTIVE' AND a.capability=$2
+     ORDER BY v.version DESC LIMIT 1`,
+    [plan.code, capability],
+  )).rows[0];
   if (!policy || policy.provider === 'DISABLED') throw new HttpError(403, 'FEATURE_NOT_INCLUDED');
   return { ...policy, plan };
 }
