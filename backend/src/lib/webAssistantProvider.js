@@ -190,16 +190,27 @@ async function callOpenAI(cfg, messages) {
   }
   const client = new OpenAI({ apiKey: config.openai.apiKey, baseURL: config.openai.baseURL });
   const start = Date.now();
-  const res = await client.chat.completions.create({
-    model: cfg.cloud_model || config.openai.model,
-    messages,
-    max_tokens: 1024,
-  });
-  return {
-    text: res.choices[0]?.message?.content || '',
-    latency: Date.now() - start,
-    tokens: res.usage?.total_tokens ?? null,
-  };
+  try {
+    const res = await client.chat.completions.create({
+      model: cfg.cloud_model || config.openai.model,
+      messages,
+      max_completion_tokens: 2048,
+    });
+    return {
+      text: res.choices[0]?.message?.content || '',
+      latency: Date.now() - start,
+      tokens: res.usage?.total_tokens ?? null,
+    };
+  } catch (err) {
+    console.error('[web-assistant] OpenAI request failed:', {
+      model: cfg.cloud_model || config.openai.model,
+      status: err?.status ?? null,
+      code: err?.code ?? err?.error?.code ?? 'UNKNOWN',
+      type: err?.type ?? err?.error?.type ?? null,
+      message: String(err?.message || 'Unknown OpenAI error').slice(0, 500),
+    });
+    throw err;
+  }
 }
 
 /** True when the error is a connection/infrastructure failure eligible for fallback. */

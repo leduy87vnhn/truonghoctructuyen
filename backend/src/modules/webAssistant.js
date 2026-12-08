@@ -203,7 +203,7 @@ admin.post('/config/test', async (req, res) => {
       await client.chat.completions.create({
         model: config.openai.model,
         messages: [{ role: 'user', content: 'ping' }],
-        max_tokens: 5,
+        max_completion_tokens: 32,
       });
       return res.json({ ok: true, latency_ms: Date.now() - start });
     }
