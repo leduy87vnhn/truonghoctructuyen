@@ -111,7 +111,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(var(--bottom-nav-count, 6), minmax(0, 1fr));
   height: calc(var(--bottomnav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: rgba(255, 255, 255, 0.96);
@@ -119,10 +119,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   border-top: 1px solid var(--border);
 }
 .bottom-nav a {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  color: var(--muted); font-size: 0.7rem; font-weight: 600; position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 0; padding: 3px 1px;
+  color: var(--muted); font-size: 0.64rem; font-weight: 600; position: relative;
 }
-.bottom-nav a .nav-ic { width: 44px; height: 30px; border-radius: 15px; display: grid; place-items: center; transition: background 0.2s; }
+.bottom-nav a .nav-ic { width: 36px; height: 26px; border-radius: 13px; display: grid; place-items: center; transition: background 0.2s; }
+.bottom-nav a .nav-ic svg { width: 18px; height: 18px; }
+.bottom-nav a .nav-label { width: 100%; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .bottom-nav a.active { color: var(--primary); }
 .bottom-nav a.active .nav-ic { background: var(--primary-50); }
 .nav-badge {
@@ -130,6 +133,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--pink); color: #fff; font-size: 0.65rem; font-weight: 700;
   display: grid; place-items: center; border: 2px solid #fff;
+}
+
+@media (max-width: 359px) {
+  .bottom-nav a { font-size: 0.58rem; }
+  .bottom-nav a .nav-ic { width: 32px; height: 24px; }
+  .bottom-nav a .nav-ic svg { width: 16px; height: 16px; }
 }
 
 @media (min-width: 1024px) {

@@ -220,11 +220,11 @@ function StudentSidebar() {
 
 function BottomNav({ items }) {
   return (
-    <nav className="bottom-nav">
+    <nav className="bottom-nav" style={{ '--bottom-nav-count': items.length }}>
       {items.map((i) => (
         <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => (isActive || i.match?.() ? 'active' : '')}>
           <span className="nav-ic"><i.icon size={21} /></span>
-          {i.label}
+          <span className="nav-label">{i.label}</span>
           {i.badge ? <span className="nav-badge">{i.badge > 99 ? '99+' : i.badge}</span> : null}
         </NavLink>
       ))}
