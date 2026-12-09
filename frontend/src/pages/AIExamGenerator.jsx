@@ -39,13 +39,18 @@ export default function AIExamGenerator() {
   const [drafts, setDrafts] = useState(null);
   const [editing, setEditing] = useState(null); // { index, form }
   const [matrixFile, setMatrixFile] = useState('');
+  const [matrixRequirements, setMatrixRequirements] = useState([]);
+  const [matrixWarnings, setMatrixWarnings] = useState([]);
+  const [matrixTotalScore, setMatrixTotalScore] = useState(null);
   const matrixInput = useRef(null);
 
   const qCount = sections.reduce((s, x) => s + (Number(x.count) || 0), 0);
   const difficultyTotal = Object.values(difficultyCounts).reduce((sum, value) => sum + (Number(value) || 0), 0);
-  const total = sections.reduce((s, x) => s + (Number(x.count) || 0) * (Number(x.points) || 0), 0);
+  const calculatedTotal = sections.reduce((s, x) => s + (Number(x.count) || 0) * (Number(x.points) || 0), 0);
+  const total = matrixTotalScore ?? calculatedTotal;
   const draftTotal = drafts?.reduce((s, q) => s + Number(q.points || 0), 0) || 0;
-  const setSec = (i, patch) => setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const clearImportedMatrix = () => { setMatrixRequirements([]); setMatrixWarnings([]); setMatrixTotalScore(null); setMatrixFile(''); };
+  const setSec = (i, patch) => { clearImportedMatrix(); setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
 
   const uploadMatrix = async (event) => {
     const file = event.target.files?.[0];
@@ -58,6 +63,9 @@ export default function AIExamGenerator() {
       setSections(parsed.sections);
       setDifficultyCounts(parsed.difficultyCounts);
       setSourceText(parsed.sourceText || '');
+      setMatrixRequirements(parsed.requirements || []);
+      setMatrixWarnings(parsed.warnings || []);
+      setMatrixTotalScore(Number(parsed.totalScore) || 0);
       setMatrixFile(file.name);
       toast.success('Đã tải và áp dụng ma trận đề.');
     } catch (error) {
@@ -76,6 +84,7 @@ export default function AIExamGenerator() {
         difficultyCounts: Object.fromEntries(Object.entries(difficultyCounts).map(([key, value]) => [key, Number(value) || 0])),
         notes: notes || null,
         sourceText: sourceText || null,
+        matrixRequirements,
         sections: sections.map((s) => ({ type: s.type, count: Number(s.count), points: Number(s.points) })),
       });
       setDrafts(r.questions);
@@ -140,7 +149,7 @@ export default function AIExamGenerator() {
               <div className="grid-2">
                 {['recognition', 'comprehension', 'application_low', 'application_high'].map((level) => (
                   <Field key={level} label={t(`difficulty.${level}`)}>
-                    <input className="input" type="number" min="0" max="40" value={difficultyCounts[level]} onChange={(e) => setDifficultyCounts({ ...difficultyCounts, [level]: e.target.value })} />
+                    <input className="input" type="number" min="0" max="40" value={difficultyCounts[level]} onChange={(e) => { clearImportedMatrix(); setDifficultyCounts({ ...difficultyCounts, [level]: e.target.value }); }} />
                   </Field>
                 ))}
               </div>
@@ -155,6 +164,8 @@ export default function AIExamGenerator() {
               <h3>3. {t('aiExam.matrix')}</h3>
               <Badge tone={total === 10 ? 'green' : 'orange'}>{t('aiExam.summary', { q: qCount, p: Math.round(total * 100) / 100 })}</Badge>
             </div>
+            {total > 10 && <div className="form-error">Cảnh báo: Tổng điểm hiện tại là {Math.round(total * 100) / 100}, đang lớn hơn 10 điểm.</div>}
+            {matrixWarnings.map((warning) => <div className="form-error" key={warning}>{warning}</div>)}
             <div className="row-wrap">
               <a className="btn btn-ghost btn-sm" href="/templates/Ma_tran_va_dac_ta_de_kiem_tra_Template.xlsx" download>
                 <Download size={16} /> Ma Trận Mẫu
@@ -167,6 +178,7 @@ export default function AIExamGenerator() {
             </div>
             <div className="chips">
               {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => {
+                clearImportedMatrix();
                 const next = PRESETS[k];
                 const count = next.reduce((sum, section) => sum + section.count, 0);
                 const base = Math.floor(count / 4);
@@ -186,7 +198,7 @@ export default function AIExamGenerator() {
                   <select className="select input-sm grow" value={s.type} onChange={(e) => setSec(i, { type: e.target.value })}>
                     {QTYPES.map((q) => <option key={q} value={q}>{t(`qtype.${q}`)}</option>)}
                   </select>
-                  {sections.length > 1 && <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setSections(sections.filter((_, j) => j !== i))}><X size={16} /></button>}
+                  {sections.length > 1 && <button className="btn btn-ghost btn-icon btn-sm" onClick={() => { clearImportedMatrix(); setSections(sections.filter((_, j) => j !== i)); }}><X size={16} /></button>}
                 </div>
                 <div className="grid-2">
                   <Field label={t('aiExam.count')}><input className="input input-sm" type="number" min="1" max="30" value={s.count} onChange={(e) => setSec(i, { count: e.target.value })} /></Field>
@@ -194,7 +206,7 @@ export default function AIExamGenerator() {
                 </div>
               </div>
             ))}
-            {sections.length < 5 && <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setSections([...sections, { type: 'single_choice', count: 5, points: 1 }])}><Plus size={16} /> {t('aiExam.addSection')}</button>}
+            {sections.length < 5 && <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => { clearImportedMatrix(); setSections([...sections, { type: 'single_choice', count: 5, points: 1 }]); }}><Plus size={16} /> {t('aiExam.addSection')}</button>}
             <Field label={t('ai.notes')}><textarea className="textarea" style={{ minHeight: 60 }} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('aiExam.notesPh')} /></Field>
           </div>
 

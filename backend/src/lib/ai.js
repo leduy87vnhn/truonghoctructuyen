@@ -168,7 +168,7 @@ function normalizeQuestion(q, type, difficulty, points) {
  * sections: [{ type, count, points }] — points là điểm cho MỖI câu của phần đó.
  * sourceText: (tùy chọn) nội dung bài học / tài liệu để AI ra đề bám sát.
  */
-export async function generateExam({ title, subject, gradeLevel, topic, sections, difficultyCounts, notes, sourceText, locale = 'vi', route }) {
+export async function generateExam({ title, subject, gradeLevel, topic, sections, difficultyCounts, notes, sourceText, matrixRequirements = [], locale = 'vi', route }) {
   const total = sections.reduce((s, x) => s + x.count, 0);
   const remaining = { ...difficultyCounts };
   const difficultyPlan = [];
@@ -186,6 +186,13 @@ export async function generateExam({ title, subject, gradeLevel, topic, sections
     planOffset += section.count;
     return plan;
   });
+  const matrixPlans = new Map();
+  for (const requirement of matrixRequirements) {
+    const plan = matrixPlans.get(requirement.type) || [];
+    const points = requirement.totalPoints > 0 ? Math.round((requirement.totalPoints / requirement.count) * 100) / 100 : 1;
+    for (let index = 0; index < requirement.count; index += 1) plan.push({ ...requirement, points });
+    matrixPlans.set(requirement.type, plan);
+  }
   const system = `You are an expert teacher who designs well-balanced tests and exercises for school students.
 Questions must be accurate, unambiguous, age-appropriate, cover different aspects of the topic, and must not repeat each other.
 Write everything (content, options, explanation, rubric) in ${langName(locale)}. Plain text only; for math use simple notation like x^2, sqrt(x), a/b.
@@ -199,6 +206,7 @@ Topic / scope: ${topic}
 Exact cognitive-level totals: ${difficultyCounts.recognition} recognition, ${difficultyCounts.comprehension} comprehension, ${difficultyCounts.application_low} low application, ${difficultyCounts.application_high} high application.
 ${notes ? `Additional requirements: ${notes}\n` : ''}Sections (keep this exact order and exact question counts):
 ${sections.map((s, i) => `${i + 1}. type "${s.type}" — ${s.count} questions, ${s.points} point(s) each — difficulty sequence: ${sectionPlans[i].join(', ')} — ${TYPE_SPEC[s.type]}`).join('\n')}
+${matrixRequirements.length ? `\nMandatory matrix allocations. For every item below, create exactly the requested number of questions using that chapter and knowledge content, question type, cognitive level and total points. Keep items of the same question type in this listed order:\n${matrixRequirements.map((item) => `${item.id}: chapter="${item.chapter}"; content="${item.content}"; type=${item.type}; difficulty=${item.difficulty}; count=${item.count}; total_points=${item.totalPoints}`).join('\n')}` : ''}
 ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${sourceText.slice(0, 15000)}\n"""` : ''}`;
   const data = await chatJson(
     [
@@ -212,7 +220,8 @@ ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${s
     // Ưu tiên khớp theo thứ tự phần; dự phòng theo loại câu hỏi
     const sec = data.sections?.[i]?.type === s.type ? data.sections[i] : data.sections?.find((x) => x.type === s.type) || data.sections?.[i];
     for (const [questionIndex, q] of (sec?.questions || []).slice(0, s.count).entries()) {
-      const n = normalizeQuestion(q, s.type, sectionPlans[i][questionIndex], s.points);
+      const matrixItem = matrixPlans.get(s.type)?.[questionIndex];
+      const n = normalizeQuestion(q, s.type, matrixItem?.difficulty || sectionPlans[i][questionIndex], matrixItem?.points || s.points);
       if (n.content) out.push(n);
     }
   });

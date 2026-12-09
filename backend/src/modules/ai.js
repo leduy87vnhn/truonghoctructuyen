@@ -19,28 +19,42 @@ const matrixUpload = multer({
 });
 
 const cellText = (cell) => String(cell?.text ?? cell?.value ?? '').trim();
+const plainText = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 const firstNumber = (value) => {
   const match = String(value ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/);
-  return match ? Number(match[0]) : 0;
+  if (match) return Number(match[0]);
+  const words = { mot: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+  const normalized = plainText(value);
+  const word = Object.keys(words).find((key) => new RegExp(`(^|\\s)${key}(\\s|$)`).test(normalized));
+  return word ? words[word] : 0;
+};
+const allocationValue = (value) => {
+  const text = String(value ?? '').trim();
+  const countPart = text.split('(')[0].split(/\d+(?:[.,]\d+)?\s*điểm/iu)[0];
+  const count = firstNumber(countPart);
+  const parenthesized = text.match(/\((\d+(?:[.,]\d+)?)\s*(?:điểm)?\)/iu);
+  const labelled = text.match(/(\d+(?:[.,]\d+)?)\s*điểm/iu);
+  const totalPoints = Number(String(parenthesized?.[1] || labelled?.[1] || 0).replace(',', '.')) || 0;
+  return { count, totalPoints };
 };
 const matrixType = (label) => {
-  const value = label.toLocaleLowerCase('vi');
-  if (value.includes('nhiều lựa chọn')) return 'single_choice';
-  if (value.includes('đúng') && value.includes('sai')) return 'true_false';
-  if (value.includes('trả lời ngắn')) return 'short_answer';
-  if (value.includes('tự luận')) return 'essay';
+  const value = plainText(label);
+  if (value.includes('nhieu lua chon')) return 'single_choice';
+  if (value.includes('dung') && value.includes('sai')) return 'true_false';
+  if (value.includes('tra loi ngan')) return 'short_answer';
+  if (value.includes('tu luan')) return 'essay';
   return null;
 };
 const matrixLevel = (label) => {
-  const value = label.toLocaleLowerCase('vi');
-  if (value.includes('biết') || value.includes('nhận biết')) return 'recognition';
-  if (value.includes('hiểu') || value.includes('thông hiểu')) return 'comprehension';
+  const value = plainText(label);
+  if (value.includes('biet')) return 'recognition';
+  if (value.includes('hieu')) return 'comprehension';
   if (value.includes('cao')) return 'application_high';
-  if (value.includes('vd') || value.includes('vận dụng')) return 'application_low';
+  if (value === 'vd' || value.includes('van dung')) return 'application_low';
   return null;
 };
 
-function parseMatrixWorkbook(workbook) {
+export function parseMatrixWorkbook(workbook) {
   const sheet = workbook.worksheets[0];
   if (!sheet) throw badRequest('MATRIX_EMPTY', 'File ma trận không có worksheet');
   let groupRow;
@@ -48,35 +62,61 @@ function parseMatrixWorkbook(workbook) {
   let countRow;
   let pointsRow;
   sheet.eachRow((row) => {
-    const values = row.values.slice(1).map(String).join(' ').toLocaleLowerCase('vi');
-    if (!groupRow && values.includes('chương / chủ đề') && values.includes('nhiều lựa chọn')) groupRow = row;
-    else if (groupRow && !levelRow && values.includes('biết') && values.includes('hiểu')) levelRow = row;
-    if (values.includes('tổng số câu')) countRow = row;
-    if (values.includes('tổng số điểm')) pointsRow = row;
+    const values = plainText(row.values.slice(1).map(String).join(' '));
+    if (!groupRow && values.includes('chuong / chu de') && values.includes('nhieu lua chon')) groupRow = row;
+    else if (groupRow && !levelRow && values.includes('biet') && values.includes('hieu')) levelRow = row;
+    if (values.includes('tong so cau')) countRow = row;
+    if (values.includes('tong so diem')) pointsRow = row;
   });
   if (!groupRow || !levelRow || !countRow) throw badRequest('MATRIX_FORMAT_INVALID', 'Không nhận diện được cấu trúc file ma trận');
 
-  const grouped = new Map();
-  const difficultyCounts = { recognition: 0, comprehension: 0, application_low: 0, application_high: 0 };
+  const findColumn = (needle) => [...Array(sheet.columnCount)].map((_, index) => index + 1)
+    .find((column) => plainText(cellText(groupRow.getCell(column))).includes(needle));
+  const chapterColumn = findColumn('chuong / chu de');
+  const contentColumn = findColumn('noi dung / don vi kien thuc');
+  if (!chapterColumn || !contentColumn) throw badRequest('MATRIX_FORMAT_INVALID', 'Thiếu cột Chương / Chủ đề hoặc Nội dung / đơn vị kiến thức');
+
+  const columns = [];
   for (let column = 1; column <= sheet.columnCount; column += 1) {
     const type = matrixType(cellText(groupRow.getCell(column)));
-    const level = matrixLevel(cellText(levelRow.getCell(column)));
-    if (!type || !level) continue;
-    const count = firstNumber(cellText(countRow.getCell(column)));
-    const points = pointsRow ? firstNumber(cellText(pointsRow.getCell(column))) : 0;
-    if (!count) continue;
-    const current = grouped.get(type) || { type, count: 0, totalPoints: 0 };
-    current.count += count;
-    current.totalPoints += points;
-    grouped.set(type, current);
-    difficultyCounts[level] += count;
+    const difficulty = matrixLevel(cellText(levelRow.getCell(column)));
+    if (type && difficulty) columns.push({ column, type, difficulty });
   }
-  const sections = [...grouped.values()].map(({ type, count, totalPoints }) => ({
-    type,
-    count,
-    points: totalPoints > 0 ? Math.round((totalPoints / count) * 100) / 100 : 1,
-  }));
-  if (!sections.length) throw badRequest('MATRIX_FORMAT_INVALID', 'Ma trận không có số lượng câu hỏi hợp lệ');
+
+  const requirements = [];
+  let lastChapter = '';
+  for (let rowNumber = levelRow.number + 1; rowNumber < countRow.number; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber);
+    const chapter = cellText(row.getCell(chapterColumn)) || lastChapter;
+    const content = cellText(row.getCell(contentColumn));
+    if (chapter) lastChapter = chapter;
+    if (!chapter && !content) continue;
+    for (const column of columns) {
+      const { count, totalPoints } = allocationValue(cellText(row.getCell(column.column)));
+      if (!count) continue;
+      requirements.push({ id: `M${requirements.length + 1}`, chapter, content, type: column.type, difficulty: column.difficulty, count, totalPoints, sourceCell: row.getCell(column.column).address });
+    }
+  }
+  if (!requirements.length) throw badRequest('MATRIX_FORMAT_INVALID', 'Không tìm thấy phân bổ câu hỏi trong các dòng nội dung');
+
+  const grouped = new Map();
+  const difficultyCounts = { recognition: 0, comprehension: 0, application_low: 0, application_high: 0 };
+  for (const requirement of requirements) {
+    const current = grouped.get(requirement.type) || { type: requirement.type, count: 0, totalPoints: 0 };
+    current.count += requirement.count;
+    current.totalPoints += requirement.totalPoints;
+    grouped.set(requirement.type, current);
+    difficultyCounts[requirement.difficulty] += requirement.count;
+  }
+  const sections = [...grouped.values()].map(({ type, count, totalPoints }) => ({ type, count, points: totalPoints > 0 ? Math.round((totalPoints / count) * 100) / 100 : 1 }));
+  const totalScore = Math.round(requirements.reduce((sum, item) => sum + item.totalPoints, 0) * 100) / 100;
+  const reportedQuestionCount = columns.reduce((sum, item) => sum + firstNumber(cellText(countRow.getCell(item.column))), 0);
+  const reportedTotalScore = pointsRow ? firstNumber(cellText(pointsRow.getCell(sheet.columnCount))) : 0;
+  const parsedQuestionCount = requirements.reduce((sum, item) => sum + item.count, 0);
+  const warnings = [];
+  if (reportedQuestionCount && reportedQuestionCount !== parsedQuestionCount) warnings.push(`Tổng số câu từ các ô (${parsedQuestionCount}) không khớp hàng tổng (${reportedQuestionCount}).`);
+  if (reportedTotalScore && Math.abs(reportedTotalScore - totalScore) > 0.01) warnings.push(`Tổng điểm từ các ô (${totalScore}) không khớp hàng tổng (${reportedTotalScore}).`);
+  if (totalScore > 10) warnings.push(`Tổng điểm ma trận là ${totalScore}, lớn hơn 10 điểm.`);
 
   const lines = [];
   for (const currentSheet of workbook.worksheets) {
@@ -86,7 +126,7 @@ function parseMatrixWorkbook(workbook) {
       if (unique.length) lines.push(unique.join(' | '));
     });
   }
-  return { sections, difficultyCounts, sourceText: lines.join('\n').slice(0, 15000) };
+  return { sections, difficultyCounts, requirements, totalScore, warnings, sourceText: lines.join('\n').slice(0, 15000) };
 }
 
 router.get('/status', (_req, res) => {
@@ -133,6 +173,16 @@ router.post('/generate-questions', requirePerm('ai.use'), async (req, res) => {
 });
 
 const QTYPES = ['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay'];
+const matrixRequirementSchema = z.object({
+  id: z.string().trim().min(1).max(20),
+  chapter: z.string().trim().max(500).default(''),
+  content: z.string().trim().max(2000).default(''),
+  type: z.enum(QTYPES),
+  difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']),
+  count: z.number().int().min(1).max(30),
+  totalPoints: z.number().nonnegative().max(100),
+  sourceCell: z.string().trim().max(20).optional(),
+});
 const genExamSchema = z.object({
   title: z.string().trim().max(200).nullish(),
   subject: z.string().trim().max(100).nullish(),
@@ -146,6 +196,7 @@ const genExamSchema = z.object({
   }),
   notes: z.string().max(2000).nullish(),
   sourceText: z.string().max(15000).nullish(),
+  matrixRequirements: z.array(matrixRequirementSchema).max(100).default([]),
   sections: z
     .array(z.object({ type: z.enum(QTYPES), count: z.number().int().min(1).max(30), points: z.number().positive().max(20) }))
     .min(1)
@@ -155,6 +206,10 @@ const genExamSchema = z.object({
   const questionTotal = data.sections.reduce((sum, section) => sum + section.count, 0);
   const difficultyTotal = Object.values(data.difficultyCounts).reduce((sum, count) => sum + count, 0);
   if (difficultyTotal !== questionTotal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['difficultyCounts'], message: 'Difficulty counts must equal question count' });
+  if (data.matrixRequirements.length) {
+    const matrixTotal = data.matrixRequirements.reduce((sum, item) => sum + item.count, 0);
+    if (matrixTotal !== questionTotal) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['matrixRequirements'], message: 'Matrix requirements must equal question count' });
+  }
 });
 
 // Tạo nguyên đề bằng AI (bản nháp để giáo viên xem/sửa, chưa lưu)
