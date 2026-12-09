@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import multer from 'multer';
 import { query } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
@@ -129,15 +130,67 @@ export function parseMatrixWorkbook(workbook) {
   return { sections, difficultyCounts, requirements, totalScore, warnings, sourceText: lines.join('\n').slice(0, 15000) };
 }
 
+export async function loadMatrixWorkbook(buffer) {
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(buffer);
+    return workbook;
+  } catch (originalError) {
+    // Some spreadsheet generators incorrectly declare workbook.xml as the
+    // default content type for every XML part. Excel repairs this silently,
+    // while ExcelJS cannot discover the workbook. Normalize that metadata in
+    // memory and retry without changing the user's uploaded file.
+    try {
+      const zip = await JSZip.loadAsync(buffer);
+      const contentTypesFile = zip.file('[Content_Types].xml');
+      if (!contentTypesFile || !zip.file('xl/workbook.xml')) throw originalError;
+      let contentTypes = await contentTypesFile.async('string');
+      if (/PartName=["']\/xl\/workbook\.xml["']/i.test(contentTypes)) throw originalError;
+      const workbookType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml';
+      const invalidDefault = new RegExp(`<Default\\s+Extension=["']xml["']\\s+ContentType=["']${workbookType.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']\\s*\\/>`, 'i');
+      if (!invalidDefault.test(contentTypes)) throw originalError;
+      contentTypes = contentTypes.replace(invalidDefault, '<Default Extension="xml" ContentType="application/xml" />');
+      contentTypes = contentTypes.replace(/<\/Types>\s*$/i, `<Override PartName="/xl/workbook.xml" ContentType="${workbookType}" /></Types>`);
+      zip.file('[Content_Types].xml', contentTypes);
+      const rootRelationshipsFile = zip.file('_rels/.rels');
+      if (rootRelationshipsFile) {
+        const rootRelationships = (await rootRelationshipsFile.async('string')).replace(/Target=["']\/xl\/workbook\.xml["']/i, 'Target="xl/workbook.xml"');
+        zip.file('_rels/.rels', rootRelationships);
+      }
+      const workbookRelationshipsFile = zip.file('xl/_rels/workbook.xml.rels');
+      if (workbookRelationshipsFile) {
+        const workbookRelationships = (await workbookRelationshipsFile.async('string')).replace(/Target=["']\/xl\//gi, 'Target="');
+        zip.file('xl/_rels/workbook.xml.rels', workbookRelationships);
+      }
+      for (const [name, entry] of Object.entries(zip.files)) {
+        if (entry.dir || !/^xl\/.*\.xml$/i.test(name)) continue;
+        const xml = await entry.async('string');
+        if (!/xmlns:x=["']http:\/\/schemas\.openxmlformats\.org\/spreadsheetml\/2006\/main["']/i.test(xml)) continue;
+        const normalized = xml
+          .replace(/xmlns:x=/i, 'xmlns=')
+          .replace(/<(\/?)x:/g, '<$1');
+        zip.file(name, normalized);
+      }
+      const repaired = await zip.generateAsync({ type: 'nodebuffer' });
+      const retry = new ExcelJS.Workbook();
+      await retry.xlsx.load(repaired);
+      return retry;
+    } catch (repairError) {
+      if (repairError === originalError) throw originalError;
+      throw repairError;
+    }
+  }
+}
+
 router.get('/status', (_req, res) => {
   res.json({ enabled: aiEnabled(), model: aiEnabled() ? config.openai.model : null });
 });
 
 router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.single('file'), async (req, res) => {
   if (!req.file) throw badRequest('MATRIX_FILE_REQUIRED', 'Vui lòng chọn file Excel .xlsx');
-  const workbook = new ExcelJS.Workbook();
+  let workbook;
   try {
-    await workbook.xlsx.load(req.file.buffer);
+    workbook = await loadMatrixWorkbook(req.file.buffer);
   } catch {
     throw badRequest('MATRIX_FILE_INVALID', 'Không đọc được file Excel');
   }
