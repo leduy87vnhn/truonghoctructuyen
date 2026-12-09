@@ -1,0 +1,22 @@
+import { chromium } from 'playwright-core';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const base = 'http://lophoctructuyen.com.vn:8602';
+const root = path.resolve('artifacts', 'user-guide');
+const account = JSON.parse(await fs.readFile(path.join(root, 'account.json'), 'utf8'));
+const browser = await chromium.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'vi-VN' });
+const page = await context.newPage();
+await page.goto(`${base}/login`, { waitUntil: 'networkidle', timeout: 30000 });
+const inputs = page.locator('input');
+await inputs.nth(0).fill(account.email);
+await inputs.nth(1).fill(account.password);
+await page.getByRole('button', { name: 'Đăng nhập' }).click();
+await page.waitForTimeout(2500);
+console.log('URL', page.url());
+console.log('TEXT', (await page.locator('body').innerText()).slice(0, 5000));
+console.log('STORAGE', await page.evaluate(() => ({ ...localStorage })));
+await page.screenshot({ path: path.join(root, 'screenshots', '03-sau-dang-nhap.png'), fullPage: true });
+await context.storageState({ path: path.join(root, 'storage-state.json') });
+await browser.close();

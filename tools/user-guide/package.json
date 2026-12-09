@@ -1,0 +1,9 @@
+{
+  "name": "truonghoctructuyen-user-guide-tool",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "^1.65.2",
+    "pptxgenjs": "^4.0.1"
+  }
+}
