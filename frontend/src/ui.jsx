@@ -25,7 +25,8 @@ export function useErrorText() {
   return (err) => {
     if (!err) return '';
     const code = err.code || 'UNKNOWN';
-    return t(`errors.${code}`, { defaultValue: err.message || t('errors.UNKNOWN') });
+    const reason = err.details?.reason || err.message || '';
+    return t(`errors.${code}`, { defaultValue: err.message || t('errors.UNKNOWN'), reason, interpolation: { escapeValue: false } });
   };
 }
 
@@ -243,10 +244,10 @@ export function ExamStatusBadge({ status }) {
   return <Badge tone={EXAM_TONES[status]}>{t(`exam.status.${status}`)}</Badge>;
 }
 
-export function Field({ label, children, hint }) {
+export function Field({ label, children, hint, required }) {
   return (
     <div className="field">
-      {label && <label>{label}</label>}
+      {label && <label>{label}{required && <span className="req" aria-hidden="true"> *</span>}</label>}
       {children}
       {hint && <span className="xs muted">{hint}</span>}
     </div>

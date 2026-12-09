@@ -282,7 +282,7 @@ export default {
     ASSIGNMENT_CLOSED: 'Assignment is closed', PAPER_ASSIGNMENT: 'This is a paper assignment', NOT_STARTED: 'Not open yet', DUE_PASSED: 'The deadline has passed',
     NOT_STARTED_YET: 'You have not started', ALREADY_SUBMITTED: 'Already submitted', NOT_SUBMITTED: 'Not submitted', SUBMISSION_NOT_FOUND: 'Submission not found',
     MISSING_SCORES: 'Some questions have no score', MATERIAL_NOT_FOUND: 'Material not found',
-    AI_DISABLED: 'AI is not enabled. An administrator must set OPENAI_API_KEY in backend/.env', AI_FAILED: 'AI processing failed, please retry', AI_IN_PROGRESS: 'AI is already grading this',
+    AI_DISABLED: 'AI is not enabled. An administrator must set OPENAI_API_KEY in backend/.env', AI_FAILED: 'AI processing failed: {{reason}}', AI_UNREACHABLE: 'The server cannot reach OpenAI (api.openai.com). An administrator must open Internet/firewall access or set OPENAI_PROXY in backend/.env. Details: {{reason}}', AI_TIMEOUT: 'The AI took too long to respond, please retry (try fewer questions).', AI_AUTH_FAILED: 'OpenAI rejected the API key. An administrator must check OPENAI_API_KEY.', AI_PROVIDER_QUOTA: 'The OpenAI account has run out of quota/credit. An administrator must top up or change the API key.', AI_RATE_LIMITED: 'OpenAI is rate limiting requests, please retry in a few minutes.', AI_MODEL_NOT_FOUND: 'The configured AI model (OPENAI_MODEL) was not found or is not available to this key. Details: {{reason}}', AI_BAD_REQUEST: 'OpenAI rejected the request: {{reason}}', AI_BAD_RESPONSE: 'The AI returned an invalid result (the exam may be too long). Please retry or use fewer questions.', AI_IN_PROGRESS: 'AI is already grading this',
     DOWNLOAD_FAILED: 'Download failed',
   },
   parent: {

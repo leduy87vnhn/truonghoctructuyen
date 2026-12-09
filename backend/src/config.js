@@ -74,6 +74,8 @@ export const config = {
     apiKey: env.OPENAI_API_KEY || '',
     model: env.OPENAI_MODEL || 'gpt-5.4',
     baseURL: env.OPENAI_BASE_URL || undefined,
+    // Proxy ra Internet (mạng công ty). Ưu tiên OPENAI_PROXY, sau đó HTTPS_PROXY chuẩn.
+    proxy: env.OPENAI_PROXY || env.HTTPS_PROXY || env.https_proxy || '',
     dailyRequestLimit: Math.max(0, Number(env.OPENAI_DAILY_REQUEST_LIMIT) || 0),
   },
   sms: {

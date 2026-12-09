@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Download, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
+import { Download, FileSpreadsheet, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
 import { api } from '../api.js';
 import { AsyncButton, Badge, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
@@ -42,6 +42,9 @@ export default function AIExamGenerator() {
   const [matrixRequirements, setMatrixRequirements] = useState([]);
   const [matrixWarnings, setMatrixWarnings] = useState([]);
   const [matrixTotalScore, setMatrixTotalScore] = useState(null);
+  // Nội dung chữ của ma trận chỉ dùng nội bộ để gửi cho AI; người dùng xem bản preview dạng bảng.
+  const [matrixSourceText, setMatrixSourceText] = useState('');
+  const [matrixPreview, setMatrixPreview] = useState([]);
   const matrixInput = useRef(null);
 
   const qCount = sections.reduce((s, x) => s + (Number(x.count) || 0), 0);
@@ -49,7 +52,15 @@ export default function AIExamGenerator() {
   const calculatedTotal = sections.reduce((s, x) => s + (Number(x.count) || 0) * (Number(x.points) || 0), 0);
   const total = matrixTotalScore ?? calculatedTotal;
   const draftTotal = drafts?.reduce((s, q) => s + Number(q.points || 0), 0) || 0;
-  const clearImportedMatrix = () => { setMatrixRequirements([]); setMatrixWarnings([]); setMatrixTotalScore(null); setMatrixFile(''); };
+  const clearImportedMatrix = () => { setMatrixRequirements([]); setMatrixWarnings([]); setMatrixTotalScore(null); setMatrixFile(''); setMatrixSourceText(''); setMatrixPreview([]); };
+  const missing = [
+    !status.data?.enabled && 'chức năng AI chưa được bật',
+    topic.trim().length < 2 && 'nhập "Chủ đề / phạm vi kiến thức" (mục 2)',
+    qCount < 1 && 'cơ cấu đề cần ít nhất 1 câu',
+    qCount > 40 && 'cơ cấu đề tối đa 40 câu',
+    sections.some((s) => !(Number(s.count) >= 1) || !(Number(s.points) > 0)) && 'mỗi phần trong cơ cấu đề phải có số câu và điểm mỗi câu',
+    qCount >= 1 && difficultyTotal !== qCount && `phân bổ độ khó (${difficultyTotal} câu) phải bằng tổng số câu (${qCount})`,
+  ].filter(Boolean);
   const setSec = (i, patch) => { clearImportedMatrix(); setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
 
   const uploadMatrix = async (event) => {
@@ -62,7 +73,8 @@ export default function AIExamGenerator() {
       const parsed = await api.upload('/ai/parse-matrix', form);
       setSections(parsed.sections);
       setDifficultyCounts(parsed.difficultyCounts);
-      setSourceText(parsed.sourceText || '');
+      setMatrixSourceText(parsed.sourceText || '');
+      setMatrixPreview(parsed.preview || []);
       setMatrixRequirements(parsed.requirements || []);
       setMatrixWarnings(parsed.warnings || []);
       setMatrixTotalScore(Number(parsed.totalScore) || 0);
@@ -83,7 +95,7 @@ export default function AIExamGenerator() {
         topic,
         difficultyCounts: Object.fromEntries(Object.entries(difficultyCounts).map(([key, value]) => [key, Number(value) || 0])),
         notes: notes || null,
-        sourceText: sourceText || null,
+        sourceText: [sourceText.trim(), matrixSourceText && `[Ma trận đề: ${matrixFile}]\n${matrixSourceText}`].filter(Boolean).join('\n\n').slice(0, 15000) || null,
         matrixRequirements,
         sections: sections.map((s) => ({ type: s.type, count: Number(s.count), points: Number(s.points) })),
       });
@@ -134,18 +146,19 @@ export default function AIExamGenerator() {
         <>
           <div className="card stack">
             <h3>1. {t('aiExam.examInfo')}</h3>
-            <ExamInfoForm value={info} onChange={setInfo} />
+            <div className="xs muted">Các mục có dấu <span className="req">*</span> là bắt buộc.</div>
+            <ExamInfoForm value={info} onChange={setInfo} titleRequired={false} titleHint="Bỏ trống thì dùng chủ đề làm tiêu đề." />
           </div>
 
           <div className="card stack">
             <h3>2. {t('aiExam.content')}</h3>
-            <Field label={t('aiExam.topic')} hint={t('aiExam.topicHint')}>
+            <Field label={t('aiExam.topic')} hint={t('aiExam.topicHint')} required>
               <textarea className="textarea" style={{ minHeight: 70 }} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder={t('aiExam.topicPh')} />
             </Field>
             <Field label={t('aiExam.source')} hint={t('aiExam.sourceHint')}>
               <textarea className="textarea" value={sourceText} onChange={(e) => setSourceText(e.target.value)} maxLength={15000} placeholder={t('aiExam.sourcePh')} />
             </Field>
-            <Field label="Phân bổ độ khó" hint="Tổng số câu Dễ, Trung bình và Khó phải bằng tổng số câu trong ma trận đề.">
+            <Field required label="Phân bổ độ khó" hint="Tổng số câu Dễ, Trung bình và Khó phải bằng tổng số câu trong ma trận đề.">
               <div className="grid-2">
                 {['recognition', 'comprehension', 'application_low', 'application_high'].map((level) => (
                   <Field key={level} label={t(`difficulty.${level}`)}>
@@ -174,8 +187,14 @@ export default function AIExamGenerator() {
                 <Upload size={16} /> Tải Lên Ma Trận
               </button>
               <input ref={matrixInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={uploadMatrix} />
-              {matrixFile && <span className="small muted">{matrixFile}</span>}
+              {matrixFile && (
+                <span className="row small" style={{ gap: 4 }}>
+                  <FileSpreadsheet size={16} color="var(--green, #16a34a)" /> {matrixFile}
+                  <button className="btn btn-ghost btn-icon btn-sm" type="button" title="Bỏ ma trận đã tải" onClick={clearImportedMatrix}><X size={14} /></button>
+                </span>
+              )}
             </div>
+            {matrixPreview.length > 0 && <SheetPreview sheets={matrixPreview} />}
             <div className="chips">
               {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => {
                 clearImportedMatrix();
@@ -201,8 +220,8 @@ export default function AIExamGenerator() {
                   {sections.length > 1 && <button className="btn btn-ghost btn-icon btn-sm" onClick={() => { clearImportedMatrix(); setSections(sections.filter((_, j) => j !== i)); }}><X size={16} /></button>}
                 </div>
                 <div className="grid-2">
-                  <Field label={t('aiExam.count')}><input className="input input-sm" type="number" min="1" max="30" value={s.count} onChange={(e) => setSec(i, { count: e.target.value })} /></Field>
-                  <Field label={t('aiExam.pointsEach')}><input className="input input-sm" type="number" min="0.25" step="0.25" value={s.points} onChange={(e) => setSec(i, { points: e.target.value })} /></Field>
+                  <Field label={t('aiExam.count')} required><input className="input input-sm" type="number" min="1" max="30" value={s.count} onChange={(e) => setSec(i, { count: e.target.value })} /></Field>
+                  <Field label={t('aiExam.pointsEach')} required><input className="input input-sm" type="number" min="0.25" step="0.25" value={s.points} onChange={(e) => setSec(i, { points: e.target.value })} /></Field>
                 </div>
               </div>
             ))}
@@ -210,8 +229,9 @@ export default function AIExamGenerator() {
             <Field label={t('ai.notes')}><textarea className="textarea" style={{ minHeight: 60 }} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('aiExam.notesPh')} /></Field>
           </div>
 
-          <div className="sticky-bottom">
-            <button className="btn btn-gradient btn-lg btn-block" onClick={generate} disabled={busy || topic.trim().length < 2 || qCount < 1 || qCount > 40 || difficultyTotal !== qCount || !status.data?.enabled}>
+          <div className="sticky-bottom stack-sm">
+            {missing.length > 0 && <div className="small form-error">Chưa thể tạo đề: {missing.join('; ')}.</div>}
+            <button className="btn btn-gradient btn-lg btn-block" onClick={generate} disabled={busy || missing.length > 0}>
               {busy ? <><Spinner small /> {t('aiExam.generating')}</> : <><Sparkles size={18} /> {t('aiExam.generate', { n: qCount })}</>}
             </button>
           </div>
@@ -250,6 +270,59 @@ export default function AIExamGenerator() {
           </>
         )}
       </Modal>
+    </div>
+  );
+}
+
+const colName = (n) => { let s = ''; for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
+
+// Hiển thị file Excel đã tải lên dưới dạng bảng giống Excel (có tab trang tính, ô gộp, màu nền).
+function SheetPreview({ sheets }) {
+  const [active, setActive] = useState(0);
+  const sheet = sheets[Math.min(active, sheets.length - 1)];
+  return (
+    <div className="xlsx-preview">
+      {sheets.length > 1 && (
+        <div className="xlsx-tabs">
+          {sheets.map((s, i) => <button key={s.name} type="button" className={i === active ? 'active' : ''} onClick={() => setActive(i)}>{s.name}</button>)}
+        </div>
+      )}
+      <div className="xlsx-scroll">
+        <table className="xlsx-grid" style={{ width: 36 + sheet.columns.reduce((a, b) => a + b, 0) }}>
+          <colgroup>
+            <col style={{ width: 36 }} />
+            {sheet.columns.map((w, i) => <col key={i} style={{ width: w }} />)}
+          </colgroup>
+          <thead>
+            <tr><th className="rowhead" />{sheet.columns.map((_, i) => <th key={i}>{colName(i + 1)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {sheet.rows.map((row) => (
+              <tr key={row.r} style={row.h ? { height: row.h } : undefined}>
+                <td className="rowhead">{row.r}</td>
+                {row.cells.map((cell) => (
+                  <td
+                    key={cell.c}
+                    rowSpan={cell.rs}
+                    colSpan={cell.cs}
+                    className={cell.s?.big ? 'big' : undefined}
+                    style={{
+                      fontWeight: cell.s?.b ? 700 : undefined,
+                      fontStyle: cell.s?.i ? 'italic' : undefined,
+                      color: cell.s?.color,
+                      background: cell.s?.bg,
+                      textAlign: cell.s?.align,
+                    }}
+                  >
+                    {cell.v}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {sheet.truncated && <div className="xs muted" style={{ padding: '4px 8px' }}>Chỉ hiển thị 200 dòng / 40 cột đầu tiên.</div>}
     </div>
   );
 }

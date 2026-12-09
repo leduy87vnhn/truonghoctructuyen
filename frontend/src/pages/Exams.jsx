@@ -8,12 +8,12 @@ import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, Pag
 import AssignModal from './AssignModal.jsx';
 import { CopyToModal } from './Questions.jsx';
 
-export function ExamInfoForm({ value: f, onChange }) {
+export function ExamInfoForm({ value: f, onChange, titleRequired = true, titleHint }) {
   const { t } = useTranslation();
   const set = (k) => (e) => onChange({ ...f, [k]: e.target.value });
   return (
     <div className="stack">
-      <Field label={t('exams.title')}><input className="input" value={f.title} onChange={set('title')} placeholder={t('exams.titlePh')} /></Field>
+      <Field label={t('exams.title')} required={titleRequired} hint={titleHint}><input className="input" value={f.title} onChange={set('title')} placeholder={t('exams.titlePh')} /></Field>
       <div className="seg">
         <button type="button" className={f.kind === 'exercise' ? 'active' : ''} onClick={() => onChange({ ...f, kind: 'exercise' })}>{t('exams.kind.exercise')}</button>
         <button type="button" className={f.kind === 'test' ? 'active' : ''} onClick={() => onChange({ ...f, kind: 'test' })}>{t('exams.kind.test')}</button>

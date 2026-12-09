@@ -130,6 +130,65 @@ export function parseMatrixWorkbook(workbook) {
   return { sections, difficultyCounts, requirements, totalScore, warnings, sourceText: lines.join('\n').slice(0, 15000) };
 }
 
+const PREVIEW_MAX_ROWS = 200;
+const PREVIEW_MAX_COLUMNS = 40;
+const argbToHex = (color) => (typeof color?.argb === 'string' && color.argb.length === 8 ? `#${color.argb.slice(2)}` : null);
+const columnIndex = (letters) => [...letters.toUpperCase()].reduce((sum, ch) => sum * 26 + ch.charCodeAt(0) - 64, 0);
+const parseAddress = (address) => {
+  const match = /^([A-Z]+)(\d+)$/i.exec(address);
+  return match ? { column: columnIndex(match[1]), row: Number(match[2]) } : null;
+};
+
+// Dựng bản xem trước dạng lưới (giữ ô gộp, chữ đậm, màu nền, căn lề, độ rộng cột)
+// để giao diện hiển thị giống trang Excel thay vì một khối chữ thô.
+export function buildWorkbookPreview(workbook) {
+  return workbook.worksheets.map((sheet) => {
+    const rowCount = Math.min(sheet.actualRowCount ? sheet.rowCount : 0, PREVIEW_MAX_ROWS);
+    const columnCount = Math.min(sheet.columnCount, PREVIEW_MAX_COLUMNS);
+    const spans = new Map();
+    const covered = new Set();
+    for (const range of sheet.model?.merges || []) {
+      const [from, to] = String(range).split(':').map(parseAddress);
+      if (!from || !to) continue;
+      spans.set(`${from.row}:${from.column}`, { rowSpan: to.row - from.row + 1, colSpan: to.column - from.column + 1 });
+      for (let r = from.row; r <= to.row; r += 1) {
+        for (let c = from.column; c <= to.column; c += 1) if (r !== from.row || c !== from.column) covered.add(`${r}:${c}`);
+      }
+    }
+    const columns = [];
+    for (let c = 1; c <= columnCount; c += 1) columns.push(Math.round(Math.min(Math.max(Number(sheet.getColumn(c).width) || 10, 4), 80) * 7.5));
+    const rows = [];
+    for (let r = 1; r <= rowCount; r += 1) {
+      const row = sheet.getRow(r);
+      const cells = [];
+      for (let c = 1; c <= columnCount; c += 1) {
+        const key = `${r}:${c}`;
+        if (covered.has(key)) continue;
+        const cell = row.getCell(c);
+        const span = spans.get(key);
+        const style = {};
+        if (cell.font?.bold) style.b = 1;
+        if (cell.font?.italic) style.i = 1;
+        const color = argbToHex(cell.font?.color);
+        if (color && color !== '#000000') style.color = color;
+        const bg = cell.fill?.type === 'pattern' && cell.fill.pattern === 'solid' ? argbToHex(cell.fill.fgColor) : null;
+        if (bg && bg !== '#FFFFFF') style.bg = bg;
+        if (['center', 'right', 'centerContinuous'].includes(cell.alignment?.horizontal)) style.align = cell.alignment.horizontal === 'right' ? 'right' : 'center';
+        if (cell.font?.size && cell.font.size >= 13) style.big = 1;
+        cells.push({
+          c,
+          v: cellText(cell),
+          ...(span && span.rowSpan > 1 ? { rs: Math.min(span.rowSpan, rowCount - r + 1) } : {}),
+          ...(span && span.colSpan > 1 ? { cs: Math.min(span.colSpan, columnCount - c + 1) } : {}),
+          ...(Object.keys(style).length ? { s: style } : {}),
+        });
+      }
+      rows.push({ r, h: row.height ? Math.round(row.height * 1.33) : null, cells });
+    }
+    return { name: sheet.name, columns, rows, truncated: sheet.rowCount > PREVIEW_MAX_ROWS || sheet.columnCount > PREVIEW_MAX_COLUMNS };
+  });
+}
+
 export async function loadMatrixWorkbook(buffer) {
   const workbook = new ExcelJS.Workbook();
   try {
@@ -194,7 +253,14 @@ router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.
   } catch {
     throw badRequest('MATRIX_FILE_INVALID', 'Không đọc được file Excel');
   }
-  res.json(parseMatrixWorkbook(workbook));
+  const parsed = parseMatrixWorkbook(workbook);
+  let preview = [];
+  try {
+    preview = buildWorkbookPreview(workbook);
+  } catch (err) {
+    console.warn('[matrix] preview failed:', err?.message); // bản xem trước chỉ để hiển thị, không chặn việc áp dụng ma trận
+  }
+  res.json({ ...parsed, preview });
 });
 
 const genSchema = z.object({

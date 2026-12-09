@@ -2,6 +2,7 @@
 // nên có thể đổi nhà cung cấp (OpenAI -> khác) mà không sửa nghiệp vụ.
 // AI chỉ ĐỀ XUẤT; giáo viên luôn là người duyệt điểm chính thức.
 import OpenAI from 'openai';
+import { HttpsProxyAgent } from 'https-proxy-agent';
 import { config } from '../config.js';
 import { HttpError } from './http.js';
 import { round2 } from './util.js';
@@ -14,7 +15,10 @@ function getClient(route = { provider: 'OPENAI' }) {
   const baseURL = local ? config.localAi.baseURL : config.openai.baseURL;
   if (!apiKey || (local && !baseURL)) throw new HttpError(503, 'AI_DISABLED', `${route.provider} is not configured`);
   const key = `${route.provider}:${baseURL || 'default'}`;
-  if (!clients.has(key)) clients.set(key, new OpenAI({ apiKey, baseURL }));
+  if (!clients.has(key)) {
+    const proxy = local ? '' : config.openai.proxy;
+    clients.set(key, new OpenAI({ apiKey, baseURL, ...(proxy ? { httpAgent: new HttpsProxyAgent(proxy) } : {}) }));
+  }
   return clients.get(key);
 }
 
@@ -22,21 +26,61 @@ export const aiEnabled = () => Boolean(config.openai.apiKey);
 
 const langName = (locale) => (locale === 'en' ? 'English' : 'Vietnamese (tiếng Việt)');
 
-async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route = { provider: 'OPENAI' } } = {}) {
-  try {
-    if (route.provider === 'OPENAI') await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
-    const res = await getClient(route).chat.completions.create({
-      model: route.model || (route.provider === 'LOCAL' ? config.localAi.model : config.openai.model),
-      messages,
-      temperature,
-      response_format: { type: 'json_object' },
-    });
-    return JSON.parse(res.choices[0]?.message?.content || '{}');
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    console.error('[AI] error:', err?.message);
-    throw new HttpError(502, 'AI_FAILED', err?.message || 'AI request failed');
+const AI_TIMEOUT_MS = 240_000;
+
+// Chuyển lỗi của nhà cung cấp AI thành mã lỗi cụ thể để giáo viên/quản trị biết phải làm gì,
+// thay vì một thông báo chung "AI xử lý thất bại".
+function classifyAiError(err, route) {
+  const status = err?.status;
+  const providerCode = err?.code || err?.error?.code || err?.cause?.code || '';
+  const cause = err?.cause ? [err.cause.code, err.cause.message].filter(Boolean).join(': ') : '';
+  const reason = String([err?.message, cause && `(${cause})`].filter(Boolean).join(' ') || providerCode || 'AI request failed').slice(0, 300);
+  const details = { reason, provider: route.provider, status: status ?? null, providerCode: providerCode || null };
+  if (status === 401 || status === 403) return new HttpError(502, 'AI_AUTH_FAILED', reason, details);
+  if (status === 429 && providerCode === 'insufficient_quota') return new HttpError(502, 'AI_PROVIDER_QUOTA', reason, details);
+  if (status === 429) return new HttpError(503, 'AI_RATE_LIMITED', reason, details);
+  if (status === 404 || providerCode === 'model_not_found') return new HttpError(502, 'AI_MODEL_NOT_FOUND', reason, details);
+  if (status === 400) return new HttpError(502, 'AI_BAD_REQUEST', reason, details);
+  if (err instanceof OpenAI.APIConnectionTimeoutError || /timed? ?out/i.test(reason)) return new HttpError(504, 'AI_TIMEOUT', reason, details);
+  if (err instanceof OpenAI.APIConnectionError || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|connection error/i.test(`${providerCode} ${reason}`)) {
+    return new HttpError(502, 'AI_UNREACHABLE', reason, details);
   }
+  return new HttpError(502, 'AI_FAILED', reason, details);
+}
+
+class AiBadResponse extends Error {}
+
+async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route = { provider: 'OPENAI' } } = {}) {
+  // Đếm hạn mức trong DB nằm NGOÀI khối bắt lỗi AI: lỗi DB phải hiện đúng là lỗi DB,
+  // không được gộp thành "AI xử lý thất bại".
+  if (route.provider === 'OPENAI') await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
+  const client = getClient(route);
+  const model = route.model || (route.provider === 'LOCAL' ? config.localAi.model : config.openai.model);
+  let lastError;
+  // Thử lại 1 lần khi mô hình trả JSON hỏng hoặc bị cắt cụt (đề dài nhiều câu).
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const res = await client.chat.completions.create(
+        { model, messages, temperature, response_format: { type: 'json_object' } },
+        { timeout: AI_TIMEOUT_MS },
+      );
+      const choice = res.choices[0];
+      if (choice?.finish_reason === 'length') throw new AiBadResponse('AI response was truncated (output too long)');
+      try {
+        return JSON.parse(choice?.message?.content || '{}');
+      } catch {
+        throw new AiBadResponse('AI returned invalid JSON');
+      }
+    } catch (err) {
+      lastError = err;
+      console.error(`[AI] ${category} attempt ${attempt} failed (${route.provider}/${model}):`, err?.status || '', err?.code || '', err?.message, err?.cause ? `cause=${err.cause.code || ''} ${err.cause.message || ''}` : '');
+      if (!(err instanceof AiBadResponse)) break;
+    }
+  }
+  if (lastError instanceof AiBadResponse) {
+    throw new HttpError(502, 'AI_BAD_RESPONSE', lastError.message, { reason: lastError.message, provider: route.provider });
+  }
+  throw classifyAiError(lastError, route);
 }
 
 function describeQuestion(q, idx) {
