@@ -1,0 +1,169 @@
+{
+  "generatedAt": "2026-12-08T18:38:14.152Z",
+  "classId": "5deb1478-b5bc-4914-8e84-fd2c66b5509d",
+  "examId": "7cf5644b-6f8b-4120-afeb-a14d0b2b4f7d",
+  "slides": [
+    {
+      "file": "01-tong-quan.png",
+      "title": "Tổng quan",
+      "route": "/",
+      "note": "Theo dõi nhanh lớp học, học sinh, bài cần chấm và các thao tác thường dùng."
+    },
+    {
+      "file": "02-danh-sach-lop.png",
+      "title": "Danh sách lớp",
+      "route": "/classes",
+      "note": "Tạo lớp, tìm lớp và mở không gian quản lý của từng lớp."
+    },
+    {
+      "file": "03-lop-tong-quan.png",
+      "title": "Lớp học · Tổng quan",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d",
+      "note": "Xem thông tin lớp, mã tham gia và hoạt động sắp tới."
+    },
+    {
+      "file": "04-lop-hoc-sinh.png",
+      "title": "Lớp học · Học sinh",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d/students",
+      "note": "Thêm, nhập danh sách, chỉnh sửa và quản lý học sinh trong lớp."
+    },
+    {
+      "file": "05-lop-diem-danh.png",
+      "title": "Lớp học · Điểm danh",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d/attendance",
+      "note": "Ghi nhận trạng thái có mặt, vắng hoặc đi muộn theo ngày."
+    },
+    {
+      "file": "06-lop-bai-tap.png",
+      "title": "Lớp học · Bài tập",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d/assignments",
+      "note": "Xem các bài đã giao riêng cho lớp."
+    },
+    {
+      "file": "07-lop-so-diem.png",
+      "title": "Lớp học · Sổ điểm",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d/gradebook",
+      "note": "Quản lý cột điểm và kết quả học tập."
+    },
+    {
+      "file": "08-lop-thong-ke.png",
+      "title": "Lớp học · Thống kê",
+      "route": "/classes/5deb1478-b5bc-4914-8e84-fd2c66b5509d/stats",
+      "note": "Xem tiến độ, phân bố kết quả và tình hình lớp."
+    },
+    {
+      "file": "09-hoc-sinh.png",
+      "title": "Danh sách học sinh",
+      "route": "/students",
+      "note": "Tìm kiếm học sinh trên toàn không gian làm việc."
+    },
+    {
+      "file": "10-truong-hoc.png",
+      "title": "Trường học",
+      "route": "/schools",
+      "note": "Quản lý cấu trúc trường và liên kết lớp học."
+    },
+    {
+      "file": "11-danh-tinh.png",
+      "title": "Danh tính và quan hệ",
+      "route": "/identity",
+      "note": "Quản lý hồ sơ người dùng và quan hệ phụ huynh–học sinh."
+    },
+    {
+      "file": "12-giang-day.png",
+      "title": "Học liệu và giáo án",
+      "route": "/teaching",
+      "note": "Lưu ghi chú, liên kết, tệp và giáo án dùng trong giảng dạy."
+    },
+    {
+      "file": "13-lich-day.png",
+      "title": "Lịch dạy",
+      "route": "/calendar",
+      "note": "Theo dõi lịch dạy, sự kiện và hạn nộp bài."
+    },
+    {
+      "file": "14-ngan-hang-cau-hoi.png",
+      "title": "Ngân hàng câu hỏi",
+      "route": "/questions",
+      "note": "Tạo và tái sử dụng câu hỏi theo môn, khối, chủ đề và mức độ."
+    },
+    {
+      "file": "15-kho-de-thi.png",
+      "title": "Kho đề thi",
+      "route": "/exams",
+      "note": "Tạo, xuất bản và giao đề cho lớp học."
+    },
+    {
+      "file": "16-chi-tiet-de.png",
+      "title": "Biên soạn đề thi",
+      "route": "/exams/7cf5644b-6f8b-4120-afeb-a14d0b2b4f7d",
+      "note": "Chỉnh cấu hình và danh sách câu hỏi của đề."
+    },
+    {
+      "file": "17-tao-de-ai.png",
+      "title": "Tạo đề bằng AI",
+      "route": "/exams/ai",
+      "note": "Chọn số câu ở bốn mức độ nhận thức và tạo bản nháp để duyệt."
+    },
+    {
+      "file": "18-bai-da-giao.png",
+      "title": "Bài tập đã giao",
+      "route": "/assignments",
+      "note": "Theo dõi phiên bản bài giao và tiến độ nộp bài."
+    },
+    {
+      "file": "19-bai-can-cham.png",
+      "title": "Bài cần chấm",
+      "route": "/grading",
+      "note": "Mở bài nộp, nhập điểm và phản hồi cho học sinh."
+    },
+    {
+      "file": "20-bao-cao.png",
+      "title": "Đánh giá và báo cáo",
+      "route": "/reports",
+      "note": "Theo dõi kết quả học tập và tỷ lệ hoàn thành."
+    },
+    {
+      "file": "21-tin-nhan.png",
+      "title": "Tin nhắn lớp học",
+      "route": "/chat",
+      "note": "Trao đổi trực tiếp trong các phòng chat của lớp."
+    },
+    {
+      "file": "22-huong-dan-ai.png",
+      "title": "Hướng dẫn sử dụng",
+      "route": "/ai",
+      "note": "Đặt câu hỏi về cách sử dụng website dựa trên kho hướng dẫn nội bộ."
+    },
+    {
+      "file": "23-thong-bao.png",
+      "title": "Thông báo",
+      "route": "/notifications",
+      "note": "Xem thông báo trong ứng dụng và quản lý chiến dịch thông báo."
+    },
+    {
+      "file": "24-khong-gian.png",
+      "title": "Không gian làm việc",
+      "route": "/workspaces",
+      "note": "Chuyển giữa không gian cá nhân và tổ chức."
+    },
+    {
+      "file": "25-goi-tai-khoan.png",
+      "title": "Gói tài khoản",
+      "route": "/subscription",
+      "note": "Xem quyền lợi và hạn mức của gói dịch vụ."
+    },
+    {
+      "file": "26-cai-dat.png",
+      "title": "Cài đặt",
+      "route": "/settings",
+      "note": "Đổi thông tin cá nhân, mật khẩu, ngôn ngữ và thông báo."
+    },
+    {
+      "file": "27-them.png",
+      "title": "Các chức năng khác",
+      "route": "/more",
+      "note": "Truy cập nhanh các khu vực ít dùng hơn trên màn hình nhỏ."
+    }
+  ]
+}
