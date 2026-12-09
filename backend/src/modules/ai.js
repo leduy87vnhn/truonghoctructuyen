@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import ExcelJS from 'exceljs';
+import multer from 'multer';
 import { query } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
-import { validate } from '../lib/http.js';
+import { badRequest, validate } from '../lib/http.js';
 import { aiEnabled, generateExam, generateQuestions, teacherAssistant } from '../lib/ai.js';
 import { getAccessibleAssignment } from '../lib/access.js';
 import { config } from '../config.js';
@@ -10,9 +12,96 @@ import { consumeAiQuota } from '../lib/subscriptionPolicy.js';
 
 const router = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
+const matrixUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, /\.xlsx$/i.test(file.originalname)),
+});
+
+const cellText = (cell) => String(cell?.text ?? cell?.value ?? '').trim();
+const firstNumber = (value) => {
+  const match = String(value ?? '').replace(',', '.').match(/\d+(?:\.\d+)?/);
+  return match ? Number(match[0]) : 0;
+};
+const matrixType = (label) => {
+  const value = label.toLocaleLowerCase('vi');
+  if (value.includes('nhiều lựa chọn')) return 'single_choice';
+  if (value.includes('đúng') && value.includes('sai')) return 'true_false';
+  if (value.includes('trả lời ngắn')) return 'short_answer';
+  if (value.includes('tự luận')) return 'essay';
+  return null;
+};
+const matrixLevel = (label) => {
+  const value = label.toLocaleLowerCase('vi');
+  if (value.includes('biết') || value.includes('nhận biết')) return 'recognition';
+  if (value.includes('hiểu') || value.includes('thông hiểu')) return 'comprehension';
+  if (value.includes('cao')) return 'application_high';
+  if (value.includes('vd') || value.includes('vận dụng')) return 'application_low';
+  return null;
+};
+
+function parseMatrixWorkbook(workbook) {
+  const sheet = workbook.worksheets[0];
+  if (!sheet) throw badRequest('MATRIX_EMPTY', 'File ma trận không có worksheet');
+  let groupRow;
+  let levelRow;
+  let countRow;
+  let pointsRow;
+  sheet.eachRow((row) => {
+    const values = row.values.slice(1).map(String).join(' ').toLocaleLowerCase('vi');
+    if (!groupRow && values.includes('chương / chủ đề') && values.includes('nhiều lựa chọn')) groupRow = row;
+    else if (groupRow && !levelRow && values.includes('biết') && values.includes('hiểu')) levelRow = row;
+    if (values.includes('tổng số câu')) countRow = row;
+    if (values.includes('tổng số điểm')) pointsRow = row;
+  });
+  if (!groupRow || !levelRow || !countRow) throw badRequest('MATRIX_FORMAT_INVALID', 'Không nhận diện được cấu trúc file ma trận');
+
+  const grouped = new Map();
+  const difficultyCounts = { recognition: 0, comprehension: 0, application_low: 0, application_high: 0 };
+  for (let column = 1; column <= sheet.columnCount; column += 1) {
+    const type = matrixType(cellText(groupRow.getCell(column)));
+    const level = matrixLevel(cellText(levelRow.getCell(column)));
+    if (!type || !level) continue;
+    const count = firstNumber(cellText(countRow.getCell(column)));
+    const points = pointsRow ? firstNumber(cellText(pointsRow.getCell(column))) : 0;
+    if (!count) continue;
+    const current = grouped.get(type) || { type, count: 0, totalPoints: 0 };
+    current.count += count;
+    current.totalPoints += points;
+    grouped.set(type, current);
+    difficultyCounts[level] += count;
+  }
+  const sections = [...grouped.values()].map(({ type, count, totalPoints }) => ({
+    type,
+    count,
+    points: totalPoints > 0 ? Math.round((totalPoints / count) * 100) / 100 : 1,
+  }));
+  if (!sections.length) throw badRequest('MATRIX_FORMAT_INVALID', 'Ma trận không có số lượng câu hỏi hợp lệ');
+
+  const lines = [];
+  for (const currentSheet of workbook.worksheets) {
+    lines.push(`[${currentSheet.name}]`);
+    currentSheet.eachRow((row) => {
+      const unique = [...new Set(row.values.slice(1).map((value) => String(value?.text ?? value ?? '').trim()).filter(Boolean))];
+      if (unique.length) lines.push(unique.join(' | '));
+    });
+  }
+  return { sections, difficultyCounts, sourceText: lines.join('\n').slice(0, 15000) };
+}
 
 router.get('/status', (_req, res) => {
   res.json({ enabled: aiEnabled(), model: aiEnabled() ? config.openai.model : null });
+});
+
+router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.single('file'), async (req, res) => {
+  if (!req.file) throw badRequest('MATRIX_FILE_REQUIRED', 'Vui lòng chọn file Excel .xlsx');
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(req.file.buffer);
+  } catch {
+    throw badRequest('MATRIX_FILE_INVALID', 'Không đọc được file Excel');
+  }
+  res.json(parseMatrixWorkbook(workbook));
 });
 
 const genSchema = z.object({

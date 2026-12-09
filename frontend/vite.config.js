@@ -1,10 +1,26 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const API = process.env.VITE_PROXY_TARGET || 'http://localhost:4000';
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+function copyExamTemplates() {
+  return {
+    name: 'copy-exam-templates',
+    closeBundle() {
+      const source = path.resolve(here, '../templates/Ma_tran_va_dac_ta_de_kiem_tra_Template.xlsx');
+      const targetDir = path.resolve(here, 'dist/templates');
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.copyFileSync(source, path.join(targetDir, path.basename(source)));
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), copyExamTemplates()],
   build: {
     rollupOptions: {
       output: {

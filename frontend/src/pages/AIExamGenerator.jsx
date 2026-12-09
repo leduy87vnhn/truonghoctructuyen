@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Wand2, X } from 'lucide-react';
+import { Download, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
 import { api } from '../api.js';
 import { AsyncButton, Badge, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
@@ -38,12 +38,32 @@ export default function AIExamGenerator() {
   const [busy, setBusy] = useState(false);
   const [drafts, setDrafts] = useState(null);
   const [editing, setEditing] = useState(null); // { index, form }
+  const [matrixFile, setMatrixFile] = useState('');
+  const matrixInput = useRef(null);
 
   const qCount = sections.reduce((s, x) => s + (Number(x.count) || 0), 0);
   const difficultyTotal = Object.values(difficultyCounts).reduce((sum, value) => sum + (Number(value) || 0), 0);
   const total = sections.reduce((s, x) => s + (Number(x.count) || 0) * (Number(x.points) || 0), 0);
   const draftTotal = drafts?.reduce((s, q) => s + Number(q.points || 0), 0) || 0;
   const setSec = (i, patch) => setSections(sections.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+
+  const uploadMatrix = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const parsed = await api.upload('/ai/parse-matrix', form);
+      setSections(parsed.sections);
+      setDifficultyCounts(parsed.difficultyCounts);
+      setSourceText(parsed.sourceText || '');
+      setMatrixFile(file.name);
+      toast.success('Đã tải và áp dụng ma trận đề.');
+    } catch (error) {
+      toast.error(errText(error));
+    }
+  };
 
   const generate = async () => {
     setBusy(true);
@@ -134,6 +154,16 @@ export default function AIExamGenerator() {
             <div className="row between">
               <h3>3. {t('aiExam.matrix')}</h3>
               <Badge tone={total === 10 ? 'green' : 'orange'}>{t('aiExam.summary', { q: qCount, p: Math.round(total * 100) / 100 })}</Badge>
+            </div>
+            <div className="row-wrap">
+              <a className="btn btn-ghost btn-sm" href="/templates/Ma_tran_va_dac_ta_de_kiem_tra_Template.xlsx" download>
+                <Download size={16} /> Ma Trận Mẫu
+              </a>
+              <button className="btn btn-ghost btn-sm" type="button" onClick={() => matrixInput.current?.click()}>
+                <Upload size={16} /> Tải Lên Ma Trận
+              </button>
+              <input ref={matrixInput} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={uploadMatrix} />
+              {matrixFile && <span className="small muted">{matrixFile}</span>}
             </div>
             <div className="chips">
               {Object.keys(PRESETS).map((k) => <button key={k} className="chip" onClick={() => {
