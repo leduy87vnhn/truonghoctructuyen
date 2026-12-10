@@ -23,6 +23,7 @@ import schoolRoutes from './modules/schools.js';
 import identityRoutes from './modules/identity.js';
 import gradebookRoutes from './modules/gradebook.js';
 import assignmentVersionRoutes from './modules/assignmentVersions.js';
+import submissionsV2Routes from './modules/submissionsV2.js';
 import notificationCampaignRoutes from './modules/notificationCampaigns.js';
 import subscriptionRoutes from './modules/subscriptions.js';
 import notificationWebhookRoutes from './modules/notificationWebhooks.js';
@@ -85,6 +86,7 @@ export function createApp() {
   app.use('/api/identity', ws, identityRoutes);
   app.use('/api/v1', ws, gradebookRoutes);
   app.use('/api/v1', ws, assignmentVersionRoutes);
+  app.use('/api/v1', ws, submissionsV2Routes);
   app.use('/api/v1', ws, notificationCampaignRoutes);
   app.use('/api/v1', ws, aiGradingRoutes);
   app.use('/api/v1', ws, calendarRoutes);

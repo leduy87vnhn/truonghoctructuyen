@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Building2, Cpu, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
-import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
+import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
 
 function MailPanel({ stats }) {
   const { t, i18n } = useTranslation();
@@ -248,6 +248,81 @@ function KnowledgePanel() {
   </div>;
 }
 
+
+// ===== Năm học & học kỳ (chỉ quản trị hệ thống) =====
+const blankYear = () => {
+  const y = new Date().getMonth() >= 7 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+  return { id: null, code: `${y}-${y + 1}`, startDate: `${y}-09-05`, endDate: `${y + 1}-05-31`, terms: [
+    { code: 'HK1', name: 'Học kỳ I', startDate: `${y}-09-05`, endDate: `${y + 1}-01-15` },
+    { code: 'HK2', name: 'Học kỳ II', startDate: `${y + 1}-01-16`, endDate: `${y + 1}-05-31` },
+  ] };
+};
+const d10 = (v) => String(v || '').slice(0, 10);
+const YEAR_ERRORS = { TERM_OUTSIDE_YEAR: 'Học kỳ phải nằm trong năm học', TERM_OVERLAP: 'Các học kỳ bị chồng lấn ngày', TERM_CODE_DUPLICATE: 'Mã học kỳ bị trùng', ACADEMIC_YEAR_EXISTS: 'Mã năm học đã tồn tại', YEAR_RANGE_INVALID: 'Ngày kết thúc phải sau ngày bắt đầu', TERM_IN_USE: 'Học kỳ đã có bài giao / điểm, không thể xóa' };
+
+function AcademicYearPanel() {
+  const years = useApi('/admin/academic-years');
+  const [form, setForm] = useState(null);
+  const toast = useToast();
+  const errText = useErrorText();
+  const today = new Date().toISOString().slice(0, 10);
+  const setTerm = (i, k, v) => setForm({ ...form, terms: form.terms.map((t, j) => (j === i ? { ...t, [k]: v } : t)) });
+  const save = async () => {
+    const body = { code: form.code, startDate: form.startDate, endDate: form.endDate, terms: form.terms };
+    try {
+      if (form.id) await api.put(`/admin/academic-years/${form.id}`, body);
+      else {
+        const r = await api.post('/admin/academic-years', body);
+        if (r.attached_classes) toast.info(`Đã gắn ${r.attached_classes} lớp chưa có năm học vào năm học này.`);
+      }
+      toast.success('Đã lưu năm học.');
+      setForm(null);
+      years.reload();
+    } catch (e) { toast.error(YEAR_ERRORS[e.code] || errText(e)); }
+  };
+  if (years.loading) return <Spinner />;
+  if (years.error) return <ErrorBox error={years.error} onRetry={years.reload} />;
+  return <div className="stack">
+    <div className="card stack-sm">
+      <div className="row between">
+        <h3 className="row"><CalendarRange size={18} /> Năm học & học kỳ</h3>
+        <button className="btn btn-primary btn-sm" onClick={() => setForm(blankYear())}><Plus size={15} /> Tạo năm học</button>
+      </div>
+      <p className="small muted">Năm học dùng chung cho mọi lớp không gắn với trường. Lớp mới tự gắn vào năm học đang diễn ra; bài giao và bảng điểm ghi theo học kỳ hiện hành. Giáo viên không tự tạo năm học / học kỳ.</p>
+      {!years.data.length ? <div className="form-error">Chưa có năm học nào. Giáo viên sẽ không giao bài và ghi điểm được cho đến khi bạn tạo năm học hiện hành.</div> : (
+        <div className="table-wrap"><table className="table"><thead><tr><th>Năm học</th><th>Thời gian</th><th>Học kỳ</th><th>Lớp</th><th /></tr></thead><tbody>
+          {years.data.map((y) => {
+            const current = d10(y.start_date) <= today && d10(y.end_date) >= today;
+            return <tr key={y.id}>
+              <td><b>{y.code}</b> {current && <Badge tone="green">Hiện hành</Badge>}</td>
+              <td className="small">{fmtDate(y.start_date)} – {fmtDate(y.end_date)}</td>
+              <td className="small">{y.terms.map((t) => `${t.name} (${fmtDate(t.start_date)} – ${fmtDate(t.end_date)})`).join(' · ')}</td>
+              <td>{y.class_count}</td>
+              <td><button className="btn btn-ghost btn-sm" onClick={() => setForm({ id: y.id, code: y.code, startDate: d10(y.start_date), endDate: d10(y.end_date), terms: y.terms.map((t) => ({ code: t.code, name: t.name, startDate: d10(t.start_date), endDate: d10(t.end_date) })) })}>Sửa</button></td>
+            </tr>;
+          })}
+        </tbody></table></div>
+      )}
+    </div>
+    <Modal open={!!form} onClose={() => setForm(null)} title={form?.id ? 'Sửa năm học' : 'Tạo năm học'} size="lg">{form && <div className="stack">
+      <div className="grid-3">
+        <Field label="Mã năm học" required><input className="input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="2026-2027" /></Field>
+        <Field label="Bắt đầu" required><input className="input" type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></Field>
+        <Field label="Kết thúc" required><input className="input" type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
+      </div>
+      <b>Học kỳ</b>
+      {form.terms.map((t, i) => <div className="grid-4 card-flat" style={{ padding: 10 }} key={i}>
+        <Field label="Mã" required><input className="input" value={t.code} onChange={(e) => setTerm(i, 'code', e.target.value)} /></Field>
+        <Field label="Tên" required><input className="input" value={t.name} onChange={(e) => setTerm(i, 'name', e.target.value)} /></Field>
+        <Field label="Bắt đầu" required><input className="input" type="date" value={t.startDate} onChange={(e) => setTerm(i, 'startDate', e.target.value)} /></Field>
+        <Field label="Kết thúc" required><div className="row"><input className="input" type="date" value={t.endDate} onChange={(e) => setTerm(i, 'endDate', e.target.value)} />{form.terms.length > 1 && <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setForm({ ...form, terms: form.terms.filter((_, j) => j !== i) })}><Trash2 size={15} /></button>}</div></Field>
+      </div>)}
+      {form.terms.length < 6 && <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setForm({ ...form, terms: [...form.terms, { code: `HK${form.terms.length + 1}`, name: `Học kỳ ${form.terms.length + 1}`, startDate: form.endDate, endDate: form.endDate }] })}><Plus size={15} /> Thêm học kỳ</button>}
+      <div className="modal-foot"><button className="btn" onClick={() => setForm(null)}>Hủy</button><AsyncButton className="btn btn-primary" onClick={save} disabled={!form.code.trim() || form.terms.some((t) => !t.code.trim() || !t.name.trim())}>Lưu</AsyncButton></div>
+    </div>}</Modal>
+  </div>;
+}
+
 const AI_LABELS={WEB_ASSISTANT:'AI Chat / RAG',QUESTION_GENERATION:'Sinh câu hỏi',EXAM_GENERATION:'Sinh đề kiểm tra',ASSIST_TEXT:'Trợ lý soạn bài',GRADE_TEXT:'Chấm bài văn bản',GRADE_VISION:'Chấm bài từ ảnh'};
 function AiRouteRow({plan,capability,current,providers,reload}){
   const [provider,setProvider]=useState(current?.provider||'DISABLED'),[model,setModel]=useState(current?.model||''),[quota,setQuota]=useState(Number(current?.quota_units||0));const toast=useToast(),errText=useErrorText();
@@ -280,6 +355,7 @@ export default function AdminSystem() {
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
         { key: 'knowledge', label: 'Tài liệu AI', icon: BookOpen },
         { key: 'ai-routing', label: 'Định tuyến AI', icon: Cpu },
+        { key: 'academic-years', label: 'Năm học', icon: CalendarRange },
         { key: 'orgs', label: t('admin.organizations'), icon: Building2 },
         { key: 'audit', label: t('admin.audit'), icon: ScrollText },
       ]} />
@@ -290,6 +366,7 @@ export default function AdminSystem() {
       {tab === 'schools' && <SchoolVerificationPanel />}
       {tab === 'knowledge' && <KnowledgePanel />}
       {tab === 'ai-routing' && <AiRoutingPanel />}
+      {tab === 'academic-years' && <AcademicYearPanel />}
       {tab === 'orgs' && <OrgPanel />}
       {tab === 'audit' && <AuditPanel />}
     </div>

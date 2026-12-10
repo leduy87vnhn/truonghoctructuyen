@@ -1,4 +1,35 @@
 import { ChevronRight, ClipboardCheck, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { Badge, Empty, ErrorBox, fmtScore, PageHead, Progress, Spinner, useApi } from '../ui.jsx';
-export default function Grading(){const runs=useApi('/v1/ai/grading-runs'),nav=useNavigate();return <div className="stack"><PageHead title="Hàng đợi chấm bài AI" sub="AI chỉ đề xuất điểm; giáo viên phải duyệt trước khi ghi vào bảng điểm."/>{runs.loading?<Spinner/>:runs.error?<ErrorBox error={runs.error} onRetry={runs.reload}/>:!runs.data?.length?<Empty icon={ClipboardCheck} title="Chưa có lượt chấm AI"/>:<div className="card list">{runs.data.map(x=><div className="list-item clickable" key={x.id} onClick={()=>nav(`/grading/runs/${x.id}`)}><div className="stat-ic tone-pink"><Sparkles size={18}/></div><div className="grow"><b>{x.student_name}</b><div className="small muted">{x.assignment_title} · {x.class_name}</div><div className="xs muted">{x.provider} / {x.model||'mặc định'} · đề xuất {fmtScore(x.proposed_score)}/{fmtScore(x.max_score)}</div>{['QUEUED','PROCESSING'].includes(x.status)&&<Progress value={x.progress||0}/>}</div><Badge tone={x.status==='READY_FOR_REVIEW'?'yellow':x.status==='APPROVED'?'green':x.status==='FAILED'?'red':'gray'}>{x.status}</Badge><ChevronRight size={18}/></div>)}</div>}</div>;}
+import { Badge, Empty, ErrorBox, fmtDateTime, PageHead, Spinner, useApi } from '../ui.jsx';
+
+// Hàng chờ chấm: bài giao còn bài nộp chưa chốt điểm (chấm tay hoặc AI đề xuất rồi duyệt).
+export default function Grading() {
+  const queue = useApi('/v1/grading/queue');
+  const nav = useNavigate();
+  const items = queue.data || [];
+  const todo = items.filter((x) => x.pending + x.review + x.ai_processing > 0);
+  const rest = items.filter((x) => !(x.pending + x.review + x.ai_processing > 0));
+  const Row = (x) => (
+    <div className="list-item clickable" key={x.id} onClick={() => nav(`/assignments/${x.id}`)}>
+      <div className="stat-ic tone-pink"><ClipboardCheck size={18} /></div>
+      <div className="grow">
+        <b>{x.title}</b>
+        <div className="small muted">{x.class_name}{x.due_at ? ` · hạn ${fmtDateTime(x.due_at)}` : ''}</div>
+        <div className="xs muted">{x.pending + x.review + x.ai_processing + x.graded}/{x.assigned} đã nộp · {x.graded} đã chấm</div>
+      </div>
+      {x.pending > 0 && <Badge tone="yellow">{x.pending} chờ chấm</Badge>}
+      {x.review > 0 && <Badge tone="pink"><Sparkles size={12} /> {x.review} AI đề xuất</Badge>}
+      {x.ai_processing > 0 && <Badge tone="sky">{x.ai_processing} AI đang chấm</Badge>}
+      <ChevronRight size={18} />
+    </div>
+  );
+  return (
+    <div className="stack">
+      <PageHead title="Chấm bài" sub="Chấm tay hoặc để AI chấm (đọc cả ảnh bài làm) rồi duyệt. Điểm chốt tự lên bảng điểm và báo cho học sinh, phụ huynh." />
+      {queue.loading ? <Spinner /> : queue.error ? <ErrorBox error={queue.error} onRetry={queue.reload} /> : !items.length ? <Empty icon={ClipboardCheck} title="Chưa có bài giao nào" /> : <>
+        {todo.length > 0 ? <div className="card list">{todo.map(Row)}</div> : <Empty icon={ClipboardCheck} title="Không còn bài cần chấm" />}
+        {rest.length > 0 && <><b className="small muted">Các bài giao khác</b><div className="card list">{rest.map(Row)}</div></>}
+      </>}
+    </div>
+  );
+}

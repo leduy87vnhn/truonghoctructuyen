@@ -67,10 +67,14 @@ api.patch = (p, body) => api(p, { method: 'PATCH', body });
 api.del = (p) => api(p, { method: 'DELETE' });
 api.upload = (p, form) => api(p, { method: 'POST', form });
 
-/** Tải file (Excel...) có kèm header xác thực. */
+/** Tải file (Excel...) có kèm header xác thực. Trả về headers của phản hồi. */
 export async function download(path, filename) {
   const res = await fetch(BASE + path, { headers: headers() });
-  if (!res.ok) throw new ApiError(res.status, 'DOWNLOAD_FAILED');
+  if (res.status === 401) onUnauthorized();
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.code || 'DOWNLOAD_FAILED', data?.message, data?.details);
+  }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -80,4 +84,5 @@ export async function download(path, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return res.headers;
 }

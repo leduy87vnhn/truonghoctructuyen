@@ -6,6 +6,7 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { autoGradeSubmission, latestResults, loadExamQuestions, syncGradebook } from '../lib/grading.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
+import { notifyClassTeachers, syncClassChat } from '../lib/learning.js';
 
 const router = Router();
 
@@ -54,7 +55,12 @@ router.post('/join', async (req, res) => {
        ON CONFLICT (class_id,student_id) WHERE status='active' DO UPDATE SET updated_at=now()`,
       [cls.id, student.id],
     );
-    return { class_id: cls.id, class_name: cls.name };
+    await syncClassChat(c, cls.id);
+    await notifyClassTeachers(c, {
+      classId: cls.id, workspaceId: cls.workspace_id, type: 'class_join',
+      title: `${student.full_name} đã vào lớp ${cls.name}`, body: `Mã học sinh: ${student.student_code}`, link: `/classes/${cls.id}/students`,
+    });
+    return { class_id: cls.id, class_name: cls.name, student_code: student.student_code };
   });
   res.json(result);
 });

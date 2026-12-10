@@ -6,6 +6,9 @@ import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http
 import { loadExamQuestions } from '../lib/grading.js';
 import { audit, notify } from '../lib/util.js';
 import { assertTargetWorkspace, createQuestion, questionSchema, versionToInput } from './questions.js';
+import { buildExamPaper } from '../lib/examPaper.js';
+import { buildExamPaperDocx } from '../lib/examPaperDocx.js';
+import { buildExamPaperPdf } from '../lib/examPaperPdf.js';
 
 const router = Router();
 
@@ -260,6 +263,20 @@ router.delete('/:id', async (req, res) => {
   }
   await query('DELETE FROM exams WHERE id = $1', [exam.id]);
   res.json({ deleted: true });
+});
+
+// Tải tờ đề (DOCX theo mẫu trường / PDF) kèm "Hướng dẫn chấm và đáp án" do AI sinh.
+// ?format=docx|pdf  &refreshKey=1 để buộc AI sinh lại đáp án.
+router.get('/:id/export', requirePerm('exam.manage'), async (req, res) => {
+  const exam = await getExam(req, req.params.id);
+  const format = req.query.format === 'pdf' ? 'pdf' : 'docx';
+  const paper = await buildExamPaper({ exam, user: req.user, locale: 'vi', allowAi: req.can('ai.use'), refresh: req.query.refreshKey === '1' });
+  const buffer = format === 'pdf' ? await buildExamPaperPdf(paper) : await buildExamPaperDocx(paper);
+  const type = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const utf8Name = encodeURIComponent(`${exam.title || 'de-thi'}.${format}`);
+  res.set('Access-Control-Expose-Headers', 'Content-Disposition, X-Answer-Key-Error');
+  if (paper.answerKeyError) res.set('X-Answer-Key-Error', paper.answerKeyError);
+  res.type(type).set('Content-Disposition', `attachment; filename="${paper.fileBase}.${format}"; filename*=UTF-8''${utf8Name}`).send(buffer);
 });
 
 export default router;

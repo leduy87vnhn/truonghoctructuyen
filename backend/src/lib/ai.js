@@ -6,7 +6,7 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { config } from '../config.js';
 import { HttpError } from './http.js';
 import { round2 } from './util.js';
-import { reserveDailyUsage } from './dailyLimits.js';
+import { reserveDailyUsage, releaseDailyUsage } from './dailyLimits.js';
 
 const clients = new Map();
 function getClient(route = { provider: 'OPENAI' }) {
@@ -43,7 +43,7 @@ function classifyAiError(err, route) {
   if (status === 400) return new HttpError(502, 'AI_BAD_REQUEST', reason, details);
   if (err instanceof OpenAI.APIConnectionTimeoutError || /timed? ?out/i.test(reason)) return new HttpError(504, 'AI_TIMEOUT', reason, details);
   if (err instanceof OpenAI.APIConnectionError || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|connection error/i.test(`${providerCode} ${reason}`)) {
-    return new HttpError(502, 'AI_UNREACHABLE', reason, details);
+    return new HttpError(502, route.provider === 'LOCAL' ? 'AI_LOCAL_UNREACHABLE' : 'AI_UNREACHABLE', reason, details);
   }
   return new HttpError(502, 'AI_FAILED', reason, details);
 }
@@ -53,7 +53,18 @@ class AiBadResponse extends Error {}
 async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route = { provider: 'OPENAI' } } = {}) {
   // Đếm hạn mức trong DB nằm NGOÀI khối bắt lỗi AI: lỗi DB phải hiện đúng là lỗi DB,
   // không được gộp thành "AI xử lý thất bại".
-  if (route.provider === 'OPENAI') await reserveDailyUsage({ channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit });
+  const daily = { channel: 'OPENAI', category, environmentMaximum: config.openai.dailyRequestLimit };
+  if (route.provider === 'OPENAI') await reserveDailyUsage(daily);
+  try {
+    return await callChatJson(messages, { temperature, category, route });
+  } catch (err) {
+    // AI thất bại thì không tính vào giới hạn OpenAI trong ngày.
+    if (route.provider === 'OPENAI') await releaseDailyUsage(daily);
+    throw err;
+  }
+}
+
+async function callChatJson(messages, { temperature, category, route }) {
   const client = getClient(route);
   const model = route.model || (route.provider === 'LOCAL' ? config.localAi.model : config.openai.model);
   let lastError;
@@ -288,4 +299,39 @@ Always answer in ${langName(locale)}. Return JSON: {"answer":"<markdown>"}`;
   messages.push({ role: 'user', content: prompt });
   const data = await chatJson(messages, { temperature: 0.6, category: 'ASSISTANT', route });
   return String(data.answer || '');
+}
+
+/**
+ * Sinh đáp án + hướng dẫn chấm cho đề (mục "HƯỚNG DẪN CHẤM VÀ ĐÁP ÁN").
+ * - Câu khách quan thiếu đáp án: trả về đáp án ngắn ("C", "Đúng", "7,5").
+ * - Câu tự luận: chia thành các bước, mỗi bước có điểm; tổng điểm các bước = điểm của câu.
+ * @returns {Promise<{answers: Record<string,string>, essays: Record<string, Array<{content:string, points:number}>>}>}
+ */
+export async function generateAnswerKey({ items, subject, gradeLevel, locale = 'vi', route }) {
+  const system = `You are an experienced${subject ? ` ${subject}` : ''} teacher${gradeLevel ? ` (grade ${gradeLevel})` : ''} writing the official answer key and grading guide ("Hướng dẫn chấm và đáp án") of a Vietnamese school exam.
+Solve every question yourself carefully and correctly; double-check calculations.
+For objective questions (single_choice, multiple_choice, true_false, short_answer): give only the final answer — the option letter(s) like "C" or "A, C", "Đúng"/"Sai", or the short value using a decimal comma like "7,5".
+For essay questions: write the grading guide as ordered steps. Each step is one line of the solution (key transformations, results, conclusions) followed by the points awarded for that step.
+Step points must be multiples of 0.25 and MUST add up exactly to the question's max points. If the question has parts a), b), c)... start each part's first step with "a) ", "b) "...; when the question states the points of a part, the steps of that part must add up to it.
+Write math in plain Unicode text (x², √, ≤, ⊥, ∠, π, fractions like 3/5), no LaTeX, no Markdown, no caret powers (write x² not x^2).
+Do NOT write the points inside the step content (the points go only in the "points" field).
+Write in ${langName(locale)}.
+Return JSON: {"answers":[{"id":"<question id>","answer":"<text>"}],"essays":[{"id":"<question id>","steps":[{"content":"<text>","points":<number>}]}]}`;
+  const text = items.map(describeQuestion).join('\n\n');
+  const data = await chatJson([
+    { role: 'system', content: system },
+    { role: 'user', content: `Questions:\n\n${text}` },
+  ], { temperature: 0.1, category: 'ANSWER_KEY', route });
+  const answers = {};
+  for (const a of Array.isArray(data.answers) ? data.answers : []) {
+    if (a?.id != null && a.answer != null) answers[String(a.id)] = String(a.answer).trim();
+  }
+  const essays = {};
+  for (const e of Array.isArray(data.essays) ? data.essays : []) {
+    const steps = (Array.isArray(e?.steps) ? e.steps : [])
+      .map((s) => ({ content: String(s?.content ?? '').trim(), points: Math.max(0, round2(Number(s?.points) || 0)) }))
+      .filter((s) => s.content);
+    if (e?.id != null && steps.length) essays[String(e.id)] = steps;
+  }
+  return { answers, essays };
 }

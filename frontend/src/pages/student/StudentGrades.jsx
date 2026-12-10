@@ -1,2 +1,8 @@
-import{Star}from'lucide-react';import{Empty,ErrorBox,fmtDateTime,fmtScore,PageHead,Spinner,useApi}from'../../ui.jsx';
-export default function StudentGrades(){const grades=useApi('/v1/portal/grades');return <div className="stack"><PageHead title="Điểm của tôi" sub="Chỉ hiển thị snapshot giáo viên đã công bố."/>{grades.loading?<Spinner/>:grades.error?<ErrorBox error={grades.error} onRetry={grades.reload}/>:!grades.data?.length?<Empty icon={Star} title="Chưa có điểm công bố"/>:grades.data.map(x=><div className="card stack-sm" key={x.subject_class_id}><div className="row between"><div><b>{x.class_name} · {x.subject_name}</b><div className="xs muted">Công bố {fmtDateTime(x.published_at)}</div></div><div className="stat-val">{fmtScore(x.average)}</div></div>{(x.payload||[]).map((g,i)=><div className="row between small" key={g.id||i}><span>{g.title}</span><b>{g.state==='SCORED'?fmtScore(g.score):g.state||'—'}</b></div>)}</div>)}</div>;}
+import { PageHead, useApi } from '../../ui.jsx';
+import GradesView from './GradesView.jsx';
+
+export default function StudentGrades() {
+  const assignmentGrades = useApi('/v1/portal/assignment-grades');
+  const publications = useApi('/v1/portal/grades');
+  return <div className="stack"><PageHead title="Điểm của tôi" /><GradesView assignmentGrades={assignmentGrades} publications={publications} /></div>;
+}

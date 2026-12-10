@@ -1,2 +1,19 @@
-import{useEffect,useState}from'react';import{useParams}from'react-router-dom';import{api}from'../../api.js';import{AsyncButton,Badge,ErrorBox,Field,PageHead,Spinner,useApi,useErrorText,useToast}from'../../ui.jsx';
-export default function ParentAssignment(){const{id}=useParams(),item=useApi(`/parent/assignments/${id}`),[answers,setAnswers]=useState({}),toast=useToast(),errText=useErrorText();useEffect(()=>setAnswers({}),[id]);if(item.loading)return <Spinner/>;if(item.error)return <ErrorBox error={item.error}/>;const a=item.data,submit=async()=>{try{await api.post(`/parent/submissions/${a.submission_id}/versions`,{answers:a.questions.map(q=>({questionId:q.id,content:{text:answers[q.id]||''}}))});toast.success('Đã nộp bài thay học sinh theo quyền giám hộ.');item.reload();}catch(e){toast.error(errText(e));}};return <div className="stack"><PageHead back="/s" title={a.title} sub="Bài giao theo đúng phiên bản đã gán" actions={<Badge>{a.status}</Badge>}/><div className="card stack"><div className="pre-wrap">{a.content?.instructions}</div>{a.questions.map((q,i)=><Field key={q.id} label={`Câu ${i+1} · ${q.max_points||0} điểm`}><div className="small pre-wrap">{q.content?.text}</div><textarea className="textarea" value={answers[q.id]||''} onChange={e=>setAnswers(v=>({...v,[q.id]:e.target.value}))} disabled={!a.can_submit}/></Field>)}{a.can_submit?<AsyncButton className="btn btn-primary" onClick={submit} disabled={!a.submission_id}>Nộp revision mới</AsyncButton>:<div className="form-error">Quan hệ giám hộ không có quyền nộp bài.</div>}</div></div>;}
+import { useParams, useSearchParams } from 'react-router-dom';
+import { useApi } from '../../ui.jsx';
+import LearnerAssignment from '../student/LearnerAssignment.jsx';
+
+// Phụ huynh xem bài của con và nộp thay (theo quyền giám hộ giáo viên cấp).
+export default function ParentAssignment() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  const child = params.get('child') || '';
+  const item = useApi(`/parent/assignments/${id}${child ? `?childId=${child}` : ''}`, [id, child]);
+  return (
+    <LearnerAssignment
+      item={item}
+      who={item.data ? `Con: ${item.data.student_name}` : null}
+      canSubmit={Boolean(item.data?.can_submit)}
+      submitUrl={item.data ? `/parent/submissions/${item.data.submission_id}/versions` : ''}
+    />
+  );
+}

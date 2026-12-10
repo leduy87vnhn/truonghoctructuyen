@@ -1,20 +1,21 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BarChart3, BookOpenCheck, ClipboardList, Copy, LayoutDashboard, Pencil, RefreshCw, UserCheck, Users } from 'lucide-react';
+import { BarChart3, BookOpenCheck, ClipboardList, Copy, LayoutDashboard, Pencil, RefreshCw, UserCheck, Users, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { Badge, ErrorBox, PageHead, Spinner, Tabs, useApi, useToast } from '../../ui.jsx';
 import { ClassForm } from '../Classes.jsx';
 import ClassOverview from './ClassOverview.jsx';
 import ClassStudents from './ClassStudents.jsx';
+import ClassGuardians from './ClassGuardians.jsx';
 import ClassAttendance from './ClassAttendance.jsx';
 import ClassAssignments from './ClassAssignments.jsx';
 import ClassGradebook from './ClassGradebook.jsx';
 import ClassStats from './ClassStats.jsx';
 
-const TABS = ['overview', 'students', 'attendance', 'assignments', 'gradebook', 'stats'];
-const ICONS = { overview: LayoutDashboard, students: Users, attendance: UserCheck, assignments: ClipboardList, gradebook: BookOpenCheck, stats: BarChart3 };
+const TABS = ['overview', 'students', 'guardians', 'attendance', 'assignments', 'gradebook', 'stats'];
+const ICONS = { overview: LayoutDashboard, students: Users, guardians: UsersRound, attendance: UserCheck, assignments: ClipboardList, gradebook: BookOpenCheck, stats: BarChart3 };
 
 export default function ClassDetail() {
   const { id, tab = 'overview' } = useParams();
@@ -82,6 +83,7 @@ export default function ClassDetail() {
 
       {current === 'overview' && <ClassOverview {...props} />}
       {current === 'students' && <ClassStudents {...props} />}
+      {current === 'guardians' && <ClassGuardians {...props} />}
       {current === 'attendance' && <ClassAttendance {...props} />}
       {current === 'assignments' && <ClassAssignments {...props} />}
       {current === 'gradebook' && <ClassGradebook {...props} />}

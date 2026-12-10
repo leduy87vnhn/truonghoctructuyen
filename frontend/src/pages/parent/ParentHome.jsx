@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, ClipboardList, Users } from 'lucide-react';
+import { ClipboardList, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Badge, Empty, ErrorBox, fmtDateTime, PageHead, Spinner, useApi } from '../../ui.jsx';
+import { Empty, ErrorBox, PageHead, Spinner, useApi } from '../../ui.jsx';
+import { AssignmentListItem } from '../student/LearnerAssignment.jsx';
+import { ParentJoinCard } from './ParentClasses.jsx';
 
 export function useChild() {
   const children = useApi('/parent/children');
@@ -39,6 +41,7 @@ export default function ParentHome() {
       <div className="stack">
         <PageHead title={t('parent.nav.portal')} />
         <Empty icon={Users} title={t('parent.noChildren')} desc={t('parent.noChildrenHint')} />
+        <ParentJoinCard onDone={children.reload} />
       </div>
     );
   }
@@ -53,17 +56,7 @@ export default function ParentHome() {
         <Empty icon={ClipboardList} title="Chưa có bài giao" />
       ) : (
         <div className="card list">
-          {items.data.map((x) => (
-            <div className="list-item clickable" key={x.id} onClick={() => nav(`/s/assignments/${x.id}`)}>
-              <div className="grow">
-                <b>{x.title}</b>
-                <div className="small muted">{x.class_name} · {x.subject_name}</div>
-                <div className="xs muted">{x.due_at ? `Hạn ${fmtDateTime(x.due_at)}` : 'Không có hạn'}</div>
-              </div>
-              <Badge>{x.recipient_status}</Badge>
-              <ChevronRight size={18} />
-            </div>
-          ))}
+          {items.data.map((x) => <AssignmentListItem key={x.id} x={x} onClick={() => nav(`/s/assignments/${x.id}?child=${id}`)} />)}
         </div>
       )}
     </div>

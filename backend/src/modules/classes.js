@@ -7,7 +7,10 @@ import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http
 import { classScope, getAccessibleClass } from '../lib/access.js';
 import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
-import { ExcelJS, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
+import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
+import { ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
+import { findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
+import { normalizePhone } from '../lib/identity.js';
 
 const router = Router();
 
@@ -79,7 +82,10 @@ router.post('/', requirePerm('class.create'), async (req, res) => {
     if (req.ws.type === 'personal' || req.ws.role_key === 'teacher' || req.body.assignSelf !== false) {
       await c.query(`INSERT INTO class_teachers(class_id, user_id, role) VALUES ($1,$2,'main')`, [rows[0].id, req.user.id]);
     }
-    return rows[0];
+    // Gắn năm học hiện hành (do quản trị viên tạo), tạo lớp bộ môn chính và phòng chat của lớp.
+    const context = await ensureClassContext(c, rows[0].id, req.user.id);
+    await syncClassChat(c, rows[0].id);
+    return context?.cls || rows[0];
   });
   res.status(201).json(cls);
 });
@@ -400,6 +406,198 @@ router.post('/:id/students/imports/:batchId/commit',requirePerm('student.manage'
     let created=0;for(const row of staged){const x=await upsertAndEnroll(c,req.ws.id,cls.id,row.normalized_data);if(x.created)created++;}
     await c.query(`UPDATE class_import_batches SET status='COMMITTED',committed_at=now() WHERE id=$1`,[batch.id]);return{total:staged.length,created,enrolled:staged.length};});
   await audit(null,{workspaceId:req.ws.id,userId:req.user.id,action:'student.import.commit',entity:'class_import_batch',entityId:req.params.batchId,data:result});res.json(result);
+});
+
+// ================= PHỤ HUYNH CỦA LỚP =================
+
+router.get('/:id/guardians', async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id);
+  const { rows } = await query(
+    `SELECT sg.id, sg.status, sg.relationship, sg.source, sg.row_version, sg.created_at, sg.can_view_grades, sg.can_submit, sg.can_notify,
+            s.id AS student_id, s.full_name AS student_name, s.student_code,
+            p.id AS guardian_person_id, p.full_name AS guardian_name,
+            u.id AS account_id, u.full_name AS account_name, (u.id IS NOT NULL) AS has_account,
+            (SELECT display_value FROM person_contacts pc WHERE pc.person_id = p.id AND pc.kind = 'phone' AND pc.revoked_at IS NULL ORDER BY pc.created_at LIMIT 1) AS phone,
+            (SELECT display_value FROM person_contacts pc WHERE pc.person_id = p.id AND pc.kind = 'email' AND pc.revoked_at IS NULL ORDER BY pc.created_at LIMIT 1) AS email,
+            (SELECT lr.id FROM account_link_requests lr WHERE lr.target_person_id = p.id AND lr.status = 'PENDING' ORDER BY lr.created_at DESC LIMIT 1) AS pending_link_id,
+            ru.full_name AS requested_by_name
+       FROM class_enrollments e
+       JOIN students s ON s.id = e.student_id
+       JOIN student_guardians sg ON sg.student_id = s.id AND sg.status IN ('PENDING','ACTIVE')
+       JOIN persons p ON p.id = sg.guardian_id
+       LEFT JOIN users u ON u.person_id = p.id
+       LEFT JOIN users ru ON ru.id = sg.requested_by
+      WHERE e.class_id = $1 AND e.status = 'active'
+      ORDER BY (sg.status = 'PENDING') DESC, s.full_name, p.full_name`,
+    [cls.id],
+  );
+  res.json(rows);
+});
+
+router.get('/:id/guardians-template', async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id);
+  const { rows } = await query(
+    `SELECT s.student_code, s.full_name FROM class_enrollments e JOIN students s ON s.id = e.student_id
+      WHERE e.class_id = $1 AND e.status = 'active' ORDER BY s.full_name`,
+    [cls.id],
+  );
+  const buf = await guardianTemplateBuffer(rows);
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="mau-danh-sach-phu-huynh.xlsx"');
+  res.send(Buffer.from(buf));
+});
+
+/** Học sinh của lớp theo mã HS (ưu tiên) hoặc họ tên (khi trùng tên duy nhất). */
+async function classStudentLookup(db, classId) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.student_code, s.full_name FROM class_enrollments e JOIN students s ON s.id = e.student_id
+      WHERE e.class_id = $1 AND e.status = 'active'`,
+    [classId],
+  );
+  const byCode = new Map(rows.filter((s) => s.student_code).map((s) => [s.student_code.toUpperCase(), s]));
+  const byName = new Map();
+  for (const s of rows) {
+    const key = s.full_name.trim().toLowerCase();
+    byName.set(key, byName.has(key) ? null : s);
+  }
+  return ({ code, name }) => (code && byCode.get(code.toUpperCase())) || (name && byName.get(name.trim().toLowerCase())) || null;
+}
+
+const emailOk = (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+// Nhập danh sách phụ huynh từ Excel/CSV và gán với học sinh của lớp.
+//   commit=false (mặc định): chỉ xem trước, báo lỗi từng dòng;  commit=true: ghi vào hệ thống.
+router.post('/:id/guardians/import', requirePerm('student.manage'), uploadSheet.single('file'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  if (!req.file) throw badRequest('FILE_REQUIRED');
+  const { rows, error } = await parseGuardianSheet(req.file);
+  if (error) throw badRequest(error, 'Header row with "Họ tên phụ huynh" and "Mã HS"/"Họ tên học sinh" not found');
+  if (!rows.length) throw badRequest('NO_ROWS');
+  if (rows.length > 2000) throw badRequest('TOO_MANY_ROWS');
+  const commit = String(req.body?.commit || req.query.commit || '') === 'true';
+  const result = await tx(async (c) => {
+    const findStudent = await classStudentLookup(c, cls.id);
+    const preview = rows.map((r, i) => {
+      const errors = [];
+      const student = findStudent({ code: r.student_code, name: r.student_name });
+      if (!r.guardian_name) errors.push('GUARDIAN_NAME_REQUIRED');
+      if (!student) errors.push('STUDENT_NOT_IN_CLASS');
+      if (r.phone && !normalizePhone(r.phone)) errors.push('PHONE_INVALID');
+      if (!emailOk(r.email)) errors.push('EMAIL_INVALID');
+      return { rowNo: i + 1, ...r, studentId: student?.id || null, matchedStudent: student?.full_name || null, errors };
+    });
+    const invalid = preview.filter((x) => x.errors.length).length;
+    if (!commit) return { committed: false, total: rows.length, invalid, rows: preview };
+    if (invalid) throw badRequest('IMPORT_HAS_ERRORS', 'Fix invalid rows before importing', { rows: preview.filter((x) => x.errors.length) });
+    let created = 0;
+    let linked = 0;
+    for (const x of preview) {
+      const g = await upsertGuardianPerson(c, { workspaceId: req.ws.id, fullName: x.guardian_name, phone: x.phone, email: x.email, source: 'import' });
+      if (g.created) created += 1;
+      const rel = await linkGuardianToStudent(c, {
+        workspaceId: req.ws.id, studentId: x.studentId, guardianPersonId: g.personId, relationship: x.relationship,
+        status: 'ACTIVE', source: 'IMPORT', requestedBy: req.user.id, approvedBy: req.user.id,
+      });
+      if (rel) linked += 1;
+    }
+    await syncClassChat(c, cls.id);
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'guardian.import', entity: 'class', entityId: cls.id, data: { total: rows.length, created, linked } });
+    return { committed: true, total: rows.length, created, linked };
+  });
+  res.status(result.committed ? 201 : 200).json(result);
+});
+
+const guardianSchema = z.object({
+  studentId: z.string().uuid(),
+  fullName: z.string().trim().min(1).max(120),
+  relationship: z.string().trim().min(2).max(30).default('Phụ huynh'),
+  phone: z.string().trim().max(30).nullish(),
+  email: z.string().trim().email().max(200).nullish().or(z.literal('')),
+});
+
+// Thêm một phụ huynh bằng tay cho một học sinh của lớp.
+router.post('/:id/guardians', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const d = validate(guardianSchema, req.body);
+  if (d.phone && !normalizePhone(d.phone)) throw badRequest('PHONE_INVALID');
+  const rel = await tx(async (c) => {
+    const enrolled = await c.query(`SELECT 1 FROM class_enrollments WHERE class_id = $1 AND student_id = $2 AND status = 'active'`, [cls.id, d.studentId]);
+    if (!enrolled.rows[0]) throw notFound('STUDENT_NOT_FOUND');
+    const g = await upsertGuardianPerson(c, { workspaceId: req.ws.id, fullName: d.fullName, phone: d.phone, email: d.email || null, source: 'manual' });
+    const out = await linkGuardianToStudent(c, {
+      workspaceId: req.ws.id, studentId: d.studentId, guardianPersonId: g.personId, relationship: d.relationship,
+      status: 'ACTIVE', source: 'MANUAL', requestedBy: req.user.id, approvedBy: req.user.id,
+    });
+    await syncClassChat(c, cls.id);
+    return out;
+  });
+  res.status(201).json(rel);
+});
+
+async function classGuardianRelation(db, classId, relationId) {
+  const { rows } = await db.query(
+    `SELECT sg.*, s.full_name AS student_name FROM student_guardians sg
+       JOIN students s ON s.id = sg.student_id
+       JOIN class_enrollments e ON e.student_id = s.id AND e.class_id = $1 AND e.status = 'active'
+      WHERE sg.id = $2 FOR UPDATE OF sg`,
+    [classId, relationId],
+  );
+  if (!rows[0]) throw notFound('RELATION_NOT_FOUND');
+  return rows[0];
+}
+
+// Duyệt / từ chối yêu cầu của phụ huynh vào lớp bằng mã lớp.
+router.post('/:id/guardians/:relationId/decision', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const d = validate(z.object({ decision: z.enum(['approve', 'reject']) }), req.body);
+  const rel = await tx(async (c) => {
+    const r = await classGuardianRelation(c, cls.id, req.params.relationId);
+    if (r.status !== 'PENDING') throw conflict('RELATION_STATE_INVALID');
+    const approve = d.decision === 'approve';
+    const out = (await c.query(
+      `UPDATE student_guardians SET status = $2::text, approved_by = CASE WHEN $2::text = 'ACTIVE' THEN $3::uuid END, approved_at = CASE WHEN $2::text = 'ACTIVE' THEN now() END,
+              revoked_at = CASE WHEN $2::text = 'REVOKED' THEN now() END, row_version = row_version + 1, updated_at = now() WHERE id = $1 RETURNING *`,
+      [r.id, approve ? 'ACTIVE' : 'REVOKED', req.user.id],
+    )).rows[0];
+    if (approve) await syncClassChat(c, cls.id);
+    if (r.requested_by) {
+      await c.query(
+        `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,'guardian',$3,$4,'/s','LEARNING')`,
+        [r.requested_by, req.ws.id, approve ? `Đã được duyệt làm phụ huynh của ${r.student_name}` : `Yêu cầu làm phụ huynh của ${r.student_name} bị từ chối`, `Lớp ${cls.name}`],
+      );
+    }
+    return out;
+  });
+  res.json(rel);
+});
+
+// Giáo viên ghép hồ sơ phụ huynh (đã nhập) với tài khoản phụ huynh đã đăng ký (theo email/SĐT).
+// Phụ huynh nhận thông báo và xác nhận thì liên kết mới có hiệu lực.
+router.post('/:id/guardians/:relationId/link-account', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const d = validate(z.object({ contact: z.string().trim().min(3).max(200) }), req.body);
+  const out = await tx(async (c) => {
+    const r = await classGuardianRelation(c, cls.id, req.params.relationId);
+    const linked = await c.query(`SELECT 1 FROM users WHERE person_id = $1`, [r.guardian_id]);
+    if (linked.rows[0]) throw conflict('PERSON_ALREADY_LINKED');
+    const account = await findParentAccount(c, d.contact);
+    if (!account) throw notFound('PARENT_ACCOUNT_NOT_FOUND', 'No parent account with this email/phone');
+    await c.query(
+      `UPDATE account_link_requests SET status = 'CANCELLED', updated_at = now() WHERE target_person_id = $1 AND status = 'PENDING'`,
+      [r.guardian_id],
+    );
+    const lr = (await c.query(
+      `INSERT INTO account_link_requests(requester_id, target_person_id, workspace_id, initiated_by, created_by) VALUES ($1,$2,$3,'STAFF',$4) RETURNING *`,
+      [account.id, r.guardian_id, req.ws.id, req.user.id],
+    )).rows[0];
+    const guardian = (await c.query(`SELECT full_name FROM persons WHERE id = $1`, [r.guardian_id])).rows[0];
+    await c.query(
+      `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,'guardian_link',$3,$4,'/s/classes','LEARNING')`,
+      [account.id, req.ws.id, `Xác nhận liên kết phụ huynh của ${r.student_name}`, `Giáo viên lớp ${cls.name} muốn liên kết tài khoản của bạn với hồ sơ phụ huynh "${guardian?.full_name}". Mở "Lớp của con" để xác nhận.`],
+    );
+    return { id: lr.id, status: lr.status, account: { id: account.id, full_name: account.full_name } };
+  });
+  res.status(201).json(out);
 });
 
 // ================= ĐIỂM DANH =================

@@ -143,4 +143,80 @@ export async function studentTemplateBuffer() {
   return wb.xlsx.writeBuffer();
 }
 
+async function readTable(file) {
+  const name = (file.originalname || '').toLowerCase();
+  if (name.endsWith('.csv')) return parseCsv(file.buffer.toString('utf8').replace(/^﻿/, ''));
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(file.buffer);
+  const ws = wb.worksheets[0];
+  const table = [];
+  ws?.eachRow({ includeEmpty: false }, (r) => {
+    const vals = [];
+    r.eachCell({ includeEmpty: true }, (c, col) => { vals[col - 1] = cellText(c.value); });
+    table.push(vals);
+  });
+  return table;
+}
+
+// Danh sách phụ huynh: mỗi dòng là một phụ huynh gắn với một học sinh (theo mã HS, hoặc họ tên HS).
+const GUARDIAN_HEADER_MAP = [
+  ['student_code', ['ma hs', 'ma hoc sinh', 'student code']],
+  ['student_name', ['ho ten hoc sinh', 'ten hoc sinh', 'hoc sinh', 'student', 'student name']],
+  ['guardian_name', ['ho ten phu huynh', 'ten phu huynh', 'phu huynh', 'ho ten', 'ho va ten', 'parent', 'parent name', 'guardian']],
+  ['relationship', ['quan he', 'moi quan he', 'relationship', 'relation']],
+  ['phone', ['so dien thoai', 'dien thoai', 'sdt', 'sdt phu huynh', 'phone']],
+  ['email', ['email', 'email phu huynh']],
+];
+
+export async function parseGuardianSheet(file) {
+  const table = await readTable(file);
+  let headerIdx = -1;
+  let fields = [];
+  for (let i = 0; i < Math.min(5, table.length); i++) {
+    const f = (table[i] || []).map((h) => {
+      if (h instanceof Date) return null;
+      const n = stripVN(h);
+      for (const [field, names] of GUARDIAN_HEADER_MAP) if (names.includes(n)) return field;
+      return null;
+    });
+    if (f.includes('guardian_name') && (f.includes('student_code') || f.includes('student_name'))) { headerIdx = i; fields = f; break; }
+  }
+  if (headerIdx < 0) return { rows: [], error: 'HEADER_NOT_FOUND' };
+  const rows = [];
+  for (const raw of table.slice(headerIdx + 1)) {
+    const r = {};
+    fields.forEach((f, i) => { if (f) r[f] = raw?.[i]; });
+    const text = (v) => String(v ?? '').trim() || null;
+    const row = {
+      student_code: text(r.student_code),
+      student_name: text(r.student_name),
+      guardian_name: text(r.guardian_name),
+      relationship: text(r.relationship) || 'Phụ huynh',
+      phone: text(r.phone),
+      email: text(r.email)?.toLowerCase() || null,
+    };
+    if (!row.guardian_name && !row.student_code && !row.student_name) continue;
+    rows.push(row);
+  }
+  return { rows };
+}
+
+export async function guardianTemplateBuffer(students = []) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Phu huynh');
+  ws.columns = [
+    { header: 'Mã HS', width: 12 },
+    { header: 'Họ tên học sinh', width: 28 },
+    { header: 'Họ tên phụ huynh', width: 28 },
+    { header: 'Quan hệ', width: 12 },
+    { header: 'Số điện thoại', width: 16 },
+    { header: 'Email', width: 28 },
+  ];
+  ws.getRow(1).font = { bold: true };
+  // Điền sẵn danh sách học sinh của lớp để giáo viên chỉ cần bổ sung thông tin phụ huynh.
+  if (students.length) for (const s of students) ws.addRow([s.student_code || '', s.full_name, '', 'Mẹ', '', '']);
+  else ws.addRow(['HS001', 'Nguyễn Minh Anh', 'Trần Thị Mai', 'Mẹ', '0901234567', 'mai@example.com']);
+  return wb.xlsx.writeBuffer();
+}
+
 export { ExcelJS };

@@ -425,4 +425,108 @@ router.put('/ai-routing', async (req, res) => {
   res.json(rows[0]);
 });
 
+// ================= Năm học & học kỳ (cấp hệ thống) =================
+// Chỉ quản trị hệ thống tạo/sửa. Áp dụng cho mọi lớp không gắn với trường;
+// lớp gắn trường dùng năm học do quản trị trường tạo.
+
+router.get('/academic-years', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT y.*,
+            COALESCE(json_agg(json_build_object('id',t.id,'code',t.code,'name',t.name,'start_date',t.start_date,'end_date',t.end_date) ORDER BY t.start_date)
+                     FILTER (WHERE t.id IS NOT NULL), '[]') AS terms,
+            (SELECT count(*)::int FROM classes c WHERE c.academic_year_id = y.id) AS class_count
+       FROM academic_years y LEFT JOIN academic_terms t ON t.academic_year_id = y.id
+      WHERE y.school_id IS NULL AND y.workspace_id IS NULL
+      GROUP BY y.id ORDER BY y.start_date DESC`,
+  );
+  res.json(rows);
+});
+
+const termSchema = z.object({
+  code: z.string().trim().min(1).max(20),
+  name: z.string().trim().min(1).max(100),
+  startDate: z.string().date(),
+  endDate: z.string().date(),
+});
+const yearSchema = z.object({
+  code: z.string().trim().min(3).max(20),
+  startDate: z.string().date(),
+  endDate: z.string().date(),
+  terms: z.array(termSchema).min(1).max(6),
+});
+
+function checkTerms(d) {
+  if (d.startDate >= d.endDate) throw badRequest('YEAR_RANGE_INVALID');
+  const terms = [...d.terms].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  for (let i = 0; i < terms.length; i += 1) {
+    const t = terms[i];
+    if (t.startDate > t.endDate || t.startDate < d.startDate || t.endDate > d.endDate) throw conflict('TERM_OUTSIDE_YEAR');
+    if (i > 0 && t.startDate <= terms[i - 1].endDate) throw conflict('TERM_OVERLAP');
+  }
+  if (new Set(d.terms.map((t) => t.code.toUpperCase())).size !== d.terms.length) throw conflict('TERM_CODE_DUPLICATE');
+}
+
+router.post('/academic-years', async (req, res) => {
+  const d = validate(yearSchema, req.body);
+  checkTerms(d);
+  const year = await tx(async (c) => {
+    const dup = await c.query(`SELECT 1 FROM academic_years WHERE school_id IS NULL AND workspace_id IS NULL AND code = $1`, [d.code]);
+    if (dup.rows[0]) throw conflict('ACADEMIC_YEAR_EXISTS');
+    const y = (await c.query(`INSERT INTO academic_years(code, start_date, end_date) VALUES ($1,$2,$3) RETURNING *`, [d.code, d.startDate, d.endDate])).rows[0];
+    for (const t of d.terms) {
+      await c.query(`INSERT INTO academic_terms(academic_year_id, code, name, start_date, end_date) VALUES ($1,upper($2),$3,$4,$5)`, [y.id, t.code, t.name, t.startDate, t.endDate]);
+    }
+    // Lớp độc lập chưa có năm học được gắn vào năm học vừa tạo nếu năm học này đang diễn ra.
+    const today = new Date().toISOString().slice(0, 10);
+    let attached = 0;
+    if (d.startDate <= today && d.endDate >= today) {
+      attached = (await c.query(
+        `UPDATE classes SET academic_year_id = $1, updated_at = now()
+          WHERE academic_year_id IS NULL AND (school_id IS NULL OR school_link_status <> 'LINKED')`,
+        [y.id],
+      )).rowCount;
+    }
+    await audit(c, { userId: req.user.id, action: 'admin.academic_year.create', entity: 'academic_year', entityId: y.id, data: { code: d.code, attached } });
+    return { ...y, attached_classes: attached };
+  });
+  res.status(201).json(year);
+});
+
+router.put('/academic-years/:id', async (req, res) => {
+  const d = validate(yearSchema, req.body);
+  checkTerms(d);
+  const year = await tx(async (c) => {
+    const y = (await c.query(`SELECT * FROM academic_years WHERE id = $1 AND school_id IS NULL AND workspace_id IS NULL FOR UPDATE`, [req.params.id])).rows[0];
+    if (!y) throw notFound('ACADEMIC_YEAR_NOT_FOUND');
+    const updated = (await c.query(
+      `UPDATE academic_years SET code = $2, start_date = $3, end_date = $4, row_version = row_version + 1, updated_at = now() WHERE id = $1 RETURNING *`,
+      [y.id, d.code, d.startDate, d.endDate],
+    )).rows[0];
+    const existing = (await c.query(`SELECT * FROM academic_terms WHERE academic_year_id = $1`, [y.id])).rows;
+    const byCode = new Map(existing.map((t) => [t.code, t]));
+    const keep = new Set();
+    for (const t of d.terms) {
+      const code = t.code.toUpperCase();
+      keep.add(code);
+      if (byCode.has(code)) {
+        await c.query(`UPDATE academic_terms SET name = $2, start_date = $3, end_date = $4, row_version = row_version + 1, updated_at = now() WHERE id = $1`, [byCode.get(code).id, t.name, t.startDate, t.endDate]);
+      } else {
+        await c.query(`INSERT INTO academic_terms(academic_year_id, code, name, start_date, end_date) VALUES ($1,$2,$3,$4,$5)`, [y.id, code, t.name, t.startDate, t.endDate]);
+      }
+    }
+    for (const t of existing) {
+      if (keep.has(t.code)) continue;
+      const used = await c.query(
+        `SELECT 1 FROM assignments WHERE term_id = $1 UNION ALL SELECT 1 FROM assessments WHERE term_id = $1 UNION ALL SELECT 1 FROM grading_policies WHERE term_id = $1 LIMIT 1`,
+        [t.id],
+      );
+      if (used.rows[0]) throw conflict('TERM_IN_USE');
+      await c.query(`DELETE FROM academic_terms WHERE id = $1`, [t.id]);
+    }
+    await audit(c, { userId: req.user.id, action: 'admin.academic_year.update', entity: 'academic_year', entityId: y.id, data: { code: d.code } });
+    return updated;
+  });
+  res.json(year);
+});
+
 export default router;

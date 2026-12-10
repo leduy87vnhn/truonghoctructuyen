@@ -1,2 +1,16 @@
-import{Star}from'lucide-react';import{ChildSelect,useChild}from'./ParentHome.jsx';import{Empty,ErrorBox,fmtDateTime,fmtScore,PageHead,Spinner,useApi}from'../../ui.jsx';
-export default function ParentGrades(){const{children,id,setId}=useChild(),grades=useApi(id?`/parent/children/${id}/grades`:null,[id]);return <div className="stack"><PageHead title="Điểm đã công bố" sub="Phụ huynh không thấy điểm nháp hoặc đề xuất AI chưa duyệt."/><ChildSelect {...{children,id,setId}}/>{children.loading||grades.loading?<Spinner/>:children.error||grades.error?<ErrorBox error={children.error||grades.error}/>:!grades.data?.length?<Empty icon={Star} title="Chưa có bảng điểm công bố"/>:grades.data.map(x=><div className="card stack-sm" key={x.subject_class_id}><div className="row between"><div><b>{x.class_name} · {x.subject_name}</b><div className="xs muted">Công bố {fmtDateTime(x.published_at)}</div></div><div className="stat-val">{fmtScore(x.average)}</div></div>{(x.payload||[]).map((g,i)=><div className="row between small" key={g.id||i}><span>{g.title}</span><b>{g.state==='SCORED'?fmtScore(g.score):g.state||'—'}</b></div>)}</div>)}</div>;}
+import { ChildSelect, useChild } from './ParentHome.jsx';
+import { PageHead, Spinner, useApi } from '../../ui.jsx';
+import GradesView from '../student/GradesView.jsx';
+
+export default function ParentGrades() {
+  const { children, id, setId } = useChild();
+  const assignmentGrades = useApi(id ? `/parent/children/${id}/assignment-grades` : null, [id]);
+  const publications = useApi(id ? `/parent/children/${id}/grades` : null, [id]);
+  return (
+    <div className="stack">
+      <PageHead title="Điểm của con" />
+      <ChildSelect {...{ children, id, setId }} />
+      {children.loading ? <Spinner /> : id ? <GradesView assignmentGrades={assignmentGrades} publications={publications} /> : null}
+    </div>
+  );
+}

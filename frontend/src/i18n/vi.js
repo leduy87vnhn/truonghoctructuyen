@@ -61,7 +61,7 @@ export default {
     assignments: 'Bài đã giao', attendanceRate: 'Tỷ lệ chuyên cần', upcoming: 'Bài tập đang mở', noActiveAssignments: 'Không có bài tập đang mở.',
     pickForAttendance: 'Chọn lớp để điểm danh',
   },
-  classTabs: { overview: 'Tổng quan', students: 'Học sinh', attendance: 'Điểm danh', assignments: 'Bài tập', gradebook: 'Sổ điểm', stats: 'Thống kê' },
+  classTabs: { overview: 'Tổng quan', students: 'Học sinh', guardians: 'Phụ huynh', attendance: 'Điểm danh', assignments: 'Bài tập', gradebook: 'Sổ điểm', stats: 'Thống kê' },
   students: {
     sub: 'Tất cả học sinh trong các lớp bạn phụ trách', search: 'Tìm theo tên hoặc mã HS', empty: 'Chưa có học sinh',
     emptyDesc: 'Thêm học sinh trong trang chi tiết lớp.', total: '{{n}} học sinh', hasAccount: 'Có tài khoản', add: 'Thêm học sinh',
@@ -110,7 +110,7 @@ export default {
     kind: { exercise: 'Bài tập', test: 'Kiểm tra' }, duration: 'Thời gian làm bài (phút)', durationHint: 'Để trống nếu không giới hạn',
     nQuestions: '{{n}} câu', assignedN: 'Đã giao {{n}} lần', duplicate: 'Nhân bản', duplicated: 'Đã nhân bản đề',
     deleteConfirm: 'Xóa đề này? Nếu đề đã được giao, đề sẽ được lưu trữ thay vì xóa.', archivedMsg: 'Đề đã được giao nên được chuyển vào lưu trữ',
-    untitled: 'Đề chưa đặt tên', print: 'In đề', lockedNote: 'Đề đã có học sinh nộp bài nên không thể sửa câu hỏi. Hãy nhân bản để tạo đề mới.',
+    untitled: 'Đề chưa đặt tên', print: 'In đề', downloadPdf: 'Tải File PDF', downloadDocx: 'Tải File DOCX', downloadHint: 'Đang tạo file và đáp án bằng AI, có thể mất khoảng 1 phút...', answerKeyFailed: 'Đã tải đề, nhưng AI chưa tạo được đáp án tự luận ({{reason}}). Mục đáp án dùng hướng dẫn chấm có sẵn trong câu hỏi.', answerKeyNoAi: 'Đã tải đề. Tài khoản chưa được dùng AI nên mục đáp án tự luận lấy từ hướng dẫn chấm có sẵn trong câu hỏi.', lockedNote: 'Đề đã có học sinh nộp bài nên không thể sửa câu hỏi. Hãy nhân bản để tạo đề mới.',
     step: { info: 'Thông tin', source: 'Nguồn câu hỏi', content: 'Nội dung đề', config: 'Cấu hình', publish: 'Xuất bản' },
     readOnly: 'Bạn chỉ có quyền xem đề này.', add: 'Thêm', added: 'Đã thêm', addedToExam: 'Đã thêm vào đề', createAndAdd: 'Tạo và thêm vào đề',
     noQuestions: 'Đề chưa có câu hỏi', addQuestions: 'Thêm câu hỏi', totalPoints: 'Tổng điểm', questions: 'Câu hỏi',
@@ -282,12 +282,12 @@ export default {
     ASSIGNMENT_CLOSED: 'Bài tập đã đóng', PAPER_ASSIGNMENT: 'Bài này làm trên giấy', NOT_STARTED: 'Chưa đến giờ làm bài', DUE_PASSED: 'Đã hết hạn nộp bài',
     NOT_STARTED_YET: 'Bạn chưa bắt đầu làm bài', ALREADY_SUBMITTED: 'Bài đã được nộp', NOT_SUBMITTED: 'Học sinh chưa nộp bài', SUBMISSION_NOT_FOUND: 'Không tìm thấy bài nộp',
     MISSING_SCORES: 'Còn câu chưa có điểm', MATERIAL_NOT_FOUND: 'Không tìm thấy học liệu',
-    AI_DISABLED: 'Chức năng AI chưa được bật. Quản trị viên cần nhập OPENAI_API_KEY trong file backend/.env', AI_FAILED: 'AI xử lý thất bại: {{reason}}', AI_UNREACHABLE: 'Máy chủ không kết nối được tới OpenAI (api.openai.com). Quản trị viên cần mở kết nối Internet/firewall cho máy chủ hoặc khai báo OPENAI_PROXY trong backend/.env. Chi tiết: {{reason}}', AI_TIMEOUT: 'AI phản hồi quá lâu, vui lòng thử lại (có thể giảm số câu hỏi).', AI_AUTH_FAILED: 'OpenAI từ chối API key (key sai, bị thu hồi hoặc không có quyền). Quản trị viên cần kiểm tra OPENAI_API_KEY.', AI_PROVIDER_QUOTA: 'Tài khoản OpenAI đã hết hạn mức/credit. Quản trị viên cần nạp thêm hoặc đổi API key.', AI_RATE_LIMITED: 'OpenAI đang giới hạn tần suất gọi, vui lòng thử lại sau ít phút.', AI_MODEL_NOT_FOUND: 'Không tìm thấy mô hình AI đã cấu hình (OPENAI_MODEL) hoặc key không có quyền dùng mô hình này. Chi tiết: {{reason}}', AI_BAD_REQUEST: 'OpenAI từ chối yêu cầu: {{reason}}', AI_BAD_RESPONSE: 'AI trả về kết quả không hợp lệ (có thể đề quá dài). Vui lòng thử lại hoặc giảm số câu.', AI_IN_PROGRESS: 'AI đang chấm bài này',
+    ACADEMIC_TERM_REQUIRED: 'Chưa có năm học / học kỳ hiện hành. Quản trị viên cần tạo năm học trong Quản trị hệ thống → Năm học.', PARENT_ACCOUNT_NOT_FOUND: 'Không có tài khoản phụ huynh nào dùng email / số điện thoại này', EMPTY_SUBMISSION: 'Hãy trả lời ít nhất một câu hoặc chụp ảnh bài làm', ALREADY_GRADED: 'Bài đã được chấm, không thể nộp lại', FILES_INVALID: 'Ảnh bài làm không hợp lệ, hãy tải lại ảnh', IMPORT_HAS_ERRORS: 'File còn dòng lỗi, hãy sửa trước khi nhập', GUARDIAN_SUBMIT_DENIED: 'Bạn chưa được cấp quyền nộp bài thay con', SUBMISSION_REVISION_STALE: 'Học sinh vừa nộp lại bài, hãy tải lại trang trước khi chấm', PERSON_ALREADY_LINKED: 'Hồ sơ này đã được liên kết với một tài khoản khác', SUBMISSION_ACCESS_DENIED: 'Bạn không có quyền nộp bài này', CHILD_NOT_FOUND: 'Không tìm thấy học sinh liên kết với tài khoản', QUESTION_INVALID: 'Câu hỏi không thuộc bài giao này', AI_DISABLED: 'Chức năng AI chưa được bật. Quản trị viên cần nhập OPENAI_API_KEY trong file backend/.env', AI_FAILED: 'AI xử lý thất bại: {{reason}}', AI_UNREACHABLE: 'Máy chủ không kết nối được tới OpenAI (api.openai.com). Quản trị viên cần mở kết nối Internet/firewall cho máy chủ hoặc khai báo OPENAI_PROXY trong backend/.env. Chi tiết: {{reason}}', AI_LOCAL_UNREACHABLE: 'Máy chủ AI nội bộ (Ollama, cấu hình LOCAL_AI_BASE_URL) không phản hồi. Quản trị viên cần bật lại máy chủ AI nội bộ, hoặc chuyển chức năng này sang OpenAI trong Quản trị hệ thống → Định tuyến AI. Chi tiết: {{reason}}', AI_TIMEOUT: 'AI phản hồi quá lâu, vui lòng thử lại (có thể giảm số câu hỏi).', AI_AUTH_FAILED: 'OpenAI từ chối API key (key sai, bị thu hồi hoặc không có quyền). Quản trị viên cần kiểm tra OPENAI_API_KEY.', AI_PROVIDER_QUOTA: 'Tài khoản OpenAI đã hết hạn mức/credit. Quản trị viên cần nạp thêm hoặc đổi API key.', AI_RATE_LIMITED: 'OpenAI đang giới hạn tần suất gọi, vui lòng thử lại sau ít phút.', AI_MODEL_NOT_FOUND: 'Không tìm thấy mô hình AI đã cấu hình (OPENAI_MODEL) hoặc key không có quyền dùng mô hình này. Chi tiết: {{reason}}', AI_BAD_REQUEST: 'OpenAI từ chối yêu cầu: {{reason}}', AI_BAD_RESPONSE: 'AI trả về kết quả không hợp lệ (có thể đề quá dài). Vui lòng thử lại hoặc giảm số câu.', AI_IN_PROGRESS: 'AI đang chấm bài này',
     DOWNLOAD_FAILED: 'Tải file thất bại',
   },
   parent: {
     nav: { portal: 'Cổng phụ huynh', children: 'Học sinh của tôi' },
     noChildren: 'Chưa có học sinh nào được liên kết',
-    noChildrenHint: 'Liên hệ giáo viên hoặc nhà trường để được liên kết với học sinh của bạn.',
+    noChildrenHint: 'Nhập mã lớp và mã học sinh của con (giáo viên cung cấp) để gửi yêu cầu, hoặc xác nhận yêu cầu liên kết giáo viên đã gửi.',
   },
 };

@@ -5,6 +5,7 @@ import { requirePerm } from '../middleware/auth.js';
 import { badRequest, conflict, notFound, validate } from '../lib/http.js';
 import { classScope, getAccessibleAssignment, getAccessibleClass } from '../lib/access.js';
 import { notify } from '../lib/util.js';
+import { publishExamToClass } from '../lib/assignmentPublish.js';
 
 const router = Router();
 
@@ -25,9 +26,9 @@ router.get('/', async (req, res) => {
             (SELECT count(*) FROM submissions s WHERE s.assignment_id = a.id AND s.status <> 'in_progress') AS submitted_count,
             (SELECT count(*) FROM submissions s WHERE s.assignment_id = a.id AND s.status = 'graded') AS graded_count,
             (SELECT count(*) FROM submissions s WHERE s.assignment_id = a.id AND s.status IN ('submitted','ai_suggested')) AS pending_count
-       FROM assignments a JOIN classes c ON c.id = a.class_id JOIN exams e ON e.id = a.exam_id
+       FROM assignments a JOIN classes c ON c.id = a.class_id LEFT JOIN exams e ON e.id = a.exam_id
       WHERE ${where}
-      ORDER BY a.status, a.due_at NULLS LAST, a.created_at DESC
+      ORDER BY (a.status = 'PUBLISHED') DESC, a.due_at NULLS LAST, a.created_at DESC
       LIMIT 300`,
     params,
   );
@@ -68,39 +69,15 @@ router.post('/', requirePerm('assignment.manage'), async (req, res) => {
     }
   }
 
+  // Giao theo mô hình v2: phiên bản bài giao bất biến + người nhận + cột điểm + thông báo học sinh/phụ huynh.
   const created = await tx(async (c) => {
     const out = [];
     for (const cls of classes) {
-      const { rows } = await c.query(
-        `INSERT INTO assignments(workspace_id, exam_id, class_id, title, instructions, mode, start_at, due_at, allow_late, show_result, status, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PUBLISHED',$11) RETURNING *`,
-        [req.ws.id, exam.id, cls.id, d.title || exam.title, d.instructions ?? null, d.mode, d.startAt ?? null, d.dueAt ?? null, d.allowLate, d.showResult, req.user.id],
-      );
-      const a = rows[0];
-      if (d.addToGradebook) {
-        await c.query(
-          `INSERT INTO grade_items(class_id, name, category, weight, max_score, assignment_id, position)
-           VALUES ($1,$2,$3,$4,10,$5,(SELECT COALESCE(max(position),0)+1 FROM grade_items WHERE class_id = $1))`,
-          [cls.id, a.title, d.gradeCategory, d.gradeWeight, a.id],
-        );
-      }
-      // Thông báo cho học sinh đã có tài khoản
-      if (d.mode === 'online') {
-        const st = await c.query(
-          `SELECT s.user_id FROM class_enrollments e JOIN students s ON s.id = e.student_id
-            WHERE e.class_id = $1 AND e.status = 'active' AND s.user_id IS NOT NULL`,
-          [cls.id],
-        );
-        await notify(c, {
-          userIds: st.rows.map((r) => r.user_id),
-          workspaceId: req.ws.id,
-          type: 'assignment',
-          title: `Bài mới: ${a.title}`,
-          body: a.due_at ? `Hạn nộp: ${new Date(a.due_at).toLocaleString('vi-VN')}` : null,
-          link: `/s/assignments/${a.id}`,
-        });
-      }
-      out.push(a);
+      out.push(await publishExamToClass(c, {
+        exam, classId: cls.id, user: req.user, workspaceId: req.ws.id,
+        title: d.title, instructions: d.instructions, dueAt: d.dueAt ?? null, allowLate: d.allowLate,
+        addToGradebook: d.addToGradebook, gradeCategory: d.gradeCategory,
+      }));
     }
     return out;
   });

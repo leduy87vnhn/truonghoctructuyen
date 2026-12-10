@@ -1,2 +1,21 @@
-import{ChevronRight,ClipboardList}from'lucide-react';import{useNavigate}from'react-router-dom';import{Badge,Empty,ErrorBox,fmtDateTime,PageHead,Spinner,useApi}from'../../ui.jsx';
-export default function StudentHome(){const items=useApi('/v1/portal/assignments'),nav=useNavigate();return <div className="stack"><PageHead title="Bài tập của tôi" sub="Mỗi bài luôn dùng đúng phiên bản giáo viên đã giao."/>{items.loading?<Spinner/>:items.error?<ErrorBox error={items.error} onRetry={items.reload}/>:!items.data?.length?<Empty icon={ClipboardList} title="Chưa có bài tập"/>:<div className="card list">{items.data.map(x=><div className="list-item clickable" key={x.id} onClick={()=>nav(`/s/assignments/${x.id}`)}><div className="grow"><b>{x.title}</b><div className="small muted">{x.class_name} · {x.subject_name}</div><div className="xs muted">{x.due_at?`Hạn ${fmtDateTime(x.due_at)}`:'Không có hạn'} · revision đã nộp {x.current_revision||0}</div></div><Badge tone={x.recipient_status==='SUBMITTED'?'green':'gray'}>{x.recipient_status}</Badge><ChevronRight size={18}/></div>)}</div>}</div>;}
+import { ClipboardList } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Empty, ErrorBox, PageHead, Spinner, useApi } from '../../ui.jsx';
+import { AssignmentListItem } from './LearnerAssignment.jsx';
+
+export default function StudentHome() {
+  const items = useApi('/v1/portal/assignments');
+  const nav = useNavigate();
+  const todo = (items.data || []).filter((x) => !Number(x.current_revision));
+  const done = (items.data || []).filter((x) => Number(x.current_revision));
+  return (
+    <div className="stack">
+      <PageHead title="Bài tập của tôi" sub={items.data ? `${todo.length} bài chưa nộp · ${done.length} bài đã nộp` : null} />
+      {items.loading ? <Spinner /> : items.error ? <ErrorBox error={items.error} onRetry={items.reload} /> : !items.data?.length ? (
+        <Empty icon={ClipboardList} title="Chưa có bài tập" desc="Vào mục Lớp học để tham gia lớp bằng mã lớp giáo viên gửi." />
+      ) : (
+        <div className="card list">{[...todo, ...done].map((x) => <AssignmentListItem key={x.id} x={x} onClick={() => nav(`/s/assignments/${x.id}`)} />)}</div>
+      )}
+    </div>
+  );
+}

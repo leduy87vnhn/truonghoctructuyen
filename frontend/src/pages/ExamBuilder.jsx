@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Lock, Plus, Printer, Search, Send, Sparkles, Trash2, XCircle } from 'lucide-react';
-import { api } from '../api.js';
+import { ArrowDown, ArrowUp, Check, CheckCircle2, Copy, FileDown, FileText, Lock, Plus, Printer, Search, Send, Sparkles, Trash2, XCircle } from 'lucide-react';
+import { api, download } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { emptyQuestion, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
@@ -160,6 +160,20 @@ export default function ExamBuilder() {
     nav(`/exams/${r.id}`);
   };
   const idx = STEPS.indexOf(step);
+  // Tải tờ đề theo mẫu của trường (kèm hướng dẫn chấm & đáp án do AI sinh).
+  const exportPaper = async (format) => {
+    if (!(await saveAll())) return;
+    const safe = (info.title || 'de-thi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'de-thi';
+    toast.info(t('exams.downloadHint'));
+    try {
+      const h = await download(`/exams/${id}/export?format=${format}`, `${safe}.${format}`);
+      const keyError = h.get('X-Answer-Key-Error');
+      if (keyError === 'AI_NOT_ALLOWED') toast.info(t('exams.answerKeyNoAi'));
+      else if (keyError) toast.error(t('exams.answerKeyFailed', { reason: errText({ code: keyError }) }));
+    } catch (e) {
+      toast.error(errText(e));
+    }
+  };
 
   return (
     <div className="stack">
@@ -269,7 +283,15 @@ export default function ExamBuilder() {
         {idx < STEPS.length - 1 ? (
           <AsyncButton className="btn btn-primary" onClick={() => goStep(STEPS[idx + 1])}>{t('common.continue')}</AsyncButton>
         ) : (
-          <AsyncButton className="btn btn-primary" onClick={async () => (await saveAll()) && toast.success(t('common.saved'))} disabled={readOnly}>{t('common.save')}</AsyncButton>
+          <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+            {can('exam.manage') && (
+              <>
+                <AsyncButton className="btn btn-soft" onClick={() => exportPaper('pdf')} disabled={!items.length}><FileDown size={16} /> {t('exams.downloadPdf')}</AsyncButton>
+                <AsyncButton className="btn btn-soft" onClick={() => exportPaper('docx')} disabled={!items.length}><FileText size={16} /> {t('exams.downloadDocx')}</AsyncButton>
+              </>
+            )}
+            <AsyncButton className="btn btn-primary" onClick={async () => (await saveAll()) && toast.success(t('common.saved'))} disabled={readOnly}>{t('common.save')}</AsyncButton>
+          </div>
         )}
       </div>
       <AssignModal open={assignOpen} examId={id} onClose={() => setAssignOpen(false)} onDone={() => { setAssignOpen(false); nav('/assignments'); }} />

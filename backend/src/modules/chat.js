@@ -30,7 +30,7 @@ function checkRate(accountId) {
 
 async function requireMember(roomId, accountId, { moderator = false } = {}) {
   const { rows } = await query(
-    `SELECT role FROM chat_members WHERE room_id=$1 AND account_id=$2 AND left_at IS NULL`,
+    `SELECT role, joined_seq FROM chat_members WHERE room_id=$1 AND account_id=$2 AND left_at IS NULL`,
     [roomId, accountId],
   );
   if (!rows[0]) throw forbidden('CHAT_NOT_MEMBER');

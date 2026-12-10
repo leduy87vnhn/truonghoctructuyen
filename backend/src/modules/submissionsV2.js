@@ -1,0 +1,182 @@
+// Chấm bài v2 cho giáo viên: hàng chờ, xem bài nộp (câu trả lời + ảnh), chấm tay, AI chấm, duyệt điểm AI.
+// Điểm chốt tự ghi vào bảng điểm của lớp và thông báo cho học sinh, phụ huynh.
+import { Router } from 'express';
+import { z } from 'zod';
+import { query, tx } from '../db/pool.js';
+import { badRequest, conflict, notFound, validate } from '../lib/http.js';
+import { requirePerm } from '../middleware/auth.js';
+import { getAccessibleClass } from '../lib/access.js';
+import { withAiQuota } from '../lib/subscriptionPolicy.js';
+import { aiGradeSubmission, finalizeGrade, latestQuestionScores, latestVersion, loadSubmission, versionDetail, versionQuestions } from '../lib/submissions.js';
+
+const r = Router();
+const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
+
+async function ownedAssignment(req, id, { manage = false } = {}) {
+  const a = (await query(
+    `SELECT a.*, sc.physical_class_id FROM assignments a JOIN subject_classes sc ON sc.id = a.subject_class_id WHERE a.id = $1 AND a.workspace_id = $2`,
+    [id, req.ws.id],
+  )).rows[0];
+  if (!a) throw notFound('ASSIGNMENT_NOT_FOUND');
+  await getAccessibleClass(req, a.physical_class_id, { manage });
+  return a;
+}
+
+async function ownedSubmission(req, id, { manage = false } = {}) {
+  const sub = await loadSubmission({ query }, id);
+  if (sub.workspace_id !== req.ws.id) throw notFound('SUBMISSION_NOT_FOUND');
+  await getAccessibleClass(req, sub.class_id, { manage });
+  return sub;
+}
+
+// Hàng chờ chấm: bài giao còn bài nộp chưa chốt điểm.
+r.get('/grading/queue', async (req, res) => {
+  const { rows } = await query(
+    `SELECT a.id, a.title, a.due_at, a.status, c.id class_id, c.name class_name, c.color class_color,
+            count(ar.id)::int assigned,
+            count(s.id) FILTER (WHERE s.status = 'submitted')::int pending,
+            count(s.id) FILTER (WHERE s.status = 'ai_processing')::int ai_processing,
+            count(s.id) FILTER (WHERE s.status = 'ai_suggested')::int review,
+            count(s.id) FILTER (WHERE s.status = 'graded')::int graded
+       FROM assignments a
+       JOIN subject_classes sc ON sc.id = a.subject_class_id
+       JOIN classes c ON c.id = sc.physical_class_id
+       JOIN assignment_recipients ar ON ar.assignment_id = a.id
+       LEFT JOIN submissions s ON s.recipient_id = ar.id
+      WHERE a.workspace_id = $1 AND a.status IN ('PUBLISHED','CLOSED')
+        AND (EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = $2) OR $3::boolean)
+      GROUP BY a.id, c.id
+      ORDER BY count(s.id) FILTER (WHERE s.status IN ('submitted','ai_suggested')) DESC, a.due_at NULLS LAST, a.created_at DESC
+      LIMIT 200`,
+    [req.ws.id, req.user.id, req.can('class.view_all')],
+  );
+  res.json(rows);
+});
+
+// Danh sách bài nộp của một bài giao.
+r.get('/assignments/:id/submissions', async (req, res) => {
+  const a = await ownedAssignment(req, req.params.id);
+  const { rows } = await query(
+    `SELECT s.id, s.status, s.current_revision, s.submitted_at, s.is_late, s.auto_score, s.final_score, s.max_score, s.ai_error,
+            st.id student_id, st.full_name, st.student_code, (st.user_id IS NOT NULL) has_account, ar.status recipient_status,
+            (SELECT count(*)::int FROM submission_versions sv JOIN submission_attachments sa ON sa.submission_version_id = sv.id
+              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS photo_count,
+            (SELECT u.account_type FROM submission_versions sv JOIN users u ON u.id = sv.submitted_by
+              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS submitted_by_type
+       FROM assignment_recipients ar
+       JOIN class_enrollments e ON e.id = ar.enrollment_id
+       JOIN students st ON st.id = e.student_id
+       LEFT JOIN submissions s ON s.recipient_id = ar.id
+      WHERE ar.assignment_id = $1
+      ORDER BY CASE s.status WHEN 'ai_suggested' THEN 0 WHEN 'submitted' THEN 1 WHEN 'ai_processing' THEN 2 WHEN 'graded' THEN 3 ELSE 4 END, st.full_name`,
+    [a.id],
+  );
+  res.json({ assignment: { id: a.id, title: a.title, status: a.status, due_at: a.due_at, class_id: a.physical_class_id }, submissions: rows });
+});
+
+// Chi tiết bài nộp để chấm (giáo viên thấy đáp án, hướng dẫn chấm, đề xuất AI).
+r.get('/submissions/:id', async (req, res) => {
+  const sub = await ownedSubmission(req, req.params.id);
+  const version = await latestVersion({ query }, sub.id);
+  const [detail, questions, scores, siblings] = await Promise.all([
+    versionDetail({ query }, version),
+    versionQuestions({ query }, sub.assigned_version_id),
+    version ? latestQuestionScores({ query }, version.id) : {},
+    query(
+      `SELECT s.id FROM submissions s JOIN assignment_recipients ar ON ar.id = s.recipient_id JOIN class_enrollments e ON e.id = ar.enrollment_id
+         JOIN students st ON st.id = e.student_id
+        WHERE s.assignment_id = $1 AND s.current_revision > 0 ORDER BY st.full_name`,
+      [sub.assignment_id],
+    ),
+  ]);
+  const answers = new Map((detail?.answers || []).map((a) => [a.questionId, a.content]));
+  const ids = siblings.rows.map((x) => x.id);
+  const idx = ids.indexOf(sub.id);
+  res.json({
+    submission: {
+      id: sub.id, status: sub.status, current_revision: sub.current_revision, submitted_at: sub.submitted_at, is_late: sub.is_late,
+      auto_score: sub.auto_score, final_score: sub.final_score, max_score: sub.max_score, teacher_comment: sub.teacher_comment, ai_error: sub.ai_error,
+      graded_at: sub.graded_at,
+    },
+    student: { id: sub.enrolled_student_id, full_name: sub.student_name, student_code: sub.student_code },
+    assignment: { id: sub.assignment_id, title: sub.assignment_title, due_at: sub.due_at, class_id: sub.class_id },
+    version: detail,
+    questions: questions.map((q) => ({
+      id: q.id, ordinal: q.ordinal, content: q.content, max_points: q.max_points, answer_key: q.answer_key, rubric: q.rubric,
+      answer: answers.has(q.id) ? answers.get(q.id) : null,
+      scores: scores[q.id] || {},
+    })),
+    prev_id: idx > 0 ? ids[idx - 1] : null,
+    next_id: idx >= 0 && idx < ids.length - 1 ? ids[idx + 1] : null,
+  });
+});
+
+const gradeSchema = z.object({
+  scores: z.array(z.object({ questionId: z.string().uuid(), score: z.number().min(0), feedback: z.string().max(3000).nullish() })).max(200).default([]),
+  comment: z.string().max(5000).nullish(),
+  acceptAi: z.boolean().default(false),
+  expectedRevision: z.number().int().positive().nullish(),
+});
+
+// Giáo viên chấm / duyệt điểm → điểm chính thức, tự lên bảng điểm, thông báo học sinh + phụ huynh.
+r.put('/submissions/:id/grade', requirePerm('grade.update'), async (req, res) => {
+  await ownedSubmission(req, req.params.id, { manage: true });
+  const d = validate(gradeSchema, req.body);
+  const out = await tx((c) => finalizeGrade(c, {
+    submissionId: req.params.id, scores: d.scores, userId: req.user.id, comment: d.comment, acceptAi: d.acceptAi, expectedRevision: d.expectedRevision ?? null,
+  }));
+  res.json(out);
+});
+
+// Trừ 1 lượt AI theo loại bài (có ảnh → GRADE_VISION) rồi chấm; chấm lỗi thì hoàn lại lượt.
+async function aiGradeWithQuota(user, sub, locale) {
+  const version = await latestVersion({ query }, sub.id);
+  const photos = version ? Number((await query(`SELECT count(*) n FROM submission_attachments WHERE submission_version_id = $1`, [version.id])).rows[0].n) : 0;
+  return withAiQuota({ query }, { accountId: user.id, capability: photos ? 'GRADE_VISION' : 'GRADE_TEXT' },
+    (route) => aiGradeSubmission({ query }, { submissionId: sub.id, route, locale }));
+}
+
+// AI chấm một bài (đọc cả ảnh bài làm). Kết quả là đề xuất để giáo viên duyệt.
+r.post('/submissions/:id/ai-grade', requirePerm('grade.update', 'ai.use'), async (req, res) => {
+  const sub = await ownedSubmission(req, req.params.id, { manage: true });
+  if (sub.status === 'ai_processing') throw conflict('AI_IN_PROGRESS');
+  if (!Number(sub.current_revision)) throw badRequest('NOT_SUBMITTED');
+  const out = await aiGradeWithQuota(req.user, sub, localeOf(req));
+  res.json(out);
+});
+
+// AI chấm tất cả bài đã nộp chưa chấm (chạy nền). Giáo viên theo dõi ở danh sách bài nộp.
+r.post('/assignments/:id/ai-grade-all', requirePerm('grade.update', 'ai.use'), async (req, res) => {
+  const a = await ownedAssignment(req, req.params.id, { manage: true });
+  const { rows } = await query(`SELECT id FROM submissions WHERE assignment_id = $1 AND status = 'submitted' AND current_revision > 0`, [a.id]);
+  const user = req.user;
+  const locale = localeOf(req);
+  (async () => {
+    for (const row of rows) {
+      try {
+        const sub = await loadSubmission({ query }, row.id);
+        await aiGradeWithQuota(user, sub, locale);
+      } catch (err) {
+        console.error('[AI grade-all]', row.id, err.code || err.message);
+      }
+    }
+  })();
+  res.status(202).json({ queued: rows.length });
+});
+
+// Duyệt hàng loạt điểm AI đề xuất (giáo viên đã xem) → điểm chính thức.
+r.post('/assignments/:id/approve-ai', requirePerm('grade.update'), async (req, res) => {
+  const a = await ownedAssignment(req, req.params.id, { manage: true });
+  const d = validate(z.object({ submissionIds: z.array(z.string().uuid()).max(2000).optional() }), req.body || {});
+  const { rows } = await query(
+    `SELECT id FROM submissions WHERE assignment_id = $1 AND status = 'ai_suggested' AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))`,
+    [a.id, d.submissionIds || null],
+  );
+  const results = [];
+  for (const row of rows) {
+    results.push({ id: row.id, ...(await tx((c) => finalizeGrade(c, { submissionId: row.id, userId: req.user.id, acceptAi: true }))) });
+  }
+  res.json({ approved: results.length, results });
+});
+
+export default r;

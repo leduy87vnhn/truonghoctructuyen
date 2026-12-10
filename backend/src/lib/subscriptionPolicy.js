@@ -46,7 +46,33 @@ export async function consumeAiQuota(db, { accountId, capability, units = 1 }) {
     [accountId, capability, period, units, policy.quota_units],
   );
   if (!rows[0]) throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
-  return policy;
+  return { ...policy, quota: { accountId, capability, period, units } };
+}
+
+/** Hoàn lại lượt đã trừ bởi consumeAiQuota (dùng khi gọi AI thất bại). Không bao giờ ném lỗi. */
+export async function refundAiQuota(db, route) {
+  const q = route?.quota;
+  if (!q) return;
+  try {
+    await db.query(
+      `UPDATE ai_usage_counters SET used=GREATEST(used-$4,0),row_version=row_version+1
+        WHERE account_id=$1 AND capability=$2 AND period_key=$3`,
+      [q.accountId, q.capability, q.period, q.units],
+    );
+  } catch (err) {
+    console.error('[AI quota] refund failed', q, err?.message);
+  }
+}
+
+/** Trừ 1 lượt, chạy lệnh AI; nếu lệnh thất bại thì hoàn lại lượt rồi ném lỗi tiếp. */
+export async function withAiQuota(db, { accountId, capability, units = 1 }, run) {
+  const route = await consumeAiQuota(db, { accountId, capability, units });
+  try {
+    return await run(route);
+  } catch (err) {
+    await refundAiQuota(db, route);
+    throw err;
+  }
 }
 
 export async function settleAiQuota(db, jobId, actualUnits = 1) {

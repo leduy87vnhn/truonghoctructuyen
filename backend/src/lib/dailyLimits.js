@@ -35,3 +35,15 @@ export async function listDailyLimits(environmentMaximums) {
   const { rows } = await query(`SELECT l.*,COALESCE(u.used,0)::bigint used FROM system_daily_limits l LEFT JOIN system_daily_usage u ON u.channel=l.channel AND u.category=l.category AND u.usage_date=CURRENT_DATE ORDER BY l.channel,l.category`);
   return rows.map(row => ({ ...row, used: Number(row.used), environmentMaximum: environmentMaximums[row.channel] || 0, effectiveLimit: effectiveLimit(row.daily_limit, environmentMaximums[row.channel] || 0) }));
 }
+
+/** Hoàn lại lượt đã giữ bởi reserveDailyUsage (vd. gọi OpenAI thất bại). Không bao giờ ném lỗi. */
+export async function releaseDailyUsage({ channel, category, amount = 1, environmentMaximum = 0 }) {
+  const key = normalizeCategory(category);
+  try {
+    await query(`UPDATE system_daily_usage SET used=GREATEST(used-$3,0),updated_at=now()
+      WHERE channel=$1 AND usage_date=CURRENT_DATE AND (category=$2 OR ($4 AND category='__TOTAL__'))`,
+      [channel, key, amount, Number(environmentMaximum) > 0]);
+  } catch (err) {
+    console.error('[daily usage] release failed', channel, key, err?.message);
+  }
+}

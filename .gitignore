@@ -61,3 +61,4 @@ screenshots/
 Thumbs.db
 desktop.ini
 .claude/
+tools/e2e/last-run.json
