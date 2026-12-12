@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileSpreadsheet, MoreVertical, Pencil, Plus, Trash2, Upload, Users } from 'lucide-react';
+import { Download, FileSpreadsheet, Link2, MoreVertical, Pencil, Plus, Trash2, Upload, UserCheck, Users } from 'lucide-react';
 import { api, download } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Avatar, Badge, Empty, ErrorBox, Field, fmtScore, Modal, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
+import LinkAccountDialog from './LinkAccountDialog.jsx';
 
 function StudentForm({ open, onClose, classId, student, onSaved }) {
   const { t } = useTranslation();
@@ -92,6 +93,13 @@ export default function ClassStudents({ cls, reloadClass }) {
     }
   };
   const commitImport=async()=>{try{const r=await api.post(`/classes/${cls.id}/students/imports/${importPreview.batchId}/commit`,{previewHash:importPreview.previewHash});toast.success(t('students.imported',r));setImportPreview(null);setImportOpen(false);reload();reloadClass();}catch(e){toast.error(errText(e));}};
+  const guardians = useApi(`/classes/${cls.id}/guardians`);
+  const [linking, setLinking] = useState(null);
+  const guardiansOf = (sid) => (guardians.data || []).filter((g) => g.student_id === sid);
+  const cancelLink = async (requestId) => {
+    try { await api.post(`/classes/${cls.id}/link-requests/${requestId}/cancel`); toast.success('Đã huỷ lời mời.'); reload(); guardians.reload(); }
+    catch (e) { toast.error(errText(e)); }
+  };
   const remove = async (s) => {
     if (!(await confirm({ message: t('students.removeConfirm', { name: s.full_name }), danger: true }))) return;
     await api.del(`/classes/${cls.id}/students/${s.id}`);
@@ -119,7 +127,24 @@ export default function ClassStudents({ cls, reloadClass }) {
                 <div className="small muted">
                   {s.student_code}
                   {s.absent_count > 0 && ` · ${t('students.absentN', { n: s.absent_count })}`}
-                  {s.has_account && <> · <Badge tone="green">{t('students.hasAccount')}</Badge></>}
+                  {s.has_account
+                    ? <> · <Badge tone="green" title={s.account_name || ''}>{t('students.hasAccount')}</Badge></>
+                    : s.pending_link
+                      ? <> · <Badge tone="yellow">Chờ HS xác nhận: {s.pending_link.account_name}</Badge>{canEdit && <button className="btn btn-ghost btn-sm" style={{ minHeight: 24, padding: '0 6px' }} onClick={() => cancelLink(s.pending_link.id)}>Huỷ</button>}</>
+                      : <> · <Badge tone="gray">Chưa có tài khoản</Badge></>}
+                </div>
+                <div className="row-wrap xs" style={{ gap: 6, marginTop: 4 }}>
+                  <span className="muted">Phụ huynh:</span>
+                  {guardiansOf(s.id).length === 0 && <span className="muted">chưa có</span>}
+                  {guardiansOf(s.id).map((g) => (
+                    <span key={g.id} style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
+                      <b>{g.guardian_name}</b>{g.relationship ? <span className="muted">({g.relationship})</span> : null}
+                      {g.status === 'PENDING' ? <Badge tone="yellow">Chờ duyệt</Badge>
+                        : g.has_account ? <Badge tone="green">Có tài khoản</Badge>
+                        : g.pending_link_id ? <><Badge tone="yellow">Chờ PH xác nhận{g.pending_account_name ? `: ${g.pending_account_name}` : ''}</Badge>{canEdit && <button className="btn btn-ghost btn-sm" style={{ minHeight: 22, padding: '0 6px' }} onClick={() => cancelLink(g.pending_link_id)}>Huỷ</button>}</>
+                        : <Badge tone="gray">Chưa có tài khoản</Badge>}
+                    </span>
+                  ))}
                 </div>
               </div>
               <div className="center" style={{ minWidth: 48 }}>
@@ -132,6 +157,8 @@ export default function ClassStudents({ cls, reloadClass }) {
                   {menu === s.id && (
                     <div className="menu" onMouseLeave={() => setMenu(null)}>
                       <button onClick={() => { setMenu(null); setForm(s); }}><Pencil size={16} /> {t('common.edit')}</button>
+                      {!s.has_account && <button onClick={() => { setMenu(null); setLinking({ mode: 'student', student: s }); }}><UserCheck size={16} /> Gán tài khoản học sinh</button>}
+                      <button onClick={() => { setMenu(null); setLinking({ mode: 'guardian', student: s, guardians: guardiansOf(s.id) }); }}><Link2 size={16} /> Gán tài khoản phụ huynh</button>
                       <button onClick={() => { setMenu(null); remove(s); }} style={{ color: 'var(--red)' }}><Trash2 size={16} /> {t('students.remove')}</button>
                     </div>
                   )}
@@ -142,6 +169,7 @@ export default function ClassStudents({ cls, reloadClass }) {
         </div>
       )}
 
+      <LinkAccountDialog cls={cls} target={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); reload(); guardians.reload(); }} />
       <StudentForm open={!!form} onClose={() => setForm(null)} classId={cls.id} student={form === 'new' ? null : form} onSaved={() => { setForm(null); reload(); reloadClass(); }} />
 
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title={t('students.importExcel')}>

@@ -642,7 +642,7 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
   color: var(--green);
 }
 
-.badge {
+.badge-count {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
   background: var(--pink); color: #fff; font-size: 0.7rem; font-weight: 700;

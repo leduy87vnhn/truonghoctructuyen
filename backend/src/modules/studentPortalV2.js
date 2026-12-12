@@ -3,9 +3,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
-import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
+import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
 import { assertCanSubmit, latestVersion, learnerResult, loadSubmission, publicQuestion, submitRevision, versionDetail, versionQuestions } from '../lib/submissions.js';
+import { audit } from '../lib/util.js';
+import { syncChatForStudents } from '../lib/learning.js';
+import { createNotification } from '../lib/notifyChannels.js';
 
 const r = Router();
 const studentOnly = (req) => { if (req.user.accountType !== 'student') throw forbidden('STUDENT_ONLY'); };
@@ -117,6 +120,65 @@ r.post('/portal/submissions/:id/versions', async (req, res) => {
 });
 
 // Điểm theo kỳ đã công bố (bảng điểm chính thức).
+// ===== Lời mời gán tài khoản học sinh vào hồ sơ học sinh của lớp (do giáo viên gửi) =====
+r.get('/portal/link-requests', async (req, res) => {
+  if (req.user.accountType !== 'student') return res.json([]);
+  const { rows } = await query(
+    `SELECT lr.id, lr.created_at, s.full_name AS student_name, s.student_code, w.name AS workspace_name, cu.full_name AS teacher_name,
+            (SELECT string_agg(c.name, ', ') FROM class_enrollments e JOIN classes c ON c.id = e.class_id WHERE e.student_id = s.id AND e.status = 'active') AS classes
+       FROM account_link_requests lr
+       JOIN students s ON s.person_id = lr.target_person_id AND s.workspace_id = lr.workspace_id
+       JOIN workspaces w ON w.id = lr.workspace_id
+       LEFT JOIN users cu ON cu.id = lr.created_by
+      WHERE lr.requester_id = $1 AND lr.status = 'PENDING' AND lr.initiated_by = 'STAFF'
+      ORDER BY lr.created_at DESC`,
+    [req.user.id],
+  );
+  res.json(rows);
+});
+
+r.post('/portal/link-requests/:id/decision', async (req, res) => {
+  if (req.user.accountType !== 'student') throw forbidden('STUDENT_ONLY');
+  const d = validate(z.object({ decision: z.enum(['accept', 'reject']) }), req.body);
+  const out = await tx(async (c) => {
+    const lr = (await c.query(
+      `SELECT * FROM account_link_requests WHERE id = $1 AND requester_id = $2 AND initiated_by = 'STAFF' FOR UPDATE`,
+      [req.params.id, req.user.id],
+    )).rows[0];
+    if (!lr) throw notFound('LINK_REQUEST_NOT_FOUND');
+    if (lr.status !== 'PENDING') throw conflict('LINK_REQUEST_TERMINAL');
+    const st = (await c.query(`SELECT * FROM students WHERE person_id = $1 AND workspace_id = $2 FOR UPDATE`, [lr.target_person_id, lr.workspace_id])).rows[0];
+    if (!st) throw notFound('STUDENT_NOT_FOUND');
+    if (d.decision === 'accept') {
+      if (st.user_id && st.user_id !== req.user.id) throw conflict('STUDENT_ALREADY_LINKED', 'Hồ sơ học sinh này đã có tài khoản khác');
+      const other = (await c.query(`SELECT 1 FROM students WHERE workspace_id = $1 AND user_id = $2 AND id <> $3`, [lr.workspace_id, req.user.id, st.id])).rows[0];
+      if (other) throw conflict('ACCOUNT_ALREADY_LINKED', 'Tài khoản của bạn đã gắn với một hồ sơ học sinh khác ở trường/lớp này — hãy báo giáo viên');
+      await c.query(`UPDATE students SET user_id = $2 WHERE id = $1`, [st.id, req.user.id]);
+      const role = await c.query(`SELECT id FROM roles WHERE key = 'student' AND workspace_id IS NULL`);
+      await c.query(
+        `INSERT INTO workspace_members(workspace_id, user_id, role_id, status, joined_at) VALUES ($1,$2,$3,'active',now())
+         ON CONFLICT (workspace_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`,
+        [lr.workspace_id, req.user.id, role.rows[0].id],
+      );
+      await syncChatForStudents(c, [st.id]);
+    }
+    const status = d.decision === 'accept' ? 'APPROVED' : 'REJECTED';
+    await c.query(
+      `UPDATE account_link_requests SET status = $2, decided_by = $3, decided_at = now(), row_version = row_version + 1, updated_at = now() WHERE id = $1`,
+      [lr.id, status, req.user.id],
+    );
+    if (lr.created_by) {
+      await createNotification(c, {
+        userId: lr.created_by, workspaceId: lr.workspace_id, type: 'student_link', link: '/classes', category: 'LEARNING',
+        title: `${st.full_name} đã ${d.decision === 'accept' ? 'xác nhận' : 'từ chối'} liên kết tài khoản học sinh`,
+      });
+    }
+    await audit(c, { workspaceId: lr.workspace_id, userId: req.user.id, action: `student.link_${d.decision}`, entity: 'student', entityId: st.id });
+    return { status };
+  });
+  res.json(out);
+});
+
 r.get('/portal/grades', async (req, res) => {
   studentOnly(req);
   const { rows } = await query(

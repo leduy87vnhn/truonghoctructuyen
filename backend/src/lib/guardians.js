@@ -1,6 +1,6 @@
 // Nghiệp vụ phụ huynh: hồ sơ phụ huynh (person + guardian_profile), quan hệ với học sinh,
 // và liên kết hồ sơ phụ huynh do giáo viên nhập với tài khoản phụ huynh tự đăng ký.
-import { conflict, notFound } from './http.js';
+import { badRequest, conflict, HttpError, notFound } from './http.js';
 import { normalizeEmail, normalizePhone } from './identity.js';
 import { syncChatForStudents } from './learning.js';
 
@@ -104,4 +104,44 @@ export async function findParentAccount(db, contact) {
     [email, phone],
   );
   return rows[0] || null;
+}
+
+/** Tài khoản đang hoạt động có email / SĐT đăng nhập khớp chính xác (mọi loại tài khoản). */
+export async function findAccountByContact(db, contact) {
+  const value = String(contact || '').trim();
+  const email = value.includes('@') ? normalizeEmail(value) : null;
+  const phone = email ? null : normalizePhone(value);
+  if (!email && !phone) return null;
+  const { rows } = await db.query(
+    `SELECT id, full_name, email, phone, person_id, account_type, status FROM users
+      WHERE status = 'active' AND (($1::text IS NOT NULL AND email = $1) OR ($2::text IS NOT NULL AND phone = $2))`,
+    [email, phone],
+  );
+  return rows[0] || null;
+}
+
+const ACCOUNT_LABEL = { teacher: 'giáo viên', student: 'học sinh', parent: 'phụ huynh' };
+
+/**
+ * Tìm tài khoản để gán vào hồ sơ học sinh / phụ huynh của lớp. Chỉ khớp CHÍNH XÁC email hoặc SĐT,
+ * và chỉ nhận đúng loại tài khoản: hồ sơ học sinh ← tài khoản học sinh; hồ sơ phụ huynh ← tài khoản phụ huynh.
+ */
+export async function accountForLink(db, contact, expectedType) {
+  const account = await findAccountByContact(db, contact);
+  if (!account) throw notFound('ACCOUNT_NOT_FOUND', 'Không có tài khoản nào dùng email / số điện thoại này');
+  if (account.account_type !== expectedType) {
+    throw badRequest('ACCOUNT_TYPE_MISMATCH', `Đây là tài khoản ${ACCOUNT_LABEL[account.account_type] || account.account_type}, chỉ tài khoản ${ACCOUNT_LABEL[expectedType]} mới gán được vào hồ sơ ${ACCOUNT_LABEL[expectedType]}`);
+  }
+  return account;
+}
+
+// Giới hạn tra cứu tài khoản theo email/SĐT (chống dò tài khoản): 30 lần / 10 phút / người.
+const lookups = new Map();
+export function checkLookupRate(userId, limit = 30, windowMs = 10 * 60 * 1000) {
+  const now = Date.now();
+  const list = (lookups.get(userId) || []).filter((t) => now - t < windowMs);
+  if (list.length >= limit) {
+    throw new HttpError(429, 'TOO_MANY_LOOKUPS', 'Bạn tra cứu tài khoản quá nhiều lần, vui lòng thử lại sau ít phút');
+  }
+  list.push(now); lookups.set(userId, list);
 }

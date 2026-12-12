@@ -11,6 +11,7 @@ import { notifyClassTeachers } from '../lib/learning.js';
 import { submitRevision } from '../lib/submissions.js';
 import { ASSIGNMENT_GRADES, ASSIGNMENT_LIST, ORDER_ASSIGNMENTS, learnerAssignmentDetail } from './studentPortalV2.js';
 import { createNotification } from '../lib/notifyChannels.js';
+import { audit } from '../lib/util.js';
 
 const r = Router();
 const parentOnly = (req) => { if (req.user.accountType !== 'parent') throw forbidden('PARENT_ONLY'); };
@@ -203,6 +204,7 @@ r.post('/link-requests/:id/decision', async (req, res) => {
       `UPDATE account_link_requests SET status = $2, decided_by = $3, decided_at = now(), row_version = row_version + 1, updated_at = now() WHERE id = $1`,
       [lr.id, status, req.user.id],
     );
+    await audit(c, { workspaceId: lr.workspace_id, userId: req.user.id, action: `guardian.link_${d.decision}`, entity: 'person', entityId: lr.target_person_id });
     if (lr.created_by) {
       await createNotification(c, {
         userId: lr.created_by, workspaceId: lr.workspace_id, type: 'guardian_link', link: '/classes', category: 'LEARNING',

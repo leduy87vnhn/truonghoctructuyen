@@ -9,7 +9,7 @@ import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
 import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
 import { enrollmentAverages, ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
-import { findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
+import { accountForLink, checkLookupRate, findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
 import { createNotification } from '../lib/notifyChannels.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
@@ -279,6 +279,11 @@ router.get('/:id/students', async (req, res) => {
   const cls = await getAccessibleClass(req, req.params.id);
   const { rows } = await query(
     `SELECT s.*, (s.user_id IS NOT NULL) AS has_account, e.enrolled_at, e.id AS enrollment_id,
+            (SELECT u.full_name FROM users u WHERE u.id = s.user_id) AS account_name,
+            (SELECT json_build_object('id', lr.id, 'account_name', u.full_name, 'created_at', lr.created_at)
+               FROM account_link_requests lr JOIN users u ON u.id = lr.requester_id
+              WHERE lr.target_person_id = s.person_id AND lr.status = 'PENDING' AND lr.initiated_by = 'STAFF'
+              ORDER BY lr.created_at DESC LIMIT 1) AS pending_link,
             (SELECT round(sum(g.score / gi.max_score * 10 * gi.weight) / NULLIF(sum(gi.weight),0), 2)
                FROM grades g JOIN grade_items gi ON gi.id = g.grade_item_id
               WHERE gi.class_id = $1 AND g.student_id = s.id AND g.score IS NOT NULL) AS average,
@@ -448,6 +453,7 @@ router.get('/:id/guardians', async (req, res) => {
             (SELECT display_value FROM person_contacts pc WHERE pc.person_id = p.id AND pc.kind = 'phone' AND pc.revoked_at IS NULL ORDER BY pc.created_at LIMIT 1) AS phone,
             (SELECT display_value FROM person_contacts pc WHERE pc.person_id = p.id AND pc.kind = 'email' AND pc.revoked_at IS NULL ORDER BY pc.created_at LIMIT 1) AS email,
             (SELECT lr.id FROM account_link_requests lr WHERE lr.target_person_id = p.id AND lr.status = 'PENDING' ORDER BY lr.created_at DESC LIMIT 1) AS pending_link_id,
+            (SELECT pu.full_name FROM account_link_requests lr JOIN users pu ON pu.id = lr.requester_id WHERE lr.target_person_id = p.id AND lr.status = 'PENDING' ORDER BY lr.created_at DESC LIMIT 1) AS pending_account_name,
             ru.full_name AS requested_by_name
        FROM class_enrollments e
        JOIN students s ON s.id = e.student_id
@@ -608,8 +614,8 @@ router.post('/:id/guardians/:relationId/link-account', requirePerm('student.mana
     const r = await classGuardianRelation(c, cls.id, req.params.relationId);
     const linked = await c.query(`SELECT 1 FROM users WHERE person_id = $1`, [r.guardian_id]);
     if (linked.rows[0]) throw conflict('PERSON_ALREADY_LINKED');
-    const account = await findParentAccount(c, d.contact);
-    if (!account) throw notFound('PARENT_ACCOUNT_NOT_FOUND', 'No parent account with this email/phone');
+    checkLookupRate(req.user.id);
+    const account = await accountForLink(c, d.contact, 'parent');
     await c.query(
       `UPDATE account_link_requests SET status = 'CANCELLED', updated_at = now() WHERE target_person_id = $1 AND status = 'PENDING'`,
       [r.guardian_id],
@@ -624,9 +630,105 @@ router.post('/:id/guardians/:relationId/link-account', requirePerm('student.mana
       title: `Xác nhận liên kết phụ huynh của ${r.student_name}`,
       body: `Giáo viên lớp ${cls.name} muốn liên kết tài khoản của bạn với hồ sơ phụ huynh "${guardian?.full_name}". Mở "Lớp của con" để xác nhận.`,
     });
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'guardian.link_request', entity: 'person', entityId: r.guardian_id, data: { accountId: account.id, classId: cls.id } });
     return { id: lr.id, status: lr.status, account: { id: account.id, full_name: account.full_name } };
   });
   res.status(201).json(out);
+});
+
+/** Học sinh đang học trong lớp (kèm person_id) — để gán tài khoản. */
+async function classStudent(db, classId, studentId) {
+  const { rows } = await db.query(
+    `SELECT s.* FROM class_enrollments e JOIN students s ON s.id = e.student_id
+      WHERE e.class_id = $1 AND s.id = $2 AND e.status = 'active' FOR UPDATE OF s`,
+    [classId, studentId],
+  );
+  if (!rows[0]) throw notFound('STUDENT_NOT_IN_CLASS');
+  return rows[0];
+}
+
+// Trường hợp học sinh CHƯA có hồ sơ phụ huynh (hoặc thêm phụ huynh mới): giáo viên tìm tài khoản phụ huynh thật
+// theo email/SĐT → tạo hồ sơ phụ huynh cho học sinh và gửi lời mời; phụ huynh xác nhận thì mới liên kết.
+router.post('/:id/students/:studentId/guardians/link-account', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const d = validate(z.object({
+    contact: z.string().trim().min(3).max(200),
+    relationship: z.string().trim().max(50).nullish(),
+    guardianName: z.string().trim().max(120).nullish(),
+  }), req.body);
+  checkLookupRate(req.user.id);
+  const out = await tx(async (c) => {
+    const st = await classStudent(c, cls.id, req.params.studentId);
+    const account = await accountForLink(c, d.contact, 'parent');
+    const already = await c.query(
+      `SELECT 1 FROM student_guardians WHERE student_id = $1 AND guardian_id = $2 AND status IN ('PENDING','ACTIVE')`,
+      [st.id, account.person_id],
+    );
+    if (already.rows[0]) throw conflict('ALREADY_GUARDIAN', 'Tài khoản này đã là phụ huynh của học sinh');
+    const pending = await c.query(
+      `SELECT 1 FROM account_link_requests lr JOIN student_guardians sg ON sg.guardian_id = lr.target_person_id
+        WHERE lr.requester_id = $1 AND lr.status = 'PENDING' AND sg.student_id = $2 AND sg.status IN ('PENDING','ACTIVE')`,
+      [account.id, st.id],
+    );
+    if (pending.rows[0]) throw conflict('LINK_ALREADY_PENDING', 'Đã gửi lời mời cho tài khoản này, đang chờ phụ huynh xác nhận');
+    // Hồ sơ phụ huynh mới (chưa có tài khoản) gắn với học sinh; tài khoản chỉ được gắn khi phụ huynh xác nhận.
+    const person = (await c.query(`INSERT INTO persons(full_name, origin_workspace_id) VALUES ($1,$2) RETURNING id`, [d.guardianName || account.full_name, req.ws.id])).rows[0];
+    await linkGuardianToStudent(c, { workspaceId: req.ws.id, studentId: st.id, guardianPersonId: person.id, relationship: d.relationship || 'Phụ huynh', status: 'ACTIVE', source: 'MANUAL', approvedBy: req.user.id });
+    const lr = (await c.query(
+      `INSERT INTO account_link_requests(requester_id, target_person_id, workspace_id, initiated_by, created_by) VALUES ($1,$2,$3,'STAFF',$4) RETURNING *`,
+      [account.id, person.id, req.ws.id, req.user.id],
+    )).rows[0];
+    await createNotification(c, {
+      userId: account.id, workspaceId: req.ws.id, type: 'guardian_link', link: '/s/classes', category: 'LEARNING',
+      title: `Xác nhận làm phụ huynh của ${st.full_name}`,
+      body: `Giáo viên lớp ${cls.name} muốn gán tài khoản của bạn làm phụ huynh (${d.relationship || 'Phụ huynh'}) của học sinh ${st.full_name}. Mở "Lớp của con" để xác nhận.`,
+    });
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'guardian.link_request_new', entity: 'student', entityId: st.id, data: { accountId: account.id, classId: cls.id, personId: person.id } });
+    return { id: lr.id, status: lr.status, account: { id: account.id, full_name: account.full_name } };
+  });
+  res.status(201).json(out);
+});
+
+// Gán tài khoản HỌC SINH thật vào hồ sơ học sinh của lớp; học sinh xác nhận thì mới có hiệu lực.
+router.post('/:id/students/:studentId/link-account', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const d = validate(z.object({ contact: z.string().trim().min(3).max(200) }), req.body);
+  checkLookupRate(req.user.id);
+  const out = await tx(async (c) => {
+    const st = await classStudent(c, cls.id, req.params.studentId);
+    if (st.user_id) throw conflict('STUDENT_ALREADY_LINKED', 'Hồ sơ học sinh này đã có tài khoản');
+    const account = await accountForLink(c, d.contact, 'student');
+    const other = (await c.query(`SELECT full_name, student_code FROM students WHERE workspace_id = $1 AND user_id = $2`, [req.ws.id, account.id])).rows[0];
+    if (other) throw conflict('ACCOUNT_ALREADY_LINKED', `Tài khoản này đã gắn với hồ sơ học sinh ${other.full_name} (${other.student_code || 'không mã'})`);
+    await c.query(
+      `UPDATE account_link_requests SET status = 'CANCELLED', updated_at = now() WHERE target_person_id = $1 AND status = 'PENDING'`,
+      [st.person_id],
+    );
+    const lr = (await c.query(
+      `INSERT INTO account_link_requests(requester_id, target_person_id, workspace_id, initiated_by, created_by) VALUES ($1,$2,$3,'STAFF',$4) RETURNING *`,
+      [account.id, st.person_id, req.ws.id, req.user.id],
+    )).rows[0];
+    await createNotification(c, {
+      userId: account.id, workspaceId: req.ws.id, type: 'student_link', link: '/s/classes', category: 'LEARNING',
+      title: `Xác nhận tham gia lớp ${cls.name}`,
+      body: `Giáo viên muốn gán tài khoản của bạn vào hồ sơ học sinh "${st.full_name}" (${st.student_code || ''}) của lớp ${cls.name}. Mở "Lớp của tôi" để xác nhận.`,
+    });
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'student.link_request', entity: 'student', entityId: st.id, data: { accountId: account.id, classId: cls.id } });
+    return { id: lr.id, status: lr.status, account: { id: account.id, full_name: account.full_name } };
+  });
+  res.status(201).json(out);
+});
+
+// Giáo viên huỷ lời mời liên kết đang chờ (học sinh hoặc phụ huynh của lớp).
+router.post('/:id/link-requests/:requestId/cancel', requirePerm('student.manage'), async (req, res) => {
+  const cls = await getAccessibleClass(req, req.params.id, { manage: true });
+  const { rowCount } = await query(
+    `UPDATE account_link_requests SET status = 'CANCELLED', updated_at = now()
+      WHERE id = $1 AND workspace_id = $2 AND status = 'PENDING' AND initiated_by = 'STAFF'`,
+    [req.params.requestId, cls.workspace_id],
+  );
+  if (!rowCount) throw notFound('LINK_REQUEST_NOT_FOUND');
+  res.json({ cancelled: true });
 });
 
 // ================= ĐIỂM DANH =================

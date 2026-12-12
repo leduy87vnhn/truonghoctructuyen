@@ -240,7 +240,7 @@ export default function ChatPage() {
                       : 'Tin nhắn riêng')}
                 </div>
                 {room.unread_count > 0 && (
-                  <span className="badge">{room.unread_count}</span>
+                  <span className="badge-count">{room.unread_count}</span>
                 )}
               </button>
             ))
