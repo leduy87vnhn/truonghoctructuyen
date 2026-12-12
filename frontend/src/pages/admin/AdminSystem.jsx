@@ -365,25 +365,65 @@ function AcademicYearPanel() {
 
 const AI_LABELS={WEB_ASSISTANT:'AI Chat / RAG',QUESTION_GENERATION:'Sinh câu hỏi',EXAM_GENERATION:'Sinh đề kiểm tra',ASSIST_TEXT:'Trợ lý soạn bài',GRADE_TEXT:'Chấm bài văn bản',GRADE_VISION:'Chấm bài từ ảnh'};
 const PLAN_LABELS={FREE:'Standard / Free',VIP:'VIP',SUPER_VIP:'Super VIP'};
-const routeOf=(cur)=>({provider:cur?.provider||'DISABLED',model:cur?.model||'',quota:String(Number(cur?.quota_units||0))});
-const sameRoute=(a,b)=>a.provider===b.provider&&a.model.trim()===b.model.trim()&&Number(a.quota)===Number(b.quota)&&a.quota!=='';
+const routeOf=(cur)=>({provider:cur?.provider||'DISABLED',quota:String(Number(cur?.quota_units||0)),fbProvider:cur?.fallback_provider||'DISABLED',fbQuota:String(Number(cur?.fallback_quota_units||0))});
+const sameRoute=(a,b)=>a.provider===b.provider&&Number(a.quota)===Number(b.quota)&&a.fbProvider===b.fbProvider&&Number(a.fbQuota)===Number(b.fbQuota)&&a.quota!==''&&a.fbQuota!=='';
 const badQuota=(q)=>q===''||!Number.isInteger(Number(q))||Number(q)<0;
+const totalQuota=(v)=>(v.provider==='DISABLED'?0:Number(v.quota)||0)+(v.fbProvider==='DISABLED'?0:Number(v.fbQuota)||0);
+const NOWRAP={whiteSpace:'nowrap'};
+
+/** Chọn provider cho một tầng. */
+function ProviderSelect({ value, onChange, providers }) {
+  return (
+    <select className="select" style={{ minWidth: 225 }} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="DISABLED">⛔ Không dùng</option>
+      <option value="OPENAI" disabled={!providers.openai.enabled}>★ OpenAI — cao cấp{providers.openai.enabled ? '' : ' (chưa cấu hình)'}</option>
+      <option value="LOCAL" disabled={!providers.local.enabled}>✓ AI Local{providers.local.enabled ? '' : ' (chưa cấu hình)'}</option>
+    </select>
+  );
+}
+
+/**
+ * Định tuyến AI hai tầng cho từng gói × module: dùng tầng 1 trước, hết lượt tầng 1 thì chuyển sang tầng 2.
+ * Ví dụ: tầng 1 OpenAI 20 lượt (mất phí), tầng 2 AI Local 200 lượt. Model luôn theo cấu hình máy chủ (ENV).
+ */
 function AiRoutingPanel({ onDirtyChange }){
   const data=useApi('/admin/ai-routing');const toast=useToast(),errText=useErrorText();
   const [drafts,setDrafts]=useState({});
   const plans=['FREE','VIP','SUPER_VIP'];
   const rows=data.data?plans.flatMap(plan=>data.data.capabilities.map(capability=>{const key=`${plan}:${capability}`;const original=routeOf(data.data.routes.find(x=>x.plan_code===plan&&x.capability===capability));return {key,plan,capability,original,value:drafts[key]||original};})):[];
   const changed=rows.filter(r=>!sameRoute(r.value,r.original));
-  const invalid=changed.filter(r=>badQuota(r.value.quota)).length;
+  const invalid=changed.filter(r=>badQuota(r.value.quota)||badQuota(r.value.fbQuota)).length;
   useUnsavedGuard(changed.length,onDirtyChange);
   const set=(r,patch)=>setDrafts({...drafts,[r.key]:{...r.value,...patch}});
-  const saveAll=async()=>{try{const res=await api.put('/admin/ai-routing/bulk',{routes:changed.map(r=>({planCode:r.plan,capability:r.capability,provider:r.value.provider,model:r.value.model.trim()||null,quotaUnits:Number(r.value.quota)}))});toast.success(`Đã lưu ${res.saved} dòng định tuyến AI.`);setDrafts({});data.reload();}catch(e){toast.error(errText(e));}};
+  const saveAll=async()=>{try{const res=await api.put('/admin/ai-routing/bulk',{routes:changed.map(r=>({planCode:r.plan,capability:r.capability,provider:r.value.provider,quotaUnits:Number(r.value.quota),fallbackProvider:r.value.fbProvider,fallbackQuotaUnits:Number(r.value.fbQuota)}))});toast.success(`Đã lưu ${res.saved} dòng định tuyến AI.`);setDrafts({});data.reload();}catch(e){toast.error(errText(e));}};
   if(data.loading)return <Spinner/>;if(data.error)return <ErrorBox error={data.error} onRetry={data.reload}/>;
   const {providers}=data.data;
+  const quotaInput=(r,k,off)=><input className="input" disabled={off} style={{width:110,...(badQuota(r.value[k])?{borderColor:'var(--red)'}:{})}} type="number" min="0" value={off?'':r.value[k]} placeholder={off?'—':'0'} onChange={e=>set(r,{[k]:e.target.value})}/>;
   return <div className="stack">
-    <div className="card stack-sm"><h3 className="row"><Cpu size={18}/> Định tuyến AI theo gói tài khoản</h3><p className="small muted">Chọn provider và model cho từng module. Giá trị model để trống sẽ dùng model mặc định trong ENV. Quota là số lượt tối đa mỗi tháng; 0 nghĩa là module bị hết quota. Chọn <b>⛔ Không cho sử dụng</b> để khóa hẳn module với gói đó — trang Gói tài khoản sẽ hiện ✗. Sửa nhiều dòng rồi bấm <b>Lưu tất cả</b> — các dòng đã sửa được tô vàng.</p><div className="small">AI Local: <Badge tone={providers.local.enabled?'green':'red'}>{providers.local.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge> · OpenAI: <Badge tone={providers.openai.enabled?'green':'red'}>{providers.openai.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge></div></div>
+    <div className="card stack-sm">
+      <h3 className="row"><Cpu size={18}/> Định tuyến AI theo gói tài khoản</h3>
+      <p className="small muted">Mỗi module có <b>2 tầng</b>. Hệ thống dùng <b>tầng 1</b> trước; khi hết số lượt tầng 1 trong tháng thì tự chuyển sang <b>tầng 2</b>. Ví dụ: tầng 1 = <b>★ OpenAI</b> 20 lượt (mất phí), tầng 2 = <b>✓ AI Local</b> 200 lượt (đỡ tốn kém). Chọn <b>⛔ Không dùng</b> ở cả 2 tầng để khóa module với gói đó — trang Gói tài khoản sẽ hiện ✗.</p>
+      <p className="small muted">Người dùng chỉ thấy <b>tổng số lượt</b> của 2 tầng; nhãn <b>“Cao cấp”</b> hiện theo tầng 1. Model AI luôn theo cấu hình máy chủ (OpenAI: <code>{providers.openai.defaultModel}</code>, AI Local: <code>{providers.local.defaultModel}</code>).</p>
+      <div className="small">AI Local: <Badge tone={providers.local.enabled?'green':'red'}>{providers.local.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge> · OpenAI: <Badge tone={providers.openai.enabled?'green':'red'}>{providers.openai.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge></div>
+    </div>
     <SaveAllBar count={changed.length} invalid={invalid} onSave={saveAll} onReset={()=>setDrafts({})}/>
-    <div className="card table-wrap"><table><thead><tr><th>Gói</th><th>Module</th><th>Provider</th><th>Model override</th><th>Quota/tháng</th></tr></thead><tbody>{rows.map(r=>{const dirty=!sameRoute(r.value,r.original);const off=r.value.provider==='DISABLED';return <tr key={r.key} style={dirty?DIRTY_ROW:off?{opacity:.75}:undefined}><td><b>{PLAN_LABELS[r.plan]}</b></td><td>{AI_LABELS[r.capability]||r.capability}</td><td><select className="select" value={r.value.provider} onChange={e=>set(r,{provider:e.target.value})}><option value="DISABLED">⛔ Không cho sử dụng</option><option value="LOCAL" disabled={!providers.local.enabled}>✓ AI Local{providers.local.enabled?'':' (chưa cấu hình)'}</option><option value="OPENAI" disabled={!providers.openai.enabled}>★ OpenAI — cao cấp{providers.openai.enabled?'':' (chưa cấu hình)'}</option></select></td><td><input className="input" disabled={off} value={off?'':r.value.model} onChange={e=>set(r,{model:e.target.value})} placeholder={off?'—':r.value.provider==='LOCAL'?providers.local.defaultModel:providers.openai.defaultModel}/></td><td><input className="input" disabled={off} style={badQuota(r.value.quota)?{borderColor:'var(--red)'}:undefined} type="number" min="0" value={r.value.quota} onChange={e=>set(r,{quota:e.target.value})}/></td></tr>;})}</tbody></table></div>
+    <div className="card table-wrap" style={{padding:0}}>
+      <table style={{minWidth:980}}>
+        <thead>
+          <tr><th rowSpan={2} style={NOWRAP}>Gói</th><th rowSpan={2} style={NOWRAP}>Module</th><th colSpan={2} style={{...NOWRAP,textAlign:'center',background:'var(--primary-50)'}}>Tầng 1 — dùng trước</th><th colSpan={2} style={{...NOWRAP,textAlign:'center',background:'var(--sky-50)'}}>Tầng 2 — khi hết lượt tầng 1</th><th rowSpan={2} style={{...NOWRAP,textAlign:'right'}}>Tổng / tháng</th></tr>
+          <tr><th style={NOWRAP}>Provider</th><th style={NOWRAP}>Lượt/tháng</th><th style={NOWRAP}>Provider</th><th style={NOWRAP}>Lượt/tháng</th></tr>
+        </thead>
+        <tbody>{rows.map(r=>{const dirty=!sameRoute(r.value,r.original);const off1=r.value.provider==='DISABLED';const off2=r.value.fbProvider==='DISABLED';const total=totalQuota(r.value);return <tr key={r.key} style={dirty?DIRTY_ROW:(off1&&off2)?{opacity:.7}:undefined}>
+          <td style={NOWRAP}><b>{PLAN_LABELS[r.plan]}</b></td>
+          <td style={NOWRAP}>{AI_LABELS[r.capability]||r.capability}</td>
+          <td><ProviderSelect value={r.value.provider} providers={providers} onChange={v=>set(r,{provider:v})}/></td>
+          <td>{quotaInput(r,'quota',off1)}</td>
+          <td><ProviderSelect value={r.value.fbProvider} providers={providers} onChange={v=>set(r,{fbProvider:v})}/></td>
+          <td>{quotaInput(r,'fbQuota',off2)}</td>
+          <td style={{...NOWRAP,textAlign:'right'}}>{off1&&off2?<Badge tone="gray">✗ Khóa</Badge>:<b>{total}</b>}</td>
+        </tr>;})}</tbody>
+      </table>
+    </div>
     {changed.length>0&&<div className="row" style={{justifyContent:'flex-end'}}><AsyncButton className="btn btn-primary" disabled={invalid>0} onClick={saveAll}><Save size={16}/> Lưu tất cả ({changed.length})</AsyncButton></div>}
   </div>;
 }

@@ -450,7 +450,7 @@ const AI_CAPABILITIES = ['WEB_ASSISTANT','QUESTION_GENERATION','EXAM_GENERATION'
 
 router.get('/ai-routing', async (_req, res) => {
   const { rows } = await query(
-    `SELECT p.code AS plan_code,p.name,v.id AS plan_version_id,a.capability,a.provider,a.model,a.quota_units
+    `SELECT p.code AS plan_code,p.name,v.id AS plan_version_id,a.capability,a.provider,a.quota_units,a.fallback_provider,a.fallback_quota_units
        FROM subscription_plans p JOIN plan_versions v ON v.plan_id=p.id AND v.status='ACTIVE'
        LEFT JOIN ai_routing_policies a ON a.plan_version_id=v.id
       WHERE p.active ORDER BY CASE p.code WHEN 'FREE' THEN 1 WHEN 'VIP' THEN 2 ELSE 3 END,a.capability`,
@@ -469,19 +469,25 @@ const aiRouteSchema = z.object({
   planCode: z.enum(['FREE','VIP','SUPER_VIP']),
   capability: z.enum(AI_CAPABILITIES),
   provider: z.enum(['DISABLED','LOCAL','OPENAI']),
-  model: z.string().trim().max(200).nullish(),
   quotaUnits: z.number().int().nonnegative(),
+  // Tầng 2: dùng khi hết quota tầng 1
+  fallbackProvider: z.enum(['DISABLED','LOCAL','OPENAI']).default('DISABLED'),
+  fallbackQuotaUnits: z.number().int().nonnegative().default(0),
 });
 async function saveAiRoute(db, d, userId) {
-  if (d.provider === 'LOCAL' && (!config.localAi.enabled || !config.localAi.baseURL)) throw badRequest('LOCAL_AI_NOT_CONFIGURED');
-  if (d.provider === 'OPENAI' && !config.openai.apiKey) throw badRequest('OPENAI_NOT_CONFIGURED');
+  for (const p of [d.provider, d.fallbackProvider]) {
+    if (p === 'LOCAL' && (!config.localAi.enabled || !config.localAi.baseURL)) throw badRequest('LOCAL_AI_NOT_CONFIGURED');
+    if (p === 'OPENAI' && !config.openai.apiKey) throw badRequest('OPENAI_NOT_CONFIGURED');
+  }
+  const fbProvider = d.fallbackProvider || 'DISABLED';
   const { rows } = await db.query(
-    `INSERT INTO ai_routing_policies(plan_version_id,capability,provider,model,quota_units)
-     SELECT v.id,$2,$3,NULLIF($4,''),$5 FROM plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
+    `INSERT INTO ai_routing_policies(plan_version_id,capability,provider,model,quota_units,fallback_provider,fallback_quota_units)
+     SELECT v.id,$2,$3,NULL,$4,$5,$6 FROM plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
       WHERE p.code=$1 AND v.status='ACTIVE'
-     ON CONFLICT(plan_version_id,capability) DO UPDATE SET provider=EXCLUDED.provider,model=EXCLUDED.model,quota_units=EXCLUDED.quota_units
+     ON CONFLICT(plan_version_id,capability) DO UPDATE SET provider=EXCLUDED.provider,model=NULL,quota_units=EXCLUDED.quota_units,
+        fallback_provider=EXCLUDED.fallback_provider,fallback_quota_units=EXCLUDED.fallback_quota_units
      RETURNING *`,
-    [d.planCode,d.capability,d.provider,d.model || '',d.quotaUnits],
+    [d.planCode,d.capability,d.provider,d.quotaUnits,fbProvider,fbProvider === 'DISABLED' ? 0 : (d.fallbackQuotaUnits || 0)],
   );
   if (!rows[0]) throw badRequest('ACTIVE_PLAN_VERSION_NOT_FOUND');
   await audit(db,{userId,action:'admin.ai_routing.update',entity:'ai_routing_policy',entityId:rows[0].id,data:d});

@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -2010,6 +2010,42 @@ ALTER TABLE exams ADD COLUMN IF NOT EXISTS published_at timestamptz;
 UPDATE exams SET published_at = COALESCE(reviewed_at, updated_at, created_at) WHERE status = 'published' AND published_at IS NULL;
 CREATE INDEX IF NOT EXISTS exams_published_at ON exams(published_at) WHERE status = 'published';
 INSERT INTO schema_migrations(name) VALUES ('035_exam_bookmarks.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 036_ai_routing_fallback.sql
+-- ---------------------------------------------------------------------
+-- 036: Định tuyến AI hai tầng. Tầng 1 (provider + quota) dùng trước; hết quota tầng 1 thì dùng tầng 2.
+-- Ví dụ: tầng 1 = OpenAI 20 lượt/tháng (mất phí), tầng 2 = AI Local 200 lượt/tháng.
+-- Lượt dùng tầng 2 đếm riêng trong ai_usage_counters với capability '<CAP>:FALLBACK'.
+-- Model luôn lấy theo cấu hình máy chủ (ENV), không đặt trên web nữa.
+ALTER TABLE ai_routing_policies ADD COLUMN IF NOT EXISTS fallback_provider text NOT NULL DEFAULT 'DISABLED';
+ALTER TABLE ai_routing_policies ADD COLUMN IF NOT EXISTS fallback_quota_units bigint NOT NULL DEFAULT 0;
+ALTER TABLE ai_routing_policies DROP CONSTRAINT IF EXISTS ai_routing_fallback_provider_check;
+ALTER TABLE ai_routing_policies ADD CONSTRAINT ai_routing_fallback_provider_check CHECK (fallback_provider IN ('DISABLED','LOCAL','OPENAI'));
+ALTER TABLE ai_routing_policies DROP CONSTRAINT IF EXISTS ai_routing_fallback_quota_check;
+ALTER TABLE ai_routing_policies ADD CONSTRAINT ai_routing_fallback_quota_check CHECK (fallback_quota_units >= 0);
+UPDATE ai_routing_policies SET model = NULL WHERE model IS NOT NULL;
+
+-- Sổ lượt AI theo job (chấm bài nền): chọn tầng theo provider của job.
+CREATE OR REPLACE FUNCTION reserve_ai_usage_from_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE plan_version uuid; pol ai_routing_policies%ROWTYPE; quota bigint; counter_key text; period text; current_used bigint; current_reserved bigint;
+BEGIN
+  SELECT COALESCE((SELECT s.plan_version_id FROM account_subscriptions s WHERE s.account_id=NEW.account_id AND s.state='ACTIVE' AND s.starts_at<=now() AND (s.ends_at IS NULL OR s.ends_at>now()) ORDER BY s.starts_at DESC LIMIT 1),(SELECT v.id FROM plan_versions v JOIN subscription_plans p ON p.id=v.plan_id WHERE p.code='FREE' AND v.status='ACTIVE' ORDER BY v.version DESC LIMIT 1)) INTO plan_version;
+  SELECT * INTO pol FROM ai_routing_policies WHERE plan_version_id=plan_version AND capability=NEW.capability;
+  IF NOT FOUND THEN RAISE EXCEPTION 'FEATURE_NOT_INCLUDED' USING ERRCODE='P0001'; END IF;
+  IF pol.provider=NEW.provider AND pol.provider<>'DISABLED' THEN quota:=pol.quota_units; counter_key:=NEW.capability;
+  ELSIF pol.fallback_provider=NEW.provider AND pol.fallback_provider<>'DISABLED' THEN quota:=pol.fallback_quota_units; counter_key:=NEW.capability||':FALLBACK';
+  ELSE RAISE EXCEPTION 'FEATURE_NOT_INCLUDED' USING ERRCODE='P0001';
+  END IF;
+  period:=to_char((now() AT TIME ZONE 'UTC'),'YYYY-MM');
+  INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES(NEW.account_id,counter_key,period) ON CONFLICT DO NOTHING;
+  SELECT used,reserved INTO current_used,current_reserved FROM ai_usage_counters WHERE account_id=NEW.account_id AND capability=counter_key AND period_key=period FOR UPDATE;
+  IF current_used+current_reserved+ceil(NEW.units_reserved)::bigint>quota THEN RAISE EXCEPTION 'AI_QUOTA_EXCEEDED' USING ERRCODE='P0001'; END IF;
+  UPDATE ai_usage_counters SET reserved=reserved+ceil(NEW.units_reserved)::bigint,row_version=row_version+1 WHERE account_id=NEW.account_id AND capability=counter_key AND period_key=period;
+  INSERT INTO ai_usage_reservations(job_id,account_id,capability,period_key,reserved_units) VALUES(NEW.job_id,NEW.account_id,counter_key,period,ceil(NEW.units_reserved)::bigint);
+  RETURN NEW;
+END $$;
+INSERT INTO schema_migrations(name) VALUES ('036_ai_routing_fallback.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

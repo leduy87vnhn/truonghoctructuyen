@@ -18,35 +18,51 @@ export async function routingPolicy(db, accountId, capability) {
      ORDER BY v.version DESC LIMIT 1`,
     [plan.code, capability],
   )).rows[0];
-  if (!policy || policy.provider === 'DISABLED') throw new HttpError(403, 'FEATURE_NOT_INCLUDED');
+  if (!policy || (policy.provider === 'DISABLED' && (policy.fallback_provider || 'DISABLED') === 'DISABLED')) throw new HttpError(403, 'FEATURE_NOT_INCLUDED');
   return { ...policy, plan };
+}
+
+/**
+ * Các tầng định tuyến theo thứ tự ưu tiên: tầng 1 dùng trước, hết lượt mới sang tầng 2.
+ * Mỗi tầng đếm lượt riêng (tầng 2: capability '<CAP>:FALLBACK'). Model luôn theo ENV.
+ */
+export function routeTiers(policy) {
+  const tiers = [];
+  if (policy.provider !== 'DISABLED') tiers.push({ tier: 1, provider: policy.provider, limit: Number(policy.quota_units), key: policy.capability });
+  if ((policy.fallback_provider || 'DISABLED') !== 'DISABLED') tiers.push({ tier: 2, provider: policy.fallback_provider, limit: Number(policy.fallback_quota_units), key: `${policy.capability}:FALLBACK` });
+  return tiers;
 }
 
 export async function reserveAiQuota(db, { accountId, jobId, capability, units = 1 }) {
   const policy = await routingPolicy(db, accountId, capability);
   const period = periodKey(new Date());
-  await db.query(`INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [accountId, capability, period]);
-  const counter = (await db.query(`SELECT * FROM ai_usage_counters WHERE account_id=$1 AND capability=$2 AND period_key=$3 FOR UPDATE`, [accountId, capability, period])).rows[0];
-  if (Number(counter.used) + Number(counter.reserved) + units > Number(policy.quota_units)) throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
-  await db.query(`UPDATE ai_usage_counters SET reserved=reserved+$4,row_version=row_version+1 WHERE account_id=$1 AND capability=$2 AND period_key=$3`, [accountId, capability, period, units]);
-  await db.query(`INSERT INTO ai_usage_reservations(job_id,account_id,capability,period_key,reserved_units) VALUES($1,$2,$3,$4,$5)`, [jobId, accountId, capability, period, units]);
-  return policy;
+  for (const t of routeTiers(policy)) {
+    await db.query(`INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [accountId, t.key, period]);
+    const counter = (await db.query(`SELECT * FROM ai_usage_counters WHERE account_id=$1 AND capability=$2 AND period_key=$3 FOR UPDATE`, [accountId, t.key, period])).rows[0];
+    if (Number(counter.used) + Number(counter.reserved) + units > t.limit) continue;
+    await db.query(`UPDATE ai_usage_counters SET reserved=reserved+$4,row_version=row_version+1 WHERE account_id=$1 AND capability=$2 AND period_key=$3`, [accountId, t.key, period, units]);
+    await db.query(`INSERT INTO ai_usage_reservations(job_id,account_id,capability,period_key,reserved_units) VALUES($1,$2,$3,$4,$5)`, [jobId, accountId, t.key, period, units]);
+    return { ...policy, provider: t.provider, model: null, tier: t.tier };
+  }
+  throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
 }
 
 /** Atomically consume quota for synchronous AI requests that do not create a job. */
 export async function consumeAiQuota(db, { accountId, capability, units = 1 }) {
   const policy = await routingPolicy(db, accountId, capability);
   const period = periodKey(new Date());
-  await db.query(`INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [accountId, capability, period]);
-  const { rows } = await db.query(
-    `UPDATE ai_usage_counters SET used=used+$4,row_version=row_version+1
-      WHERE account_id=$1 AND capability=$2 AND period_key=$3
-        AND used+reserved+$4 <= $5
-      RETURNING used`,
-    [accountId, capability, period, units, policy.quota_units],
-  );
-  if (!rows[0]) throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
-  return { ...policy, quota: { accountId, capability, period, units } };
+  for (const t of routeTiers(policy)) {
+    await db.query(`INSERT INTO ai_usage_counters(account_id,capability,period_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, [accountId, t.key, period]);
+    const { rows } = await db.query(
+      `UPDATE ai_usage_counters SET used=used+$4,row_version=row_version+1
+        WHERE account_id=$1 AND capability=$2 AND period_key=$3
+          AND used+reserved+$4 <= $5
+        RETURNING used`,
+      [accountId, t.key, period, units, t.limit],
+    );
+    if (rows[0]) return { ...policy, provider: t.provider, model: null, tier: t.tier, quota: { accountId, capability: t.key, period, units } };
+  }
+  throw new HttpError(429, 'AI_QUOTA_EXCEEDED');
 }
 
 /** Hoàn lại lượt đã trừ bởi consumeAiQuota (dùng khi gọi AI thất bại). Không bao giờ ném lỗi. */
