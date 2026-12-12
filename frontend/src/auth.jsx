@@ -7,6 +7,9 @@ const AuthCtx = createContext(null);
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, user: null, workspaces: [], invites: [] });
   const [wsId, setWsId] = useState(store.getWs());
+  // Hoạt cảnh chào mừng: chỉ bật ngay sau khi đăng nhập thành công (không bật khi tải lại trang).
+  const [welcome, setWelcome] = useState(false);
+  const clearWelcome = useCallback(() => setWelcome(false), []);
 
   const applySession = useCallback((data) => {
     const list = data.workspaces || [];
@@ -51,6 +54,7 @@ export function AuthProvider({ children }) {
     if (r.mfa_required) return r;
     store.setToken(r.token);
     await refresh();
+    setWelcome(true);
     return r.user;
   };
 
@@ -58,6 +62,7 @@ export function AuthProvider({ children }) {
     const r = await api.post('/auth/mfa/verify', { challengeId, code });
     store.setToken(r.token);
     await refresh();
+    setWelcome(true);
     return r.user;
   };
 
@@ -67,6 +72,7 @@ export function AuthProvider({ children }) {
     if (r.pending) return r;
     store.setToken(r.token);
     await refresh();
+    setWelcome(true);
     return r;
   };
 
@@ -74,6 +80,7 @@ export function AuthProvider({ children }) {
   const loginWithToken = async (token) => {
     store.setToken(token);
     await refresh();
+    setWelcome(true);
   };
 
   const logout = async () => {
@@ -113,6 +120,8 @@ export function AuthProvider({ children }) {
     register,
     loginWithToken,
     logout,
+    welcome,
+    clearWelcome,
     refresh,
     switchWorkspace,
     setLocale,
