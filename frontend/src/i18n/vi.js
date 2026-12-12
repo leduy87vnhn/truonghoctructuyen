@@ -6,7 +6,7 @@ export default {
     retry: 'Thử lại', save: 'Lưu', saved: 'Đã lưu', subject: 'Môn học', viewAll: 'Xem tất cả',
   },
   nav: {
-    account: 'Tài khoản', ai: 'Trợ lý AI', aiExam: 'Tạo đề bằng AI', assigned: 'Bài tập đã giao', classList: 'Danh sách lớp',
+    account: 'Tài khoản', ai: 'Trợ lý', aiExam: 'Tạo đề bằng AI', assigned: 'Bài tập đã giao', classList: 'Danh sách lớp',
     classes: 'Lớp học', dashboard: 'Tổng quan', examBank: 'Kho đề thi', exercises: 'Bài tập & Kiểm tra', exercisesShort: 'Bài tập',
     grading: 'Chấm bài', home: 'Trang chủ', interaction: 'Tương tác', more: 'Tiện ích', notifications: 'Thông báo',
     org: 'Quản lý tổ chức', questionBank: 'Ngân hàng câu hỏi', reports: 'Đánh giá & Báo cáo', settings: 'Cài đặt',

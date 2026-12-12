@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { BookOpen, ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { BookOpen, Camera, ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { api, download } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
+import { useAuth } from '../auth.jsx';
+import SelfGrade from './SelfGrade.jsx';
 
 const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
 
-export default function UserGuideAssistant() {
+function GuideChat() {
   const [sessionId, setSessionId] = useState(null);
   const [turns, setTurns] = useState([]);
   const [question, setQuestion] = useState('');
@@ -52,7 +54,6 @@ export default function UserGuideAssistant() {
   };
 
   return <div className="stack">
-    <PageHead title={<span className="row"><BookOpen /> AI Chat và tra cứu</span>} sub="Hỏi cách sử dụng website hoặc tra cứu tài liệu giáo dục, văn bản pháp luật đã được quản trị viên công bố." />
     <section className="card stack" style={{ maxWidth: 900, width: '100%', margin: '0 auto', minHeight: 520 }}>
       {!turns.length && <div className="stack" style={{ textAlign: 'center', padding: '28px 12px' }}>
         <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn sử dụng và tra cứu thư viện tài liệu</b>
@@ -84,4 +85,20 @@ export default function UserGuideAssistant() {
       <form className="row" onSubmit={send} style={{ marginTop: 'auto' }}><input className="input grow" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ví dụ: Làm thế nào để tạo bài kiểm tra?" disabled={!sessionId || loading} /><button className="btn btn-primary btn-icon" disabled={!sessionId || loading || !question.trim()}><Send size={18} /></button></form>
     </section>
   </div>;
+}
+
+/** Trang "Trợ lý": chấm bài tự do (chụp ảnh bài làm) và hướng dẫn sử dụng / tra cứu tài liệu. */
+export default function AssistantPage() {
+  const { isStudent, isParent } = useAuth();
+  const [tab, setTab] = useState('grade');
+  return (
+    <div className="stack">
+      <PageHead title={<span className="row"><Sparkles /> Trợ lý</span>} sub={isStudent || isParent ? 'Chụp bài làm để AI chấm thử và chỉ ra lỗi sai, hoặc hỏi cách sử dụng website.' : 'Chấm thử bài làm bằng ảnh, hỏi cách sử dụng website hoặc tra cứu tài liệu đã được quản trị viên công bố.'} />
+      <div className="tabs" style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}>
+        <button className={`tab ${tab === 'grade' ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setTab('grade')}><Camera size={16} /> Chấm bài tự do</button>
+        <button className={`tab ${tab === 'guide' ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setTab('guide')}><BookOpen size={16} /> Hướng dẫn &amp; tra cứu</button>
+      </div>
+      {tab === 'grade' ? <SelfGrade /> : <GuideChat />}
+    </div>
+  );
 }

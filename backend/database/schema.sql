@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -2046,6 +2046,25 @@ BEGIN
   RETURN NEW;
 END $$;
 INSERT INTO schema_migrations(name) VALUES ('036_ai_routing_fallback.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 037_self_grading.sql
+-- ---------------------------------------------------------------------
+-- 037: "Chấm bài tự do" trong trang Trợ lý: học sinh / phụ huynh (và giáo viên) chụp ảnh bài làm,
+-- AI chấm, cho điểm ước lượng và phân tích điểm mạnh / lỗi sai / gợi ý ôn tập. Lưu lịch sử để xem lại.
+CREATE TABLE IF NOT EXISTS self_grading_sessions (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  subject      text,
+  grade_level  text,
+  note         text,
+  images       text[] NOT NULL DEFAULT '{}',
+  result       jsonb NOT NULL,
+  provider     text,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS self_grading_user ON self_grading_sessions(user_id, created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('037_self_grading.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

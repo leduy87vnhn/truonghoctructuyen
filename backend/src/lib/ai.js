@@ -335,3 +335,51 @@ Return JSON: {"answers":[{"id":"<question id>","answer":"<text>"}],"essays":[{"i
   }
   return { answers, essays };
 }
+
+/**
+ * "Chấm bài tự do": học sinh / phụ huynh chụp ảnh bài làm (có thể kèm đề, đáp án). AI đọc bài,
+ * tự giải nếu không có đáp án, chấm ước lượng thang 10 và phân tích để em tự ôn tập.
+ */
+export async function selfGradeWork({ images, subject, gradeLevel, note, locale = 'vi', route }) {
+  const system = `You are a patient, encouraging and accurate tutor for Vietnamese school students${subject ? ` (subject: ${subject})` : ''}${gradeLevel ? ` (grade ${gradeLevel})` : ''}.
+The user (a student or a parent) uploads photos of a student's homework or test. The photos may contain the questions, the student's handwritten answers, and sometimes an answer key.
+Tasks:
+1. Read (OCR) every question and the student's answer, including math notation.
+2. For each question decide the correct answer. Use the answer key if it appears in the photos or in the user's note; otherwise solve it yourself carefully, step by step.
+3. Grade each answer with partial credit. If the test shows points per question use them; otherwise split 10 points evenly.
+4. Explain each mistake simply and show the correct method, in a way a student of that grade understands.
+5. Summarise strengths, weaknesses and concrete next study steps. Be honest when a part of the photo is unreadable and do not invent answers you cannot read.
+6. A question you cannot grade (unreadable, or the question itself is missing and cannot be inferred) gets verdict "unreadable", score null and max_score null, and is EXCLUDED from total_score, max_score and score_10 (score_10 = total_score / max_score * 10 over gradable questions only).
+Write all text in ${langName(locale)}.
+Return JSON only:
+{"subject":"<detected subject>","grade_level":"<detected grade or empty>",
+ "questions":[{"label":"<e.g. Câu 1a>","question":"<short question text>","student_answer":"<as read>","correct_answer":"<correct answer>","verdict":"correct|partial|wrong|unreadable","score":<number>,"max_score":<number>,"explanation":"<why / how to fix>"}],
+ "total_score":<number>,"max_score":<number>,"score_10":<0..10, 0.25 steps>,
+ "summary":"<2-3 sentences overall>","strengths":["..."],"weaknesses":["..."],"advice":["<next study step>"],"readability":"good|partial|poor"}`;
+  const content = [{ type: 'text', text: `Please grade this work.${note ? `\nNote from the user (may contain the question or the answer key): ${note}` : ''}` }];
+  for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+  const data = await chatJson([{ role: 'system', content: system }, { role: 'user', content }], { category: 'SELF_GRADING', route, temperature: 0.1 });
+  const num = (v) => (Number.isFinite(Number(v)) ? round2(Number(v)) : null);
+  const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 80).map((q) => ({
+    label: String(q.label || ''), question: String(q.question || ''), student_answer: String(q.student_answer ?? ''),
+    correct_answer: String(q.correct_answer ?? ''), verdict: ['correct', 'partial', 'wrong', 'unreadable'].includes(q.verdict) ? q.verdict : 'partial',
+    score: num(q.score), max_score: num(q.max_score), explanation: String(q.explanation || ''),
+  }));
+  const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 10) : []);
+  for (const q of questions) if (q.verdict === 'unreadable') { q.score = null; q.max_score = null; }
+  // Tự tính lại tổng điểm từ các câu chấm được (không tin hoàn toàn phép cộng của AI).
+  const graded = questions.filter((q) => q.score != null && q.max_score > 0);
+  if (graded.length) {
+    data.total_score = graded.reduce((n, q) => n + Math.min(q.score, q.max_score), 0);
+    data.max_score = graded.reduce((n, q) => n + q.max_score, 0);
+    data.score_10 = Math.round((data.total_score / data.max_score) * 40) / 4;
+  }
+  const score10 = num(data.score_10);
+  return {
+    subject: String(data.subject || subject || ''), grade_level: String(data.grade_level || gradeLevel || ''),
+    questions, total_score: num(data.total_score), max_score: num(data.max_score),
+    score_10: score10 == null ? null : Math.min(10, Math.max(0, score10)),
+    summary: String(data.summary || ''), strengths: list(data.strengths), weaknesses: list(data.weaknesses), advice: list(data.advice),
+    readability: ['good', 'partial', 'poor'].includes(data.readability) ? data.readability : 'partial',
+  };
+}

@@ -192,7 +192,7 @@ function TeacherSidebar() {
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
           <L to="/notifications" icon={Bell} label={t('nav.interaction')} />
           <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
-          <L to="/ai" icon={Sparkles} label="Hướng dẫn sử dụng" />
+          <L to="/ai" icon={Sparkles} label="Trợ lý" />
           {showOrg && <L to="/org" icon={Building2} label={t('nav.org')} />}
         </>
       )}
@@ -228,6 +228,7 @@ function StudentSidebar() {
       <L to="/s" end icon={ClipboardList} label={isParent ? t('parent.nav.children') : t('student.nav.assignments')} />
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
+      <L to="/ai" icon={Sparkles} label="Trợ lý" />
       {isParent && workspace && can('exam.manage') && (
         <>
           {/* Phụ huynh tự soạn đề cho con ôn tập — không có giao bài / chấm bài */}
@@ -294,8 +295,8 @@ export default function AppLayout({ student }) {
     { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments') },
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
-    ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams') }] : []),
-    { to: '/notifications', icon: Bell, label: t('nav.notifications'), badge: unread },
+    ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams', '/questions') }] : []),
+    { to: '/ai', icon: Sparkles, label: 'Trợ lý' },
     { to: '/settings', icon: User, label: t('nav.account') },
   ];
 

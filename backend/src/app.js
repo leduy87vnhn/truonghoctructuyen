@@ -38,6 +38,7 @@ import parentPortalRoutes from './modules/parentPortal.js';
 import studentPortalV2Routes from './modules/studentPortalV2.js';
 import webAssistantRoutes, { waAdminRouter } from './modules/webAssistant.js';
 import chatRoutes, { chatAdminRouter } from './modules/chat.js';
+import selfGradeRoutes from './modules/selfGrade.js';
 
 export function createApp() {
   const app = express();
@@ -97,6 +98,7 @@ export function createApp() {
   app.use('/api/v1', ws, analyticsRoutes);
   app.use('/api/v1', ws, assistantV2Routes);
   app.use('/api/web-assistant', authRequired, webAssistantRoutes);
+  app.use('/api/self-grade', authRequired, selfGradeRoutes);
   app.use('/api/knowledge', authRequired, knowledgeRoutes);
   app.use('/api/chat', authRequired, chatRoutes);
   app.use('/api/dashboard', ws, dashboardRouter);

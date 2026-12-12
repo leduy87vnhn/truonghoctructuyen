@@ -111,6 +111,7 @@ export default function App() {
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/subscription" element={<Subscription />} />
+          <Route path="/ai" element={<UserGuideAssistant />} />
         </Route>
         <Route path="*" element={<Navigate to="/s" replace />} />
       </Routes>
