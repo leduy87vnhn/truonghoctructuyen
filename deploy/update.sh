@@ -49,4 +49,4 @@ if ! curl -fsS http://127.0.0.1:8602/ >/dev/null; then
 fi
 echo "  ← frontend :8602 (proxy /api sang :8601)"
 echo
-echo "Xong. Web tạm thời: http://lophoctructuyen.com.vn:8602"
+echo "Xong. Web: https://lophoctructuyen.com.vn  (nginx → frontend/dist + /api, /ws sang :8601)"
