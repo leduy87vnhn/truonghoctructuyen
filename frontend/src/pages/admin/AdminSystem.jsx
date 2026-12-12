@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -70,13 +70,53 @@ function SmsPanel() {
 }
 
 const DEFAULT_CATEGORIES={EMAIL:['VERIFY_EMAIL','RESET_PASSWORD','SET_PASSWORD','CHANGE_PASSWORD','PASSWORD_CHANGED','WORKSPACE_INVITE','CAMPAIGN','TEST'],SMS:['VERIFY_PHONE','SECURITY','CAMPAIGN','TEST'],OPENAI:['GRADING_TEXT','GRADING_VISION','QUESTION_GENERATION','EXAM_GENERATION','ASSISTANT']};
-function LimitsPanel(){
+// ===== Lưu tất cả: sửa nhiều dòng rồi lưu một lần =====
+const DIRTY_ROW = { background: 'var(--yellow-50)' };
+/** Cảnh báo khi đóng/tải lại trang mà còn thay đổi chưa lưu. */
+function useUnsavedGuard(dirtyCount, onDirtyChange) {
+  useEffect(() => {
+    onDirtyChange?.(dirtyCount);
+    if (!dirtyCount) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirtyCount, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(0), [onDirtyChange]);
+}
+/** Thanh "Lưu tất cả" dùng chung cho các bảng cấu hình. */
+function SaveAllBar({ count, invalid, onSave, onReset }) {
+  return (
+    <div className="row between" style={{ position: 'sticky', top: 0, zIndex: 2, padding: '10px 14px', borderRadius: 12, background: count ? 'var(--yellow-50)' : 'var(--card, #fff)', border: '1px solid var(--line, #e5e7eb)' }}>
+      <span className="small">{count ? <><b>{count}</b> thay đổi chưa lưu{invalid ? <span style={{ color: 'var(--red)' }}> · {invalid} dòng không hợp lệ</span> : null}</> : <span className="muted">Không có thay đổi</span>}</span>
+      <div className="row">
+        <button className="btn btn-sm" disabled={!count} onClick={onReset}>Hoàn tác</button>
+        <AsyncButton className="btn btn-primary btn-sm" disabled={!count || invalid > 0} onClick={onSave}><Save size={15} /> Lưu tất cả{count ? ` (${count})` : ''}</AsyncButton>
+      </div>
+    </div>
+  );
+}
+
+const limitKey = (x) => `${x.channel}:${x.category}`;
+function LimitsPanel({ onDirtyChange }){
   const data=useApi('/admin/daily-limits');const toast=useToast(),errText=useErrorText();
+  const [drafts,setDrafts]=useState({});
   const [channel,setChannel]=useState('EMAIL'),[category,setCategory]=useState('VERIFY_EMAIL'),[dailyLimit,setDailyLimit]=useState(0);
-  const save=async()=>{try{await api.put('/admin/daily-limits',{channel,category,dailyLimit:Number(dailyLimit),enabled:true});toast.success('Đã lưu hạn mức.');data.reload();}catch(e){toast.error(errText(e));}};
+  const rows=data.data?.limits||[];
+  const maxOf=(ch)=>data.data?.environmentMaximums?.[ch]||0;
+  const invalidValue=(ch,v)=>{const n=Number(v);const max=maxOf(ch);return v===''||!Number.isInteger(n)||n<0||(max>0&&(n===0||n>max));};
+  const changed=rows.filter(x=>limitKey(x) in drafts&&String(drafts[limitKey(x)])!==String(x.daily_limit));
+  const invalid=changed.filter(x=>invalidValue(x.channel,drafts[limitKey(x)])).length;
+  useUnsavedGuard(changed.length,onDirtyChange);
+  const saveAll=async()=>{try{const r=await api.put('/admin/daily-limits/bulk',{limits:changed.map(x=>({channel:x.channel,category:x.category,dailyLimit:Number(drafts[limitKey(x)]),enabled:x.enabled!==false}))});toast.success(`Đã lưu ${r.saved} hạn mức.`);setDrafts({});data.reload();}catch(e){toast.error(errText(e));}};
+  const add=async()=>{try{await api.put('/admin/daily-limits',{channel,category,dailyLimit:Number(dailyLimit),enabled:true});toast.success('Đã lưu hạn mức.');data.reload();}catch(e){toast.error(errText(e));}};
   if(data.loading)return <Spinner/>;
-  const max=data.data?.environmentMaximums?.[channel]||0;
-  return <div className="stack"><div className="card stack"><h3 className="row"><Gauge size={18}/> Hạn mức chi phí hằng ngày</h3><p className="small muted">0 nghĩa là không giới hạn. Hạn mức Dev Admin không thể vượt trần ENV; trần ENV hiện tại hiển thị bên dưới.</p><div className="grid-3"><Field label="Kênh"><select className="select" value={channel} onChange={e=>{setChannel(e.target.value);setCategory(DEFAULT_CATEGORIES[e.target.value][0]);}}><option>EMAIL</option><option>SMS</option><option>OPENAI</option></select></Field><Field label="Loại thông báo/tác vụ"><input className="input" list={`categories-${channel}`} value={category} onChange={e=>setCategory(e.target.value.toUpperCase())}/><datalist id={`categories-${channel}`}>{DEFAULT_CATEGORIES[channel].map(x=><option key={x} value={x}/>)}</datalist></Field><Field label={`Giới hạn/ngày (trần ENV: ${max||'∞'})`}><input className="input" type="number" min="0" max={max||undefined} value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></Field></div><AsyncButton className="btn btn-primary" disabled={!category||Number(dailyLimit)<0||(max>0&&Number(dailyLimit)>max)} onClick={save}>Lưu hạn mức</AsyncButton></div><div className="card table-wrap"><table><thead><tr><th>Kênh</th><th>Loại</th><th>Đã dùng hôm nay</th><th>Admin đặt</th><th>Trần ENV</th><th>Hiệu lực</th></tr></thead><tbody>{(data.data?.limits||[]).map(x=><tr key={`${x.channel}:${x.category}`}><td>{x.channel}</td><td>{x.category}</td><td>{x.used}</td><td>{Number(x.daily_limit)===0?'∞':x.daily_limit}</td><td>{x.environmentMaximum||'∞'}</td><td>{x.effectiveLimit||'∞'}</td></tr>)}</tbody></table></div></div>;
+  if(data.error)return <ErrorBox error={data.error} onRetry={data.reload}/>;
+  const max=maxOf(channel);
+  return <div className="stack">
+    <div className="card stack"><h3 className="row"><Gauge size={18}/> Hạn mức chi phí hằng ngày</h3><p className="small muted">0 nghĩa là không giới hạn. Hạn mức Dev Admin không thể vượt trần ENV. Sửa trực tiếp trong bảng rồi bấm <b>Lưu tất cả</b>; dùng ô dưới đây để thêm loại chưa có trong bảng.</p><div className="grid-3"><Field label="Kênh"><select className="select" value={channel} onChange={e=>{setChannel(e.target.value);setCategory(DEFAULT_CATEGORIES[e.target.value][0]);}}><option>EMAIL</option><option>SMS</option><option>OPENAI</option></select></Field><Field label="Loại thông báo/tác vụ"><input className="input" list={`categories-${channel}`} value={category} onChange={e=>setCategory(e.target.value.toUpperCase())}/><datalist id={`categories-${channel}`}>{DEFAULT_CATEGORIES[channel].map(x=><option key={x} value={x}/>)}</datalist></Field><Field label={`Giới hạn/ngày (trần ENV: ${max||'∞'})`}><input className="input" type="number" min="0" max={max||undefined} value={dailyLimit} onChange={e=>setDailyLimit(e.target.value)}/></Field></div><AsyncButton className="btn btn-soft" style={{alignSelf:'flex-start'}} disabled={!category||invalidValue(channel,dailyLimit)} onClick={add}><Plus size={15}/> Thêm hạn mức</AsyncButton></div>
+    {rows.length>0&&<SaveAllBar count={changed.length} invalid={invalid} onSave={saveAll} onReset={()=>setDrafts({})}/>}
+    <div className="card table-wrap"><table><thead><tr><th>Kênh</th><th>Loại</th><th>Đã dùng hôm nay</th><th>Admin đặt (0 = ∞)</th><th>Trần ENV</th><th>Hiệu lực</th></tr></thead><tbody>{rows.map(x=>{const k=limitKey(x);const v=k in drafts?drafts[k]:String(x.daily_limit);const dirty=String(v)!==String(x.daily_limit);const bad=dirty&&invalidValue(x.channel,v);return <tr key={k} style={dirty?DIRTY_ROW:undefined}><td>{x.channel}</td><td>{x.category}</td><td>{x.used}</td><td><input className="input" style={{maxWidth:140,...(bad?{borderColor:'var(--red)'}:{})}} type="number" min="0" max={x.environmentMaximum||undefined} value={v} onChange={e=>setDrafts({...drafts,[k]:e.target.value})} title={bad?`Phải là số nguyên ${x.environmentMaximum?`từ 1 đến ${x.environmentMaximum}`:'≥ 0'}`:undefined}/></td><td>{x.environmentMaximum||'∞'}</td><td>{x.effectiveLimit||'∞'}</td></tr>;})}</tbody></table></div>
+  </div>;
 }
 
 function OrgPanel() {
@@ -324,17 +364,42 @@ function AcademicYearPanel() {
 }
 
 const AI_LABELS={WEB_ASSISTANT:'AI Chat / RAG',QUESTION_GENERATION:'Sinh câu hỏi',EXAM_GENERATION:'Sinh đề kiểm tra',ASSIST_TEXT:'Trợ lý soạn bài',GRADE_TEXT:'Chấm bài văn bản',GRADE_VISION:'Chấm bài từ ảnh'};
-function AiRouteRow({plan,capability,current,providers,reload}){
-  const [provider,setProvider]=useState(current?.provider||'DISABLED'),[model,setModel]=useState(current?.model||''),[quota,setQuota]=useState(Number(current?.quota_units||0));const toast=useToast(),errText=useErrorText();
-  const save=async()=>{try{await api.put('/admin/ai-routing',{planCode:plan,capability,provider,model:model||null,quotaUnits:Number(quota)});toast.success('Đã cập nhật định tuyến AI.');reload();}catch(e){toast.error(errText(e));}};
-  return <tr><td><b>{plan==='FREE'?'Standard / Free':plan==='SUPER_VIP'?'Super VIP':'VIP'}</b></td><td>{AI_LABELS[capability]||capability}</td><td><select className="select" value={provider} onChange={e=>setProvider(e.target.value)}><option value="DISABLED">Tắt</option><option value="LOCAL" disabled={!providers.local.enabled}>AI Local</option><option value="OPENAI" disabled={!providers.openai.enabled}>OpenAI</option></select></td><td><input className="input" value={model} onChange={e=>setModel(e.target.value)} placeholder={provider==='LOCAL'?providers.local.defaultModel:providers.openai.defaultModel}/></td><td><input className="input" type="number" min="0" value={quota} onChange={e=>setQuota(e.target.value)}/></td><td><AsyncButton className="btn btn-primary btn-xs" onClick={save}>Lưu</AsyncButton></td></tr>;
+const PLAN_LABELS={FREE:'Standard / Free',VIP:'VIP',SUPER_VIP:'Super VIP'};
+const routeOf=(cur)=>({provider:cur?.provider||'DISABLED',model:cur?.model||'',quota:String(Number(cur?.quota_units||0))});
+const sameRoute=(a,b)=>a.provider===b.provider&&a.model.trim()===b.model.trim()&&Number(a.quota)===Number(b.quota)&&a.quota!=='';
+const badQuota=(q)=>q===''||!Number.isInteger(Number(q))||Number(q)<0;
+function AiRoutingPanel({ onDirtyChange }){
+  const data=useApi('/admin/ai-routing');const toast=useToast(),errText=useErrorText();
+  const [drafts,setDrafts]=useState({});
+  const plans=['FREE','VIP','SUPER_VIP'];
+  const rows=data.data?plans.flatMap(plan=>data.data.capabilities.map(capability=>{const key=`${plan}:${capability}`;const original=routeOf(data.data.routes.find(x=>x.plan_code===plan&&x.capability===capability));return {key,plan,capability,original,value:drafts[key]||original};})):[];
+  const changed=rows.filter(r=>!sameRoute(r.value,r.original));
+  const invalid=changed.filter(r=>badQuota(r.value.quota)).length;
+  useUnsavedGuard(changed.length,onDirtyChange);
+  const set=(r,patch)=>setDrafts({...drafts,[r.key]:{...r.value,...patch}});
+  const saveAll=async()=>{try{const res=await api.put('/admin/ai-routing/bulk',{routes:changed.map(r=>({planCode:r.plan,capability:r.capability,provider:r.value.provider,model:r.value.model.trim()||null,quotaUnits:Number(r.value.quota)}))});toast.success(`Đã lưu ${res.saved} dòng định tuyến AI.`);setDrafts({});data.reload();}catch(e){toast.error(errText(e));}};
+  if(data.loading)return <Spinner/>;if(data.error)return <ErrorBox error={data.error} onRetry={data.reload}/>;
+  const {providers}=data.data;
+  return <div className="stack">
+    <div className="card stack-sm"><h3 className="row"><Cpu size={18}/> Định tuyến AI theo gói tài khoản</h3><p className="small muted">Chọn provider và model cho từng module. Giá trị model để trống sẽ dùng model mặc định trong ENV. Quota là số lượt tối đa mỗi tháng; 0 nghĩa là module bị hết quota. Sửa nhiều dòng rồi bấm <b>Lưu tất cả</b> — các dòng đã sửa được tô vàng.</p><div className="small">AI Local: <Badge tone={providers.local.enabled?'green':'red'}>{providers.local.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge> · OpenAI: <Badge tone={providers.openai.enabled?'green':'red'}>{providers.openai.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge></div></div>
+    <SaveAllBar count={changed.length} invalid={invalid} onSave={saveAll} onReset={()=>setDrafts({})}/>
+    <div className="card table-wrap"><table><thead><tr><th>Gói</th><th>Module</th><th>Provider</th><th>Model override</th><th>Quota/tháng</th></tr></thead><tbody>{rows.map(r=>{const dirty=!sameRoute(r.value,r.original);return <tr key={r.key} style={dirty?DIRTY_ROW:undefined}><td><b>{PLAN_LABELS[r.plan]}</b></td><td>{AI_LABELS[r.capability]||r.capability}</td><td><select className="select" value={r.value.provider} onChange={e=>set(r,{provider:e.target.value})}><option value="DISABLED">Tắt</option><option value="LOCAL" disabled={!providers.local.enabled}>AI Local</option><option value="OPENAI" disabled={!providers.openai.enabled}>OpenAI</option></select></td><td><input className="input" value={r.value.model} onChange={e=>set(r,{model:e.target.value})} placeholder={r.value.provider==='LOCAL'?providers.local.defaultModel:providers.openai.defaultModel}/></td><td><input className="input" style={badQuota(r.value.quota)?{borderColor:'var(--red)'}:undefined} type="number" min="0" value={r.value.quota} onChange={e=>set(r,{quota:e.target.value})}/></td></tr>;})}</tbody></table></div>
+    {changed.length>0&&<div className="row" style={{justifyContent:'flex-end'}}><AsyncButton className="btn btn-primary" disabled={invalid>0} onClick={saveAll}><Save size={16}/> Lưu tất cả ({changed.length})</AsyncButton></div>}
+  </div>;
 }
-function AiRoutingPanel(){const data=useApi('/admin/ai-routing');if(data.loading)return <Spinner/>;if(data.error)return <ErrorBox error={data.error} onRetry={data.reload}/>;const plans=['FREE','VIP','SUPER_VIP'];return <div className="stack"><div className="card stack-sm"><h3 className="row"><Cpu size={18}/> Định tuyến AI theo gói tài khoản</h3><p className="small muted">Chọn provider và model cho từng module. Giá trị model để trống sẽ dùng model mặc định trong ENV. Quota là số lượt tối đa mỗi tháng; 0 nghĩa là module bị hết quota.</p><div className="small">AI Local: <Badge tone={data.data.providers.local.enabled?'green':'red'}>{data.data.providers.local.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge> · OpenAI: <Badge tone={data.data.providers.openai.enabled?'green':'red'}>{data.data.providers.openai.enabled?'Sẵn sàng':'Chưa cấu hình'}</Badge></div></div><div className="card table-wrap"><table><thead><tr><th>Gói</th><th>Module</th><th>Provider</th><th>Model override</th><th>Quota/tháng</th><th></th></tr></thead><tbody>{plans.flatMap(plan=>data.data.capabilities.map(capability=><AiRouteRow key={`${plan}:${capability}`} plan={plan} capability={capability} current={data.data.routes.find(x=>x.plan_code===plan&&x.capability===capability)} providers={data.data.providers} reload={data.reload}/>))}</tbody></table></div></div>}
 
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
   const [tab, setTab] = useState('mail');
+  const [unsaved, setUnsaved] = useState(0);
+  const onDirtyChange = useCallback((n) => setUnsaved(n), []);
+  const changeTab = (next) => {
+    if (next === tab) return;
+    if (unsaved && !window.confirm(`Còn ${unsaved} thay đổi chưa lưu. Rời tab này và bỏ các thay đổi?`)) return;
+    setUnsaved(0);
+    setTab(next);
+  };
   if (loading) return <Spinner />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   return (
@@ -347,7 +412,7 @@ export default function AdminSystem() {
         <StatCard icon={Building2} value={data.organizations} label={t('admin.organizations')} tone="orange" />
       </div>
       {data.mail_failed_7d > 0 && <div className="form-error">{t('admin.mailFailed', { n: data.mail_failed_7d })}</div>}
-      <Tabs value={tab} onChange={setTab} tabs={[
+      <Tabs value={tab} onChange={changeTab} tabs={[
         { key: 'mail', label: 'Email', icon: Mail },
         { key: 'sms', label: 'SMS', icon: Smartphone },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
@@ -361,11 +426,11 @@ export default function AdminSystem() {
       ]} />
       {tab === 'mail' && <MailPanel stats={data} />}
       {tab === 'sms' && <SmsPanel />}
-      {tab === 'limits' && <LimitsPanel />}
+      {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}
       {tab === 'knowledge' && <KnowledgePanel />}
-      {tab === 'ai-routing' && <AiRoutingPanel />}
+      {tab === 'ai-routing' && <AiRoutingPanel onDirtyChange={onDirtyChange} />}
       {tab === 'academic-years' && <AcademicYearPanel />}
       {tab === 'orgs' && <OrgPanel />}
       {tab === 'audit' && <AuditPanel />}

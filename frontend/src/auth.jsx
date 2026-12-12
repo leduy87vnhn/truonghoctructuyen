@@ -16,7 +16,7 @@ export function AuthProvider({ children }) {
       store.setWs(current);
     }
     setWsId(current);
-    setState({ loading: false, user: data.user, workspaces: list, invites: data.invites || [] });
+    setState({ loading: false, user: data.user, plan: data.plan || null, workspaces: list, invites: data.invites || [] });
     if (data.user?.locale && data.user.locale !== i18n.language) {
       i18n.changeLanguage(data.user.locale);
       store.setLang(data.user.locale);

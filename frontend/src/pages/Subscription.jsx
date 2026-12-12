@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api, download } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { AsyncButton, Empty, Field, PageHead, Spinner, fmtDateTime, useApi, useErrorText, useToast } from '../ui.jsx';
+import { AsyncButton, Empty, Field, PageHead, Spinner, fmtDate, fmtDateTime, useApi, useErrorText, useToast } from '../ui.jsx';
+import { PlanBadge, daysLeft, expiringSoon } from '../components/PlanBadge.jsx';
 
 const money = (value) => value == null ? 'Miễn phí' : `${Number(value).toLocaleString('vi-VN')} ₫/năm`;
 const statusText = { AWAITING_PAYMENT: 'Chờ thanh toán', SUBMITTED: 'Đã gửi duyệt', IN_REVIEW: 'Đang duyệt', NEEDS_INFO: 'Cần bổ sung', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', ACTIVE: 'Đang dùng', DRAFT: 'Bản nháp', RETIRED: 'Ngừng áp dụng' };
@@ -50,15 +51,12 @@ function MyPlan() {
     } catch (e) { toast.error(errorText(e)); }
   };
   return <>
-    <div className="card stack">
-      <div className="row"><div className="grow"><div className="small muted">Gói hiện tại</div><h2>{current?.name || current?.code}</h2></div><span className="badge success">Đang hoạt động</span></div>
-      {current?.ends_at && <div className="small muted">Có hiệu lực đến {fmtDateTime(current.ends_at)}</div>}
-    </div>
+    <CurrentPlanCard current={current} />
     <div className="grid grid-3">
       {plans.data.map(plan => <div className="card stack" key={plan.plan_version_id}>
         <div><h3>{plan.name}</h3><div className="bold">{money(plan.annual_price_vnd)}</div></div>
         <div className="stack gap-sm">{plan.features.filter(f => f.enabled).map(f => <div className="small" key={f.featureCode}>✓ {f.featureCode}</div>)}</div>
-        {plan.code !== 'FREE' && current?.plan_version_id !== plan.plan_version_id && <AsyncButton className="btn btn-primary" disabled={!!open} onClick={async () => { try { const r = await api.post('/v1/upgrade-requests', { planVersionId: plan.plan_version_id }); setEvidenceFor(r); setClaim(x => ({ ...x, amount: String(r.quoted_vnd) })); await mine.reload(); } catch (e) { toast.error(errorText(e)); } }}>Đăng ký gói</AsyncButton>}
+        {plan.code !== 'FREE' && (current?.plan_version_id !== plan.plan_version_id || current?.ends_at) && <AsyncButton className="btn btn-primary" disabled={!!open} onClick={async () => { try { const r = await api.post('/v1/upgrade-requests', { planVersionId: plan.plan_version_id }); setEvidenceFor(r); setClaim(x => ({ ...x, amount: String(r.quoted_vnd) })); await mine.reload(); } catch (e) { toast.error(errorText(e)); } }}>{current?.plan_version_id === plan.plan_version_id ? 'Gia hạn thêm 1 năm' : 'Đăng ký gói'}</AsyncButton>}
       </div>)}
     </div>
     {evidenceFor && <div className="card stack">
@@ -71,6 +69,38 @@ function MyPlan() {
     </div>}
     {!!mine.data.requests.length && <div className="card stack"><h3>Lịch sử yêu cầu</h3>{mine.data.requests.map(x => <div className="row list-row" key={x.id}><div className="grow"><b>{x.plan_name}</b><div className="small muted">{x.reference} · {fmtDateTime(x.created_at)}</div></div><span className="badge">{statusText[x.status] || x.status}</span></div>)}</div>}
   </>;
+}
+
+function CurrentPlanCard({ current }) {
+  const left = daysLeft(current);
+  const total = current?.starts_at && current?.ends_at ? Math.max(1, Math.ceil((new Date(current.ends_at) - new Date(current.starts_at)) / 86400000)) : null;
+  const pct = total && left != null ? Math.min(100, Math.max(0, Math.round((left / total) * 100))) : null;
+  const soon = expiringSoon(current);
+  return (
+    <div className="card stack">
+      <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
+        <div className="grow">
+          <div className="small muted">Gói hiện tại</div>
+          <h2 className="row" style={{ gap: 10 }}><PlanBadge plan={current} /> <span className="xs muted" style={{ fontWeight: 400 }}>{current?.code === 'FREE' ? 'Gói cơ bản' : 'Gói trả phí'}</span></h2>
+        </div>
+        {left == null ? (
+          <div style={{ textAlign: 'right' }}><div className="bold">Không giới hạn</div><div className="xs muted">thời gian sử dụng</div></div>
+        ) : (
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1, color: soon ? 'var(--red)' : undefined }}>{left}</div>
+            <div className="xs muted">ngày còn lại</div>
+          </div>
+        )}
+      </div>
+      {left != null && <>
+        {pct != null && <div style={{ height: 8, borderRadius: 999, background: 'var(--line, #e5e7eb)', overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: soon ? 'var(--red)' : 'var(--primary)' }} /></div>}
+        <div className="small muted">
+          {current.starts_at && <>Bắt đầu {fmtDate(current.starts_at)} · </>}Hết hạn <b>{fmtDateTime(current.ends_at)}</b>
+        </div>
+        {soon && <div className="form-error">{left === 0 ? 'Gói hết hạn trong hôm nay.' : `Gói sẽ hết hạn sau ${left} ngày.`} Sau khi hết hạn, tài khoản tự chuyển về gói Standard. Đăng ký gia hạn bên dưới để không bị gián đoạn.</div>}
+      </>}
+    </div>
+  );
 }
 
 function PaymentReview() {

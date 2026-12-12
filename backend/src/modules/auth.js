@@ -66,6 +66,19 @@ export async function listMyWorkspaces(userId, isSystemAdmin = false) {
   return [...rows, ...others.rows.map((w) => ({ ...w, role_key: 'system_admin', role_name: 'Quản trị hệ thống', permissions: FULL_STAFF_PERMS }))];
 }
 
+/** Gói đang dùng (Standard/Free khi không có gói trả phí) và số ngày còn lại — hiển thị ở menu tài khoản. */
+async function currentPlan(userId) {
+  const { rows } = await query(
+    `SELECT p.code, p.name, s.starts_at, s.ends_at,
+            CASE WHEN s.ends_at IS NULL THEN NULL ELSE GREATEST(ceil(extract(epoch FROM s.ends_at - now()) / 86400), 0)::int END AS days_left
+       FROM account_subscriptions s JOIN plan_versions v ON v.id = s.plan_version_id JOIN subscription_plans p ON p.id = v.plan_id
+      WHERE s.account_id = $1 AND s.state = 'ACTIVE' AND s.starts_at <= now() AND (s.ends_at IS NULL OR s.ends_at > now())
+      ORDER BY s.starts_at DESC LIMIT 1`,
+    [userId],
+  );
+  return rows[0] || { code: 'FREE', name: 'Free', starts_at: null, ends_at: null, days_left: null };
+}
+
 async function pendingInvites(email) {
   const { rows } = await query(
     `SELECT m.invite_token AS token, w.name AS workspace_name, w.org_kind, r.name AS role_name, r.key AS role_key, m.created_at
@@ -231,6 +244,7 @@ router.get('/me', authRequired, async (req, res) => {
   const { rows } = await query('SELECT * FROM users WHERE id = $1', [req.user.id]);
   res.json({
     user: publicUser(rows[0]),
+    plan: await currentPlan(req.user.id),
     workspaces: await listMyWorkspaces(req.user.id, rows[0].is_system_admin),
     invites: await pendingInvites(rows[0].email),
   });

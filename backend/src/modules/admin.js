@@ -327,14 +327,28 @@ const environmentMaximums = () => ({ EMAIL: config.mail.sesDailySendLimit, SMS: 
 router.get('/daily-limits', async (_req, res) => {
   res.json({ limits: await listDailyLimits(environmentMaximums()), environmentMaximums: environmentMaximums(), semantics: '0 means unlimited' });
 });
-router.put('/daily-limits', async (req, res) => {
-  const d = validate(z.object({ channel: z.enum(['EMAIL','SMS','OPENAI']), category: z.string().trim().min(1).max(100), dailyLimit: z.number().int().nonnegative(), enabled: z.boolean() }), req.body);
+const dailyLimitSchema = z.object({ channel: z.enum(['EMAIL','SMS','OPENAI']), category: z.string().trim().min(1).max(100), dailyLimit: z.number().int().nonnegative(), enabled: z.boolean() });
+async function saveDailyLimit(db, d, userId) {
   const category = normalizeCategory(d.category), maximum = environmentMaximums()[d.channel];
-  if (maximum > 0 && (d.dailyLimit === 0 || d.dailyLimit > maximum)) throw badRequest('LIMIT_EXCEEDS_ENV_MAXIMUM');
-  const { rows } = await query(`INSERT INTO system_daily_limits(channel,category,daily_limit,enabled,updated_by) VALUES($1,$2,$3,$4,$5)
-    ON CONFLICT(channel,category) DO UPDATE SET daily_limit=excluded.daily_limit,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=now() RETURNING *`, [d.channel,category,d.dailyLimit,d.enabled,req.user.id]);
-  await audit(null,{userId:req.user.id,action:'admin.daily_limit.update',entity:'system_daily_limit',entityId:rows[0].id,data:{channel:d.channel,category,dailyLimit:d.dailyLimit,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)}});
-  res.json({...rows[0],environmentMaximum:maximum,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)});
+  if (maximum > 0 && (d.dailyLimit === 0 || d.dailyLimit > maximum)) throw badRequest('LIMIT_EXCEEDS_ENV_MAXIMUM', `${d.channel}/${category}`);
+  const { rows } = await db.query(`INSERT INTO system_daily_limits(channel,category,daily_limit,enabled,updated_by) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(channel,category) DO UPDATE SET daily_limit=excluded.daily_limit,enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=now() RETURNING *`, [d.channel,category,d.dailyLimit,d.enabled,userId]);
+  await audit(db,{userId,action:'admin.daily_limit.update',entity:'system_daily_limit',entityId:rows[0].id,data:{channel:d.channel,category,dailyLimit:d.dailyLimit,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)}});
+  return {...rows[0],environmentMaximum:maximum,effectiveLimit:effectiveLimit(d.dailyLimit,maximum)};
+}
+router.put('/daily-limits', async (req, res) => {
+  const d = validate(dailyLimitSchema, req.body);
+  res.json(await saveDailyLimit({ query }, d, req.user.id));
+});
+// Lưu nhiều hạn mức một lần (nút "Lưu tất cả"): cùng một transaction — một dòng lỗi thì không dòng nào được lưu.
+router.put('/daily-limits/bulk', async (req, res) => {
+  const { limits } = validate(z.object({ limits: z.array(dailyLimitSchema).min(1).max(100) }), req.body);
+  const saved = await tx(async (c) => {
+    const out = [];
+    for (const d of limits) out.push(await saveDailyLimit(c, d, req.user.id));
+    return out;
+  });
+  res.json({ saved: saved.length, limits: saved });
 });
 router.get('/sms-status', async(_req,res) => res.json({ ...await smsRuntimeState(), provider: config.sms.provider, sender: config.sms.sender, endpointConfigured:Boolean(config.sms.apiUrl&&config.sms.apiToken), environmentMaximum: config.sms.dailySendLimit }));
 router.put('/sms-settings',async(req,res)=>{const d=validate(z.object({enabled:z.boolean(),dryRun:z.boolean()}),req.body);if(d.enabled&&!config.sms.enabled)throw badRequest('SMS_DISABLED_BY_ENV');if(d.enabled&&!d.dryRun&&(config.sms.provider!=='http'||!config.sms.apiUrl||!config.sms.apiToken))throw badRequest('SMS_PROVIDER_NOT_CONFIGURED');const{rows}=await query(`INSERT INTO system_channel_settings(channel,enabled,dry_run,updated_by) VALUES('SMS',$1,$2,$3) ON CONFLICT(channel) DO UPDATE SET enabled=excluded.enabled,dry_run=excluded.dry_run,updated_by=excluded.updated_by,updated_at=now() RETURNING *`,[d.enabled,d.dryRun,req.user.id]);await audit(null,{userId:req.user.id,action:'admin.sms.settings',entity:'system_channel_setting',data:{enabled:d.enabled,dryRun:d.dryRun}});res.json(rows[0]);});
@@ -402,17 +416,17 @@ router.get('/ai-routing', async (_req, res) => {
   });
 });
 
-router.put('/ai-routing', async (req, res) => {
-  const d = validate(z.object({
-    planCode: z.enum(['FREE','VIP','SUPER_VIP']),
-    capability: z.enum(AI_CAPABILITIES),
-    provider: z.enum(['DISABLED','LOCAL','OPENAI']),
-    model: z.string().trim().max(200).nullish(),
-    quotaUnits: z.number().int().nonnegative(),
-  }), req.body);
+const aiRouteSchema = z.object({
+  planCode: z.enum(['FREE','VIP','SUPER_VIP']),
+  capability: z.enum(AI_CAPABILITIES),
+  provider: z.enum(['DISABLED','LOCAL','OPENAI']),
+  model: z.string().trim().max(200).nullish(),
+  quotaUnits: z.number().int().nonnegative(),
+});
+async function saveAiRoute(db, d, userId) {
   if (d.provider === 'LOCAL' && (!config.localAi.enabled || !config.localAi.baseURL)) throw badRequest('LOCAL_AI_NOT_CONFIGURED');
   if (d.provider === 'OPENAI' && !config.openai.apiKey) throw badRequest('OPENAI_NOT_CONFIGURED');
-  const { rows } = await query(
+  const { rows } = await db.query(
     `INSERT INTO ai_routing_policies(plan_version_id,capability,provider,model,quota_units)
      SELECT v.id,$2,$3,NULLIF($4,''),$5 FROM plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
       WHERE p.code=$1 AND v.status='ACTIVE'
@@ -421,8 +435,22 @@ router.put('/ai-routing', async (req, res) => {
     [d.planCode,d.capability,d.provider,d.model || '',d.quotaUnits],
   );
   if (!rows[0]) throw badRequest('ACTIVE_PLAN_VERSION_NOT_FOUND');
-  await audit(null,{userId:req.user.id,action:'admin.ai_routing.update',entity:'ai_routing_policy',entityId:rows[0].id,data:d});
-  res.json(rows[0]);
+  await audit(db,{userId,action:'admin.ai_routing.update',entity:'ai_routing_policy',entityId:rows[0].id,data:d});
+  return rows[0];
+}
+router.put('/ai-routing', async (req, res) => {
+  const d = validate(aiRouteSchema, req.body);
+  res.json(await saveAiRoute({ query }, d, req.user.id));
+});
+// Lưu nhiều dòng định tuyến một lần (nút "Lưu tất cả"): cùng một transaction.
+router.put('/ai-routing/bulk', async (req, res) => {
+  const { routes } = validate(z.object({ routes: z.array(aiRouteSchema).min(1).max(100) }), req.body);
+  const saved = await tx(async (c) => {
+    const out = [];
+    for (const d of routes) out.push(await saveAiRoute(c, d, req.user.id));
+    return out;
+  });
+  res.json({ saved: saved.length, routes: saved });
 });
 
 // ================= Năm học & học kỳ (cấp hệ thống) =================

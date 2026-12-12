@@ -9,6 +9,7 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { Avatar, colorFor, initials } from '../ui.jsx';
 import WebAssistantWidget from '../pages/WebAssistant.jsx';
+import { PlanBadge, PlanRemaining, expiringSoon } from '../components/PlanBadge.jsx';
 
 function Brand() {
   return (
@@ -104,7 +105,7 @@ function useUnread() {
 
 function UserMenu() {
   const { t } = useTranslation();
-  const { user, logout } = useAuth();
+  const { user, plan, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
   const ref = useRef(null);
@@ -123,6 +124,9 @@ function UserMenu() {
           <div style={{ padding: '8px 12px' }}>
             <div className="bold small">{user.full_name}</div>
             <div className="xs muted">{user.email}</div>
+            <button type="button" className="row" style={{ gap: 6, marginTop: 8, padding: 0, background: 'none', border: 0, cursor: 'pointer', flexWrap: 'wrap', textAlign: 'left' }} onClick={() => { setOpen(false); nav('/subscription'); }} title="Gói tài khoản">
+              <PlanBadge plan={plan} size="xs" /> <PlanRemaining plan={plan} />
+            </button>
           </div>
           <div className="divider" style={{ margin: '4px 0' }} />
           <button onClick={() => { setOpen(false); nav('/settings'); }}><SettingsIcon size={17} /> {t('nav.settings')}</button>
@@ -130,6 +134,20 @@ function UserMenu() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Mục "Gói tài khoản" ở thanh bên: kèm hạng gói và số ngày còn lại. */
+function PlanLink() {
+  const { plan } = useAuth();
+  return (
+    <NavLink to="/subscription" className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`} title={plan?.ends_at ? undefined : 'Gói Standard không giới hạn thời gian'}>
+      <Star size={19} />
+      <span className="grow" style={{ minWidth: 0 }}>
+        <span className="row" style={{ gap: 6 }}>Gói tài khoản <PlanBadge plan={plan} size="xs" /></span>
+        {plan?.ends_at && <PlanRemaining plan={plan} className={`xs ${expiringSoon(plan) ? '' : 'muted'}`} />}
+      </span>
+    </NavLink>
   );
 }
 
@@ -187,7 +205,7 @@ function TeacherSidebar() {
       )}
       <div style={{ marginTop: 'auto' }}>
         <L to="/workspaces" icon={Library} label={t('nav.workspaces')} />
-        <L to="/subscription" icon={Star} label="Gói tài khoản" />
+        <PlanLink />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
       </div>
     </aside>
@@ -211,7 +229,7 @@ function StudentSidebar() {
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/notifications" icon={Bell} label={t('nav.notifications')} />
       <div style={{ marginTop: 'auto' }}>
-        <L to="/subscription" icon={Star} label="Gói tài khoản" />
+        <PlanLink />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
       </div>
     </aside>
