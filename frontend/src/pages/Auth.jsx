@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpenCheck, CheckCircle2, Eye, EyeOff, GraduationCap, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, Users, XCircle } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, MailCheck, Phone, School, ShieldCheck, User, Users, XCircle } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
@@ -26,7 +26,7 @@ function AuthShell({ title, sub, children, footer }) {
     <div className="auth-page">
       <div className="auth-card stack">
         <div className="center stack-sm" style={{ alignItems: 'center' }}>
-          <div className="brand-logo" style={{ width: 60, height: 60, borderRadius: 18 }}><GraduationCap size={32} /></div>
+          <img className="brand-logo" src="/icon-192.png" alt="Lớp Học Trực Tuyến" width="96" height="96" style={{ width: 96, height: 96 }} />
           <h1 className="mt-2">{title}</h1>
           {sub && <p className="muted">{sub}</p>}
         </div>

@@ -103,11 +103,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .topbar.scrolled { border-bottom-color: var(--border); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.05rem; color: var(--text); }
-.brand-logo {
-  width: 36px; height: 36px; border-radius: 11px; background: var(--gradient);
-  display: grid; place-items: center; color: #fff; flex: none;
-  box-shadow: 0 4px 12px rgba(91, 91, 246, 0.35);
-}
+.brand-logo { width: 40px; height: 40px; object-fit: contain; flex: none; display: block; }
+.brand-name { white-space: nowrap; }
 
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;

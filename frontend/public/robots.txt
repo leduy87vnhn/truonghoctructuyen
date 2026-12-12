@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /api/
+Disallow: /uploads/
+Disallow: /admin
+Allow: /
+
+Sitemap: https://lophoctructuyen.com.vn/sitemap.xml

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, GraduationCap, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
+  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
@@ -14,8 +14,8 @@ import { PlanBadge, PlanRemaining, expiringSoon } from '../components/PlanBadge.
 function Brand() {
   return (
     <div className="brand">
-      <div className="brand-logo"><GraduationCap size={20} /></div>
-      <span>Teacher<span style={{ color: 'var(--primary)' }}>WS</span></span>
+      <img className="brand-logo" src="/logo-sm.png" alt="" width="40" height="40" />
+      <span className="brand-name">Lớp Học<span style={{ color: 'var(--primary)' }}> Trực Tuyến</span></span>
     </div>
   );
 }

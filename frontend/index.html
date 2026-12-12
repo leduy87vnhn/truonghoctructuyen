@@ -3,15 +3,62 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#5B5BF6" />
+    <title>Lớp Học Trực Tuyến – Quản lý lớp học, đề thi và chấm bài với trợ lý AI</title>
+    <meta name="description" content="Lớp Học Trực Tuyến (Teacher Workspace) giúp giáo viên quản lý lớp học, ngân hàng câu hỏi, tạo đề thi, giao bài và chấm bài nhanh với trợ lý AI. Học sinh làm bài và xem kết quả trực tuyến." />
+    <meta name="application-name" content="Lớp Học Trực Tuyến" />
+    <link rel="canonical" href="https://lophoctructuyen.com.vn/" />
+    <meta name="theme-color" content="#1E5BC6" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="description" content="Teacher Workspace - Nền tảng hỗ trợ giảng dạy" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="apple-mobile-web-app-title" content="Lớp Học Trực Tuyến" />
+
+    <!-- Biểu tượng: Google lấy favicon từ trang chủ (bội số của 48px) -->
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/icon-96.png" type="image/png" sizes="96x96" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Ảnh xem trước khi chia sẻ link (Facebook, Zalo, Messenger…) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Lớp Học Trực Tuyến" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta property="og:url" content="https://lophoctructuyen.com.vn/" />
+    <meta property="og:title" content="Lớp Học Trực Tuyến" />
+    <meta property="og:description" content="Quản lý lớp học, ngân hàng câu hỏi, đề thi và chấm bài với trợ lý AI." />
+    <meta property="og:image" content="https://lophoctructuyen.com.vn/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://lophoctructuyen.com.vn/og-image.png" />
+
+    <!-- Dữ liệu có cấu trúc: tên website + logo hiển thị trên Google -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://lophoctructuyen.com.vn/#website",
+          "name": "Lớp Học Trực Tuyến",
+          "alternateName": ["Teacher Workspace", "lophoctructuyen.com.vn"],
+          "url": "https://lophoctructuyen.com.vn/",
+          "inLanguage": "vi",
+          "publisher": { "@id": "https://lophoctructuyen.com.vn/#organization" }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://lophoctructuyen.com.vn/#organization",
+          "name": "Lớp Học Trực Tuyến",
+          "url": "https://lophoctructuyen.com.vn/",
+          "logo": "https://lophoctructuyen.com.vn/icon-512.png"
+        }
+      ]
+    }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <title>Teacher Workspace</title>
   </head>
   <body>
     <div id="root"></div>

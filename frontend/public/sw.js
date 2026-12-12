@@ -1,6 +1,6 @@
 self.addEventListener('push', event => {
   const data = event.data?.json() || {};
-  event.waitUntil(self.registration.showNotification(data.title || 'Lớp Học Trực Tuyến', { body: data.body || '', icon: '/favicon.svg', data: { url: data.url || '/notifications' } }));
+  event.waitUntil(self.registration.showNotification(data.title || 'Lớp Học Trực Tuyến', { body: data.body || '', icon: '/icon-192.png', badge: '/icon-96.png', data: { url: data.url || '/notifications' } }));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
