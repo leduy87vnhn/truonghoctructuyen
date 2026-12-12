@@ -229,6 +229,7 @@ function StudentSidebar() {
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/ai" icon={Sparkles} label="Trợ lý" />
+      <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
       {isParent && workspace && can('exam.manage') && (
         <>
           {/* Phụ huynh tự soạn đề cho con ôn tập — không có giao bài / chấm bài */}
@@ -297,7 +298,7 @@ export default function AppLayout({ student }) {
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
     ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams', '/questions') }] : []),
     { to: '/ai', icon: Sparkles, label: 'Trợ lý' },
-    { to: '/settings', icon: User, label: t('nav.account') },
+    { to: '/chat', icon: MessageCircle, label: 'Tin nhắn' },
   ];
 
   return (

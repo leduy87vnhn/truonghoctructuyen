@@ -5,6 +5,8 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound, validate, HttpError } from '../lib/http.js';
 import { config } from '../config.js';
 import { broadcastToRoom, revokeSubscription } from '../lib/chatWs.js';
+import { checkLookupRate, findAccountByContact } from '../lib/guardians.js';
+import { createNotification } from '../lib/notifyChannels.js';
 
 const r = Router();
 
@@ -53,8 +55,32 @@ async function requireSender(messageId, accountId) {
 }
 
 
+// ── Kênh cộng đồng: giáo viên + phụ huynh (không có học sinh). Tự vào khi mở chat. ──
+const COMMUNITY_TYPES = ['teacher', 'parent'];
+async function ensureCommunityMember(userId, accountType) {
+  if (!COMMUNITY_TYPES.includes(accountType)) return;
+  const room = (await query(`SELECT id, next_seq FROM chat_rooms WHERE kind='COMMUNITY' LIMIT 1`)).rows[0];
+  if (!room) return;
+  // Người mới vào chỉ thấy tin từ lúc tham gia (joined_seq), không đọc lại lịch sử cũ.
+  await query(
+    `INSERT INTO chat_members(room_id, account_id, joined_seq) VALUES ($1,$2,GREATEST($3::bigint - 50, 1))
+     ON CONFLICT (room_id, account_id) DO NOTHING`,
+    [room.id, userId, room.next_seq],
+  );
+}
+
+const pair = (a, b) => (a < b ? [a, b] : [b, a]);
+async function areFriends(a, b) {
+  const [lo, hi] = pair(a, b);
+  return !!(await query(`SELECT 1 FROM friendships WHERE account_low=$1 AND account_high=$2 AND status='ACCEPTED'`, [lo, hi])).rows[0];
+}
+async function isBlocked(a, b) {
+  return !!(await query(`SELECT 1 FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`, [a, b])).rows[0];
+}
+
 // ── GET /api/chat/rooms ───────────────────────────────────────────────────────
 r.get('/rooms', async (req, res) => {
+  await ensureCommunityMember(req.user.id, req.user.accountType);
   const cursor = req.query.cursor ? new Date(req.query.cursor) : null;
   const params = [req.user.id];
   let cursorClause = '';
@@ -64,8 +90,11 @@ r.get('/rooms', async (req, res) => {
             CASE
               WHEN cr.kind='CLASS' THEN cls.name
               WHEN cr.kind='SCHOOL' THEN sch.name
+              WHEN cr.kind='COMMUNITY' THEN 'Cộng đồng giáo viên & phụ huynh'
+              WHEN cr.kind='DM' THEN (SELECT ou.full_name FROM chat_dm_pairs dp JOIN users ou ON ou.id = CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END WHERE dp.room_id=cr.id)
               ELSE NULL
             END AS display_name,
+            CASE WHEN cr.kind='DM' THEN (SELECT CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END FROM chat_dm_pairs dp WHERE dp.room_id=cr.id) END AS peer_id,
             cm.last_read_seq, cm.muted_until, cm.role,
             (SELECT COUNT(*)::int FROM chat_messages m
              WHERE m.room_id=cr.id AND m.seq > cm.last_read_seq AND m.status='VISIBLE') AS unread_count,
@@ -75,7 +104,7 @@ r.get('/rooms', async (req, res) => {
      LEFT JOIN classes cls ON cr.kind='CLASS' AND cls.id=cr.scope_id
      LEFT JOIN schools sch ON cr.kind='SCHOOL' AND sch.id=cr.scope_id
      WHERE cm.account_id=$1 AND cm.left_at IS NULL ${cursorClause}
-     ORDER BY last_seq DESC NULLS LAST, cr.created_at DESC
+     ORDER BY (cr.kind='COMMUNITY') DESC, last_seq DESC NULLS LAST, cr.created_at DESC
      LIMIT 50`,
     params,
   );
@@ -197,7 +226,7 @@ r.post('/dm', async (req, res) => {
      WHERE a.account_id=$1 AND b.account_id=$2 AND a.left_at IS NULL AND b.left_at IS NULL LIMIT 1`,
     [req.user.id, d.recipient_account_id],
   );
-  if (!shared[0]) throw forbidden('CHAT_NO_RELATIONSHIP', 'No shared room relationship');
+  if (!shared[0] && !(await areFriends(req.user.id, d.recipient_account_id))) throw forbidden('CHAT_NO_RELATIONSHIP', 'Hãy kết bạn trước khi nhắn tin riêng');
 
   // Check blocks
   const { rows: blocks } = await query(
@@ -233,17 +262,91 @@ r.post('/dm', async (req, res) => {
 // ── GET /api/chat/contacts ────────────────────────────────────────────────────
 r.get('/contacts', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
+  // Bạn bè + người cùng lớp/trường (không liệt kê cả kênh cộng đồng).
   const { rows } = await query(
-    `SELECT DISTINCT u.id, u.full_name, u.account_type
-     FROM chat_members cm
-     JOIN chat_members cm2 ON cm2.room_id=cm.room_id AND cm2.account_id<>$1
-     JOIN users u ON u.id=cm2.account_id
-     WHERE cm.account_id=$1 AND cm.left_at IS NULL AND cm2.left_at IS NULL
-       AND ($2='' OR u.full_name ILIKE '%'||$2||'%')
-     ORDER BY u.full_name LIMIT 30`,
+    `SELECT u.id, u.full_name, u.account_type, bool_or(x.friend) AS is_friend
+       FROM (
+         SELECT cm2.account_id AS uid, false AS friend
+           FROM chat_members cm JOIN chat_rooms cr ON cr.id=cm.room_id AND cr.kind IN ('CLASS','SCHOOL')
+           JOIN chat_members cm2 ON cm2.room_id=cm.room_id AND cm2.account_id<>$1 AND cm2.left_at IS NULL
+          WHERE cm.account_id=$1 AND cm.left_at IS NULL
+         UNION ALL
+         SELECT CASE WHEN f.account_low=$1 THEN f.account_high ELSE f.account_low END, true
+           FROM friendships f WHERE (f.account_low=$1 OR f.account_high=$1) AND f.status='ACCEPTED'
+       ) x JOIN users u ON u.id=x.uid AND u.status='active'
+      WHERE ($2='' OR u.full_name ILIKE '%'||$2||'%')
+      GROUP BY u.id ORDER BY bool_or(x.friend) DESC, u.full_name LIMIT 50`,
     [req.user.id, q],
   );
   res.json(rows);
+});
+
+// ── Bạn bè ────────────────────────────────────────────────────────────────────
+r.get('/friends', async (req, res) => {
+  const { rows } = await query(
+    `SELECT f.id, f.status, f.created_at, f.responded_at, (f.requester_id=$1) AS outgoing,
+            u.id AS user_id, u.full_name, u.account_type
+       FROM friendships f JOIN users u ON u.id = CASE WHEN f.requester_id=$1 THEN f.addressee_id ELSE f.requester_id END
+      WHERE (f.requester_id=$1 OR f.addressee_id=$1) AND u.status='active'
+      ORDER BY f.status, u.full_name`,
+    [req.user.id],
+  );
+  res.json({
+    friends: rows.filter((x) => x.status === 'ACCEPTED'),
+    incoming: rows.filter((x) => x.status === 'PENDING' && !x.outgoing),
+    outgoing: rows.filter((x) => x.status === 'PENDING' && x.outgoing),
+  });
+});
+
+// Gửi lời mời kết bạn: tìm CHÍNH XÁC theo email hoặc số điện thoại đăng nhập.
+r.post('/friends/requests', async (req, res) => {
+  const d = validate(z.object({ contact: z.string().trim().min(3).max(200) }), req.body);
+  checkLookupRate(req.user.id);
+  const target = await findAccountByContact({ query }, d.contact);
+  if (!target) throw notFound('ACCOUNT_NOT_FOUND', 'Không có tài khoản nào dùng email / số điện thoại này');
+  if (target.id === req.user.id) throw badRequest('FRIEND_SELF', 'Không thể kết bạn với chính mình');
+  if (await isBlocked(req.user.id, target.id)) throw forbidden('CHAT_BLOCKED', 'Không thể gửi lời mời kết bạn tới tài khoản này');
+  const [lo, hi] = pair(req.user.id, target.id);
+  const me = (await query(`SELECT full_name FROM users WHERE id=$1`, [req.user.id])).rows[0];
+  const out = await tx(async (c) => {
+    const ex = (await c.query(`SELECT * FROM friendships WHERE account_low=$1 AND account_high=$2 FOR UPDATE`, [lo, hi])).rows[0];
+    if (ex?.status === 'ACCEPTED') throw conflict('ALREADY_FRIENDS', 'Hai bạn đã là bạn bè');
+    if (ex && ex.requester_id === req.user.id) throw conflict('FRIEND_REQUEST_PENDING', 'Đã gửi lời mời, đang chờ người kia đồng ý');
+    if (ex) {
+      // Người kia đã mời mình trước → đồng ý luôn.
+      await c.query(`UPDATE friendships SET status='ACCEPTED', responded_at=now() WHERE id=$1`, [ex.id]);
+      await createNotification(c, { userId: target.id, type: 'friend', title: `${me.full_name} đã đồng ý kết bạn`, link: '/chat', category: 'SYSTEM' });
+      return { status: 'ACCEPTED', user: { id: target.id, full_name: target.full_name } };
+    }
+    await c.query(
+      `INSERT INTO friendships(requester_id, addressee_id, account_low, account_high) VALUES ($1,$2,$3,$4)`,
+      [req.user.id, target.id, lo, hi],
+    );
+    await createNotification(c, { userId: target.id, type: 'friend', title: `${me.full_name} muốn kết bạn với bạn`, body: 'Mở Tin nhắn → Bạn bè để đồng ý.', link: '/chat?tab=friends', category: 'SYSTEM' });
+    return { status: 'PENDING', user: { id: target.id, full_name: target.full_name } };
+  });
+  res.status(201).json(out);
+});
+
+r.post('/friends/requests/:id/:decision', async (req, res) => {
+  if (!['accept', 'decline'].includes(req.params.decision)) throw badRequest('DECISION_INVALID');
+  const f = (await query(`SELECT * FROM friendships WHERE id=$1 AND addressee_id=$2 AND status='PENDING'`, [req.params.id, req.user.id])).rows[0];
+  if (!f) throw notFound('FRIEND_REQUEST_NOT_FOUND');
+  if (req.params.decision === 'accept') {
+    await query(`UPDATE friendships SET status='ACCEPTED', responded_at=now() WHERE id=$1`, [f.id]);
+    const me = (await query(`SELECT full_name FROM users WHERE id=$1`, [req.user.id])).rows[0];
+    await createNotification(null, { userId: f.requester_id, type: 'friend', title: `${me.full_name} đã đồng ý kết bạn`, link: '/chat', category: 'SYSTEM' });
+  } else {
+    await query(`DELETE FROM friendships WHERE id=$1`, [f.id]);
+  }
+  res.json({ ok: true });
+});
+
+// Huỷ lời mời mình đã gửi, hoặc huỷ kết bạn.
+r.delete('/friends/:userId', async (req, res) => {
+  const [lo, hi] = pair(req.user.id, req.params.userId);
+  await query(`DELETE FROM friendships WHERE account_low=$1 AND account_high=$2`, [lo, hi]);
+  res.json({ ok: true });
 });
 
 // ── PUT /api/chat/rooms/:id/mute ──────────────────────────────────────────────
@@ -290,6 +393,8 @@ r.post('/blocks', async (req, res) => {
     `INSERT INTO chat_blocks(blocker_id, blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING *`,
     [req.user.id, d.blocked_id],
   );
+  const [lo, hi] = pair(req.user.id, d.blocked_id);
+  await query(`DELETE FROM friendships WHERE account_low=$1 AND account_high=$2`, [lo, hi]);
   res.status(201).json(rows[0] ?? { blocker_id: req.user.id, blocked_id: d.blocked_id });
 });
 

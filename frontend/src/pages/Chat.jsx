@@ -6,6 +6,8 @@ import {
 } from 'lucide-react';
 import { api, store } from '../api.js';
 import { useToast, useErrorText, Spinner, Avatar } from '../ui.jsx';
+import { useSearchParams } from 'react-router-dom';
+import FriendsPanel from '../components/FriendsPanel.jsx';
 
 export default function ChatPage() {
   const { t } = useTranslation();
@@ -20,6 +22,19 @@ export default function ChatPage() {
   const toast = useToast();
   const errorText = useErrorText();
   const messagesEndRef = useRef(null);
+  const [params] = useSearchParams();
+  const [sideTab, setSideTab] = useState(params.get('tab') === 'friends' ? 'friends' : 'rooms');
+  const [friendRequests, setFriendRequests] = useState(0);
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  // Mở (hoặc tạo) cuộc trò chuyện riêng với một người rồi chuyển sang phòng đó.
+  const openDm = async (accountId) => {
+    try {
+      const room = await api.post('/chat/dm', { recipient_account_id: accountId });
+      setRooms(await api.get('/chat/rooms'));
+      setSideTab('rooms');
+      setSelectedRoom(room.id);
+    } catch (e) { toast.error(errorText(e)); }
+  };
 
   const upsertMessage = (incoming) => {
     const normalized = {
@@ -50,7 +65,8 @@ export default function ChatPage() {
       try {
         const data = await api.get('/chat/rooms');
         setRooms(data || []);
-        if (data?.length && !selectedRoom) {
+        // Trên điện thoại hiện danh sách phòng trước, không tự mở phòng đầu tiên
+        if (data?.length && !selectedRoom && !isMobile && params.get('tab') !== 'friends') {
           setSelectedRoom(data[0].id);
         }
       } catch (e) {
@@ -209,14 +225,21 @@ export default function ChatPage() {
       ? `[Trường] ${selectedRoomData?.display_name || 'Phòng trường học'}`
       : selectedRoomData?.kind === 'CLASS'
         ? `[Lớp] ${selectedRoomData?.display_name || 'Phòng lớp học'}`
-        : '[Tin nhắn trực tiếp]';
+        : selectedRoomData?.kind === 'COMMUNITY'
+          ? `🌐 ${selectedRoomData.display_name}`
+          : `👤 ${selectedRoomData?.display_name || 'Tin nhắn riêng'}`;
 
   return (
-    <div className="chat-page">
+    <div className={`chat-page ${selectedRoom ? 'has-room' : ''}`}>
       <aside className="chat-sidebar">
-        <div className="chat-header-side">
+        <div className="chat-header-side stack-sm">
           <h3 className="bold">Tin nhắn</h3>
+          <div className="seg" style={{ width: '100%' }}>
+            <button type="button" className={sideTab === 'rooms' ? 'active' : ''} onClick={() => setSideTab('rooms')}>Phòng chat</button>
+            <button type="button" className={sideTab === 'friends' ? 'active' : ''} onClick={() => setSideTab('friends')}>Bạn bè{friendRequests ? ` (${friendRequests})` : ''}</button>
+          </div>
         </div>
+        {sideTab === 'friends' ? <FriendsPanel onOpenDm={openDm} onCountChange={setFriendRequests} /> : (
         <div className="chat-rooms">
           {rooms.length ? (
             rooms.map((room) => (
@@ -232,7 +255,9 @@ export default function ChatPage() {
                     ? '🏫'
                     : room.kind === 'CLASS'
                       ? '📚'
-                      : '👤'}
+                      : room.kind === 'COMMUNITY'
+                        ? '🌐'
+                        : '👤'}
                   {room.display_name || (room.kind === 'SCHOOL'
                     ? 'Trường'
                     : room.kind === 'CLASS'
@@ -248,16 +273,20 @@ export default function ChatPage() {
             <div className="chat-empty">Chưa có phòng</div>
           )}
         </div>
+        )}
       </aside>
 
       <main className="chat-main">
         {selectedRoom ? (
           <>
             <div className="chat-header">
-              <div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn btn-ghost btn-sm chat-back" onClick={() => setSelectedRoom(null)} aria-label="Quay lại danh sách">‹</button>
+                <div>
                 <div className="bold">{roomLabel}</div>
                 <div className={`xs ${connected ? 'text-success' : 'muted'}`}>
                   {connected ? '● Đã kết nối' : connecting ? '○ Đang kết nối…' : '○ Mất kết nối — đang thử lại'}
+                </div>
                 </div>
               </div>
             </div>

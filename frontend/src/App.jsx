@@ -112,6 +112,7 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/subscription" element={<Subscription />} />
           <Route path="/ai" element={<UserGuideAssistant />} />
+          <Route path="/chat" element={<Chat />} />
         </Route>
         <Route path="*" element={<Navigate to="/s" replace />} />
       </Routes>

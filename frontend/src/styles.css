@@ -649,13 +649,14 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
   flex: none;
 }
 
+.chat-back { display: none; }
 @media (max-width: 767px) {
-  .chat-sidebar {
-    display: none;
-  }
-  .chat-page {
-    grid-template-columns: 1fr;
-  }
+  /* Điện thoại: danh sách phòng / bạn bè trước; chọn phòng thì mở cuộc trò chuyện, có nút quay lại */
+  .chat-page { grid-template-columns: 1fr; }
+  .chat-page.has-room .chat-sidebar { display: none; }
+  .chat-page:not(.has-room) .chat-main { display: none; }
+  .chat-page:not(.has-room) .chat-sidebar { display: flex; width: 100%; }
+  .chat-back { display: inline-flex; font-size: 1.4rem; padding: 0 8px; }
 }
 
 /* Làm bài: ô lựa chọn, ảnh bài làm */
