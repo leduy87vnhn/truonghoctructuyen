@@ -4,6 +4,7 @@ import { query, tx } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
+import { scaleSteps } from '../lib/ai.js';
 
 const router = Router();
 
@@ -24,6 +25,8 @@ export const questionSchema = z
     topic: z.string().trim().max(200).nullish(),
     difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']).default('comprehension'),
     tags: z.array(z.string().max(50)).max(20).default([]),
+    // Lời giải từng bước (câu tự luận) do AI sinh lúc tạo câu hỏi/đề — dùng làm đáp án khi xuất PDF/DOCX
+    answerSteps: z.array(z.object({ content: z.string().max(3000), points: z.number().min(0).max(100) })).max(40).optional(),
   })
   .superRefine((q, ctx) => {
     const ids = q.options.map((o) => o.id);
@@ -82,6 +85,7 @@ export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = n
      VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [rows[0].id, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, userId],
   );
+  await saveAnswerSteps(db, v.rows[0].id, d, userId);
   return { ...rows[0], version: v.rows[0] };
 }
 
@@ -230,3 +234,16 @@ router.post('/:id/copy-to', requirePerm('content.share'), async (req, res) => {
 });
 
 export default router;
+
+/** Lưu lời giải từng bước của câu tự luận (AI sinh khi tạo câu/đề) làm đáp án cho phiên bản câu hỏi. */
+export async function saveAnswerSteps(db, versionId, d, userId) {
+  if (d.type !== 'essay' || !Array.isArray(d.answerSteps) || !d.answerSteps.length) return;
+  const steps = scaleSteps(d.answerSteps.filter((x) => String(x.content || '').trim()), Number(d.points));
+  if (!steps.length) return;
+  await db.query(
+    `INSERT INTO question_answer_keys(question_version_id, points, answer, steps, model, created_by)
+     VALUES ($1,$2,NULL,$3,'ai-generation',$4)
+     ON CONFLICT (question_version_id, (COALESCE(points, -1))) DO UPDATE SET steps = EXCLUDED.steps, model = EXCLUDED.model, created_at = now()`,
+    [versionId, Number(d.points), JSON.stringify(steps), userId],
+  );
+}

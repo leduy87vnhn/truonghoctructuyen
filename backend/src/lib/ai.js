@@ -171,7 +171,8 @@ export async function generateQuestions({ subject, gradeLevel, topic, type, diff
   const system = `You create high-quality assessment questions for school teachers. Content must be accurate and age-appropriate.
 Write all question content, options, explanation and rubric in ${langName(locale)}. Use plain text; for math you may use simple notation like x^2, sqrt(x), a/b.
 Use these cognitive levels consistently: recognition = recall or identify directly; comprehension = explain, classify or compare; application_low = apply a familiar rule in a simple situation; application_high = combine knowledge and reason through a novel or complex situation.
-Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
+For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
+Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
   const user = `Create ${count} questions.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
@@ -206,7 +207,9 @@ function normalizeQuestion(q, type, difficulty, points) {
   if (type === 'true_false') correct = correct === true || String(correct).toLowerCase() === 'true' || correct === 'Đúng';
   if (type === 'short_answer') correct = (Array.isArray(correct) ? correct : [correct]).filter((x) => x != null && String(x).trim()).map(String);
   if (type === 'essay') correct = null;
+  const qPoints = points ?? (Number(q.points) > 0 ? Number(q.points) : 1);
   return {
+    answer_steps: type === 'essay' ? normalizeSteps(q.answer_steps, qPoints) : [],
     type,
     content: String(q.content || ''),
     options: options.map(({ _oldId, ...o }) => o),
@@ -214,8 +217,32 @@ function normalizeQuestion(q, type, difficulty, points) {
     explanation: q.explanation || '',
     rubric: q.rubric || '',
     difficulty: ['recognition', 'comprehension', 'application_low', 'application_high'].includes(q.difficulty) ? q.difficulty : ['recognition', 'comprehension', 'application_low', 'application_high'].includes(difficulty) ? difficulty : 'comprehension',
-    points: points ?? (Number(q.points) > 0 ? Number(q.points) : 1),
+    points: qPoints,
   };
+}
+
+/** Bước lời giải AI sinh: bỏ điểm ghi lẫn trong chữ, làm tròn 0,25, tổng = điểm câu. */
+export function normalizeSteps(raw, total) {
+  const steps = (Array.isArray(raw) ? raw : [])
+    .map((s) => ({
+      content: String(s?.content || '').replace(/\s*[-–:(\[]?\s*\d+(?:[.,]\d+)?\s*(?:điểm|đ)\s*[)\]]?\s*\.?$/i, '').trim(),
+      points: Math.max(0, Math.round(Number(s?.points || 0) * 4) / 4),
+    }))
+    .filter((s) => s.content)
+    .slice(0, 40);
+  if (!steps.length) return [];
+  return scaleSteps(steps, Number(total));
+}
+
+/** Chia lại điểm các bước theo tổng điểm mới (bội số 0,25), dồn phần lệch vào bước cuối. */
+export function scaleSteps(steps, total) {
+  const sum = steps.reduce((n, s) => n + Number(s.points || 0), 0);
+  const out = steps.map((s) => ({ content: s.content, points: sum > 0 ? Math.round((Number(s.points) / sum) * total * 4) / 4 : 0 }));
+  if (sum <= 0 && out.length) out[out.length - 1].points = total;
+  const diff = Math.round((total - out.reduce((n, s) => n + s.points, 0)) * 100) / 100;
+  const last = out[out.length - 1];
+  if (diff !== 0 && last && last.points + diff >= 0) last.points = Math.round((last.points + diff) * 100) / 100;
+  return out;
 }
 
 /**
@@ -253,7 +280,8 @@ Questions must be accurate, unambiguous, age-appropriate, cover different aspect
 Write everything (content, options, explanation, rubric) in ${langName(locale)}. Plain text only; for math use simple notation like x^2, sqrt(x), a/b.
 For each question also give a short "explanation" of the correct answer. For essay questions give a "rubric" with a point breakdown that sums to the question's points.
 Difficulty definitions: recognition = recall or directly identify learned knowledge; comprehension = explain, classify, compare, or show understanding; application_low = apply one familiar rule or procedure in a simple situation; application_high = combine knowledge, reason through a novel or complex situation.
-Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
+For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
+Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
   const user = `Create a ${total}-question ${title ? `exam titled "${title}"` : 'exam'}.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}

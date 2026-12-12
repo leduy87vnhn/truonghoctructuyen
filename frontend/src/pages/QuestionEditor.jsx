@@ -36,6 +36,7 @@ export function fromApi(q) {
     subject: q.subject || '',
     gradeLevel: q.grade_level ?? q.gradeLevel ?? '',
     topic: q.topic || '',
+    answerSteps: Array.isArray(q.answer_steps) ? q.answer_steps : [],
   };
 }
 
@@ -53,6 +54,7 @@ export function toPayload(f) {
     subject: f.subject || null,
     gradeLevel: f.gradeLevel || null,
     topic: f.topic || null,
+    ...(f.type === 'essay' && f.answerSteps?.length ? { answerSteps: f.answerSteps.map((x) => ({ content: String(x.content), points: Number(x.points) || 0 })) } : {}),
   };
 }
 
@@ -190,6 +192,12 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
       {showAnswer && q.type === 'true_false' && <div className="small" style={{ paddingLeft: index != null ? 40 : 0, color: 'var(--green)' }}>✓ {correct ? t('questions.true') : t('questions.false')}</div>}
       {showAnswer && q.type === 'short_answer' && <div className="small" style={{ paddingLeft: index != null ? 40 : 0, color: 'var(--green)' }}>✓ {(Array.isArray(correct) ? correct : String(correct || '').split('\n')).join(' | ')}</div>}
       {showAnswer && q.type === 'essay' && q.rubric && <div className="xs muted pre-wrap" style={{ paddingLeft: index != null ? 40 : 0 }}>{t('questions.rubric')}: {q.rubric}</div>}
+      {showAnswer && q.type === 'essay' && Array.isArray(q.answer_steps) && q.answer_steps.length > 0 && (
+        <div className="xs pre-wrap" style={{ paddingLeft: index != null ? 40 : 0 }}>
+          <b>Lời giải & chia điểm:</b>
+          {q.answer_steps.map((s, i) => <div key={i} className="row between" style={{ gap: 8 }}><span>{s.content}</span><span className="muted" style={{ whiteSpace: 'nowrap' }}>{s.points} đ</span></div>)}
+        </div>
+      )}
     </div>
   );
 }

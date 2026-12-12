@@ -6,6 +6,7 @@ import { useAuth } from '../auth.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 import { emptyQuestion, fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
+import AiWorking from '../components/AiWorking.jsx';
 
 /** Chọn không gian đích để sao chép học liệu */
 export function CopyToModal({ open, onClose, onCopy }) {
@@ -98,6 +99,7 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
             </div>
           </div>
           <Field label={t('ai.notes')}><textarea className="textarea" style={{ minHeight: 60 }} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+          <AiWorking open={busy} title="AI đang soạn câu hỏi và tính đáp án" steps={['Đang phân tích chủ đề…', 'Đang soạn câu hỏi theo mức độ…', 'Đang giải từng câu để tính đáp án…', 'Đang viết lời giải, chia điểm…', 'Đang kiểm tra lại…']} hint="Thường mất 15–45 giây." />
           <button className="btn btn-gradient btn-lg" onClick={generate} disabled={busy || f.topic.trim().length < 2 || totalCount < 1 || totalCount > 20}>
             {busy ? <><Spinner small /> {t('ai.generating')}</> : <><Sparkles size={18} /> {t('ai.generate')}</>}
           </button>

@@ -160,16 +160,12 @@ export default function ExamBuilder() {
     nav(`/exams/${r.id}`);
   };
   const idx = STEPS.indexOf(step);
-  // Tải tờ đề theo mẫu của trường (kèm hướng dẫn chấm & đáp án do AI sinh).
+  // Tải tờ đề theo mẫu của trường (kèm hướng dẫn chấm & đáp án đã có sẵn — không gọi AI).
   const exportPaper = async (format) => {
     if (!(await saveAll())) return;
     const safe = (info.title || 'de-thi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '') || 'de-thi';
-    toast.info(t('exams.downloadHint'));
     try {
-      const h = await download(`/exams/${id}/export?format=${format}`, `${safe}.${format}`);
-      const keyError = h.get('X-Answer-Key-Error');
-      if (keyError === 'AI_NOT_ALLOWED') toast.info(t('exams.answerKeyNoAi'));
-      else if (keyError) toast.error(t('exams.answerKeyFailed', { reason: errText({ code: keyError }) }));
+      await download(`/exams/${id}/export?format=${format}`, `${safe}.${format}`);
     } catch (e) {
       toast.error(errText(e));
     }

@@ -708,3 +708,27 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 @media (prefers-reduced-motion: reduce) {
   .welcome-splash *, .welcome-splash { animation-duration: .01s !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; }
 }
+
+/* ============ Hoạt cảnh chờ AI ============ */
+.ai-working { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px; background: rgba(18, 38, 84, .35); backdrop-filter: blur(4px); animation: welcome-in .25s ease-out both; }
+.ai-working-card { width: min(440px, 100%); background: var(--surface); border-radius: 20px; padding: 24px 22px; box-shadow: 0 24px 60px rgba(18, 38, 84, .3); display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; animation: welcome-up .35s ease-out both; }
+.ai-orbit { position: relative; width: 132px; height: 132px; display: grid; place-items: center; }
+.ai-orbit-logo { width: 92px; height: 92px; object-fit: contain; animation: welcome-float 1.8s ease-in-out infinite; filter: drop-shadow(0 8px 16px rgba(30, 91, 198, .25)); }
+.ai-orbit-ring { position: absolute; inset: 4px; border-radius: 50%; border: 2px dashed rgba(30, 91, 198, .3); animation: welcome-spin 12s linear infinite; }
+.ai-orbit-dot { position: absolute; inset: 0; animation: welcome-spin 2.4s linear infinite; }
+.ai-orbit-dot::after { content: ''; position: absolute; top: -2px; left: 50%; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: linear-gradient(135deg, #1e5bc6, #22b8cf); box-shadow: 0 0 12px rgba(34, 184, 207, .8); }
+.ai-orbit-dot.d2 { animation-duration: 3.4s; animation-direction: reverse; }
+.ai-orbit-dot.d2::after { background: #ffd166; width: 9px; height: 9px; box-shadow: 0 0 10px rgba(255, 209, 102, .9); }
+.ai-orbit-dot.d3 { animation-duration: 4.6s; }
+.ai-orbit-dot.d3::after { background: #5b5bf6; width: 7px; height: 7px; top: auto; bottom: -2px; }
+.ai-working-title { font-size: 1.05rem; }
+.ai-dots i { font-style: normal; animation: ai-blink 1.2s infinite; }
+.ai-dots i:nth-child(2) { animation-delay: .2s; } .ai-dots i:nth-child(3) { animation-delay: .4s; }
+.ai-steps { list-style: none; margin: 0; padding: 0; width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+.ai-steps li { display: flex; gap: 8px; align-items: center; font-size: .88rem; color: var(--muted); transition: color .3s; }
+.ai-steps li.done { color: var(--green); }
+.ai-steps li.active { color: var(--text); font-weight: 600; }
+.ai-step-mark { width: 18px; height: 18px; flex: none; display: grid; place-items: center; font-size: .75rem; }
+.ai-steps li.active .ai-step-mark { border: 2px solid var(--primary); border-top-color: transparent; border-radius: 50%; animation: welcome-spin .8s linear infinite; }
+@keyframes ai-blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ai-working *, .ai-working { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }

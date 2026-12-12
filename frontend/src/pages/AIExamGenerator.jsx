@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { AsyncButton, Badge, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
 import { ExamInfoForm, emptyExamInfo, examInfoPayload } from './Exams.jsx';
+import AiWorking from '../components/AiWorking.jsx';
 
 // Mẫu cơ cấu đề có sẵn (tổng 10 điểm)
 const PRESETS = {
@@ -232,6 +233,7 @@ export default function AIExamGenerator() {
 
           <div className="sticky-bottom stack-sm">
             {missing.length > 0 && <div className="small form-error">Chưa thể tạo đề: {missing.join('; ')}.</div>}
+            <AiWorking open={busy} title="AI đang soạn đề và tính đáp án" />
             <button className="btn btn-gradient btn-lg btn-block" onClick={generate} disabled={busy || missing.length > 0}>
               {busy ? <><Spinner small /> {t('aiExam.generating')}</> : <><Sparkles size={18} /> {t('aiExam.generate', { n: qCount })}</>}
             </button>

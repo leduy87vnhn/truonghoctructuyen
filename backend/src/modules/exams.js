@@ -353,12 +353,12 @@ router.delete('/:id', async (req, res) => {
   res.json({ deleted: true });
 });
 
-// Tải tờ đề (DOCX theo mẫu trường / PDF) kèm "Hướng dẫn chấm và đáp án" do AI sinh.
-// ?format=docx|pdf  &refreshKey=1 để buộc AI sinh lại đáp án.
+// Tải tờ đề (DOCX theo mẫu trường / PDF) kèm "Hướng dẫn chấm và đáp án" lấy từ dữ liệu đã lưu.
+// KHÔNG gọi AI khi xuất file (nhanh, không tốn lượt AI). ?format=docx|pdf
 router.get('/:id/export', requirePerm('exam.manage'), async (req, res) => {
   const exam = await getExam(req, req.params.id);
   const format = req.query.format === 'pdf' ? 'pdf' : 'docx';
-  const paper = await buildExamPaper({ exam, user: req.user, locale: 'vi', allowAi: req.can('ai.use'), refresh: req.query.refreshKey === '1' });
+  const paper = await buildExamPaper({ exam });
   const buffer = format === 'pdf' ? await buildExamPaperPdf(paper) : await buildExamPaperDocx(paper);
   const type = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const utf8Name = encodeURIComponent(`${exam.title || 'de-thi'}.${format}`);

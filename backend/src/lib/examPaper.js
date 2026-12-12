@@ -2,8 +2,7 @@
 // templates/Đề ôn tập cuối học kì I - Quyên.docx. Mô hình này dùng chung cho xuất DOCX và PDF.
 import { query } from '../db/pool.js';
 import { loadExamQuestions } from './grading.js';
-import { generateAnswerKey } from './ai.js';
-import { withAiQuota } from './subscriptionPolicy.js';
+import { scaleSteps } from './ai.js';
 
 const OBJECTIVE = ['single_choice', 'multiple_choice', 'true_false', 'short_answer'];
 
@@ -73,106 +72,36 @@ function correctText(q) {
   return mathText(String(c));
 }
 
-// ---------- Đáp án bằng AI: lưu theo TỪNG CÂU, mỗi câu chỉ nhờ AI giải một lần ----------
-// Lưu vào question_answer_keys theo phiên bản câu hỏi (nội dung đổi → phiên bản mới → giải lại).
-// Câu trắc nghiệm: khóa theo phiên bản; câu tự luận: thêm điểm của câu (các bước chấm chia theo điểm).
-// Không ghi vào correct_answer của câu hỏi để đáp án AI không tự động dùng cho chấm bài.
+// ---------- Đáp án: lấy từ dữ liệu đã lưu (question_answer_keys) — AI sinh sẵn lúc tạo câu hỏi / đề ----------
+// Câu tự luận: lời giải từng bước theo phiên bản câu hỏi; câu khách quan: đáp án đúng của câu hỏi.
 
 const needsAi = (q) => q.type === 'essay' || correctText(q) === null;
-const keyPoints = (q) => (q.type === 'essay' ? Number(q.points) : null);
-
-function aiItem(q) {
-  return {
-    id: q.id,
-    type: q.type,
-    points: Number(q.points),
-    content: q.content,
-    options: q.options,
-    correct_answer: q.correct_answer,
-    rubric: q.rubric || q.explanation || null,
-  };
-}
 
 /** Hướng dẫn chấm không dùng AI: lấy hướng dẫn chấm / lời giải giáo viên đã nhập. */
 const manualSteps = (q) => [{ content: String(q.rubric || q.explanation || '').trim(), points: Number(q.points) }];
 
-/** Chỉnh tổng điểm các bước = điểm câu (AI đôi khi lệch 0,25). */
-function balanceSteps(steps, total) {
-  const diff = Math.round((total - steps.reduce((s, x) => s + x.points, 0)) * 100) / 100;
-  const last = steps[steps.length - 1];
-  if (diff !== 0 && last && last.points + diff >= 0) last.points = Math.round((last.points + diff) * 100) / 100;
-  return steps;
-}
-
-async function savedKeys(questions) {
-  const ids = [...new Set(questions.map((q) => q.question_version_id))];
-  if (!ids.length) return new Map();
-  const { rows } = await query(`SELECT * FROM question_answer_keys WHERE question_version_id = ANY($1::uuid[])`, [ids]);
-  return new Map(rows.map((r) => [`${r.question_version_id}|${r.points == null ? '' : Number(r.points)}`, r]));
-}
-const mapKey = (q) => `${q.question_version_id}|${keyPoints(q) ?? ''}`;
-
-async function saveKey(q, { answer = null, steps = null, model = null, userId }) {
-  await query(
-    `INSERT INTO question_answer_keys(question_version_id, points, answer, steps, model, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (question_version_id, (COALESCE(points, -1))) DO UPDATE
-       SET answer = EXCLUDED.answer, steps = EXCLUDED.steps, model = EXCLUDED.model, created_by = EXCLUDED.created_by, created_at = now()`,
-    [q.question_version_id, keyPoints(q), answer, steps ? JSON.stringify(steps) : null, model, userId],
-  );
-}
-
 /**
- * Đáp án cho tờ đề. Câu đã có đáp án lưu sẵn thì dùng lại; chỉ gửi AI các câu còn thiếu
- * (một lần gọi cho cả nhóm). AI lỗi thì vẫn xuất được đề và trả mã lỗi để giao diện cảnh báo.
- * refresh = true: buộc AI giải lại tất cả câu cần AI của đề.
+ * Đáp án cho tờ đề — CHỈ dùng dữ liệu có sẵn, không gọi AI khi xuất file:
+ *  - câu khách quan: đáp án đúng của câu hỏi (AI đã tính khi sinh đề) hoặc đáp án đã lưu;
+ *  - câu tự luận: lời giải từng bước đã lưu (AI sinh lúc tạo câu/đề), chia lại điểm nếu điểm câu trong đề khác;
+ *    chưa có thì dùng hướng dẫn chấm / lời giải giáo viên đã nhập.
  */
-async function answerKey({ exam, questions, user, locale, allowAi, refresh }) {
+async function answerKey({ questions }) {
   const answers = {};
   const essays = {};
   const pending = questions.filter(needsAi);
   if (!pending.length) return { answers, essays };
-
-  const saved = refresh ? new Map() : await savedKeys(pending);
-  const missing = [];
+  const ids = [...new Set(pending.map((q) => q.question_version_id))];
+  const { rows } = await query(`SELECT * FROM question_answer_keys WHERE question_version_id = ANY($1::uuid[]) ORDER BY created_at DESC`, [ids]);
   for (const q of pending) {
-    const row = saved.get(mapKey(q));
-    if (row && q.type === 'essay' && Array.isArray(row.steps) && row.steps.length) essays[q.id] = row.steps;
-    else if (row && q.type !== 'essay' && row.answer) answers[q.id] = row.answer;
-    else missing.push(q);
-  }
-  if (!missing.length) return { answers, essays };
-
-  const fallback = (error) => {
-    for (const q of missing) if (q.type === 'essay') essays[q.id] = manualSteps(q);
-    return { answers, essays, error };
-  };
-  if (!allowAi) return fallback('AI_NOT_ALLOWED');
-
-  let key;
-  let model = null;
-  try {
-    key = await withAiQuota({ query }, { accountId: user.id, capability: 'EXAM_GENERATION' }, (route) => {
-      model = route.model || route.provider || null;
-      return generateAnswerKey({ items: missing.map(aiItem), subject: exam.subject, gradeLevel: exam.grade_level, locale, route });
-    });
-  } catch (err) {
-    console.error('[exam paper] answer key failed', exam.id, err?.code || err?.message);
-    return fallback(err?.code || 'AI_FAILED');
-  }
-
-  for (const q of missing) {
+    const mine = rows.filter((r) => r.question_version_id === q.question_version_id);
     if (q.type === 'essay') {
-      const steps = key.essays[q.id];
-      if (steps?.length) {
-        essays[q.id] = balanceSteps(steps, Number(q.points));
-        await saveKey(q, { steps: essays[q.id], model, userId: user.id });
-      } else {
-        essays[q.id] = manualSteps(q); // AI bỏ sót câu này → lần sau sẽ hỏi lại riêng câu này
-      }
-    } else if (key.answers[q.id]) {
-      answers[q.id] = key.answers[q.id];
-      await saveKey(q, { answer: answers[q.id], model, userId: user.id });
+      const exact = mine.find((r) => r.points != null && Number(r.points) === Number(q.points) && Array.isArray(r.steps) && r.steps.length);
+      const any = exact || mine.find((r) => Array.isArray(r.steps) && r.steps.length);
+      essays[q.id] = any ? (exact ? any.steps : scaleSteps(any.steps, Number(q.points))) : manualSteps(q);
+    } else {
+      const hit = mine.find((r) => r.answer);
+      if (hit) answers[q.id] = hit.answer;
     }
   }
   return { answers, essays };
@@ -202,10 +131,10 @@ function eachPoint(list) {
  * Dựng toàn bộ nội dung tờ đề.
  * @returns {Promise<object>} { header, parts, answers, fileBase }
  */
-export async function buildExamPaper({ exam, user, locale = 'vi', allowAi = true, refresh = false }) {
+export async function buildExamPaper({ exam }) {
   const questions = await loadExamQuestions({ query }, exam.id);
   const ctx = await examContext(exam.id);
-  const key = await answerKey({ exam, questions, user, locale, allowAi, refresh });
+  const key = await answerKey({ questions });
 
   const grade = gradeNumber(exam.grade_level);
   const subject = String(exam.subject || '').trim();
@@ -280,7 +209,7 @@ export async function buildExamPaper({ exam, user, locale = 'vi', allowAi = true
 
   const fileBase = String(exam.title || 'de-thi').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
     .replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'de-thi';
-  return { header, parts, answers, fileBase, answerKeyError: key.error || null };
+  return { header, parts, answers, fileBase, answerKeyError: null };
 }
 
 /** Dòng mở đầu một ý nhỏ: a) b) c)… → nhãn "Bài n" đứng riêng một dòng như mẫu. */
