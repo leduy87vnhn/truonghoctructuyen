@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ClipboardList, Copy, FileStack, MoreVertical, Plus, Search, Send, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 import AssignModal from './AssignModal.jsx';
 import { CopyToModal } from './Questions.jsx';
@@ -18,10 +19,7 @@ export function ExamInfoForm({ value: f, onChange, titleRequired = true, titleHi
         <button type="button" className={f.kind === 'exercise' ? 'active' : ''} onClick={() => onChange({ ...f, kind: 'exercise' })}>{t('exams.kind.exercise')}</button>
         <button type="button" className={f.kind === 'test' ? 'active' : ''} onClick={() => onChange({ ...f, kind: 'test' })}>{t('exams.kind.test')}</button>
       </div>
-      <div className="grid-2">
-        <Field label={t('common.subject')}><input className="input" value={f.subject} onChange={set('subject')} /></Field>
-        <Field label={t('common.gradeLevel')}><input className="input" value={f.gradeLevel} onChange={set('gradeLevel')} /></Field>
-      </div>
+      <SubjectGradeFields subject={f.subject} gradeLevel={f.gradeLevel} onChange={(p) => onChange({ ...f, ...p })} />
       <Field label={t('exams.duration')} hint={t('exams.durationHint')}>
         <input className="input" type="number" min="1" value={f.durationMinutes} onChange={set('durationMinutes')} />
       </Field>
@@ -155,7 +153,7 @@ export default function Exams() {
         <ExamInfoForm value={info} onChange={setInfo} />
         <div className="modal-foot">
           <button className="btn" onClick={() => setParams({})}>{t('common.cancel')}</button>
-          <AsyncButton className="btn btn-primary" onClick={create} disabled={!info.title.trim()}>{t('common.continue')}</AsyncButton>
+          <AsyncButton className="btn btn-primary" onClick={create} disabled={!info.title.trim() || !info.subject}>{t('common.continue')}</AsyncButton>
         </div>
       </Modal>
       <AssignModal open={!!assigning} examId={assigning?.id} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); reload(); nav('/assignments'); }} />

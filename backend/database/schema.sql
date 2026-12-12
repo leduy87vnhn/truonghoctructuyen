@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -1229,6 +1229,654 @@ INSERT INTO schema_migrations(name) VALUES ('018_admin_email_compatibility.sql')
 -- Required by notification suppression queries using digest(..., 'sha256').
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 INSERT INTO schema_migrations(name) VALUES ('019_enable_pgcrypto.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 020_f09_web_assistant.sql
+-- ---------------------------------------------------------------------
+-- F09 Web Assistant: config versions, KB articles, sessions, turns, runs, feedback
+CREATE TABLE wa_config_versions (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  mode            text NOT NULL DEFAULT 'LOCAL_FIRST'
+                    CHECK (mode IN ('LOCAL_FIRST','LOCAL_ONLY','OPENAI_ONLY')),
+  local_url       text NOT NULL DEFAULT '',
+  local_model     text NOT NULL DEFAULT '',
+  cloud_model     text NOT NULL DEFAULT '',
+  timeout_ms      integer NOT NULL DEFAULT 15000,
+  fallback_enabled boolean NOT NULL DEFAULT true,
+  limits_json     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by      uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX wa_config_created_idx ON wa_config_versions(created_at DESC);
+
+CREATE TABLE wa_articles (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug               text NOT NULL UNIQUE,
+  role_scope         text NOT NULL DEFAULT 'ALL'
+                       CHECK (role_scope IN ('ALL','teacher','student','parent')),
+  route_key          text NOT NULL DEFAULT '',
+  status             text NOT NULL DEFAULT 'DRAFT'
+                       CHECK (status IN ('DRAFT','PUBLISHED','ARCHIVED')),
+  current_version_id uuid,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  updated_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX wa_articles_status_role_idx ON wa_articles(status, role_scope);
+CREATE INDEX wa_articles_route_idx ON wa_articles(route_key) WHERE status = 'PUBLISHED';
+
+CREATE TABLE wa_article_versions (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  article_id  uuid NOT NULL REFERENCES wa_articles(id) ON DELETE CASCADE,
+  version     integer NOT NULL,
+  body        text NOT NULL,
+  locale      text NOT NULL DEFAULT 'vi',
+  published_at timestamptz,
+  author_id   uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(article_id, version)
+);
+
+ALTER TABLE wa_articles ADD CONSTRAINT wa_articles_current_version_fk
+  FOREIGN KEY (current_version_id) REFERENCES wa_article_versions(id) ON DELETE SET NULL;
+
+CREATE TABLE wa_sessions (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_scope  text NOT NULL DEFAULT 'ALL',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz NOT NULL DEFAULT (now() + INTERVAL '24 hours')
+);
+CREATE INDEX wa_sessions_account_idx ON wa_sessions(account_id, created_at DESC);
+CREATE INDEX wa_sessions_expires_idx ON wa_sessions(expires_at);
+
+CREATE TABLE wa_turns (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id          uuid NOT NULL REFERENCES wa_sessions(id) ON DELETE CASCADE,
+  request_id          text NOT NULL,
+  sanitized_question  text NOT NULL,
+  answer              text NOT NULL DEFAULT '',
+  article_version_ids uuid[] NOT NULL DEFAULT '{}',
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(session_id, request_id)
+);
+CREATE INDEX wa_turns_session_idx ON wa_turns(session_id, created_at DESC);
+
+CREATE TABLE wa_runs (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  turn_id           uuid NOT NULL REFERENCES wa_turns(id) ON DELETE CASCADE,
+  provider          text NOT NULL CHECK (provider IN ('LOCAL','OPENAI')),
+  status            text NOT NULL
+                      CHECK (status IN ('OK','FALLBACK','ERROR','TIMEOUT','CIRCUIT_OPEN')),
+  error_code        text,
+  latency_ms        integer,
+  token_count       integer,
+  config_version_id uuid REFERENCES wa_config_versions(id) ON DELETE SET NULL,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX wa_runs_turn_idx ON wa_runs(turn_id);
+
+CREATE TABLE wa_feedback (
+  turn_id    uuid NOT NULL REFERENCES wa_turns(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  helpful    boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (turn_id, account_id)
+);
+INSERT INTO schema_migrations(name) VALUES ('020_f09_web_assistant.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 021_f10_chat.sql
+-- ---------------------------------------------------------------------
+-- F10 Chat & Communication: rooms, DM pairs, members, messages, reports, blocks, audit
+CREATE TABLE chat_rooms (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind       text NOT NULL CHECK (kind IN ('SCHOOL','CLASS','DM')),
+  scope_id   uuid,            -- school_id for SCHOOL, class_id for CLASS, NULL for DM
+  status     text NOT NULL DEFAULT 'ACTIVE'
+               CHECK (status IN ('ACTIVE','LOCKED','ARCHIVED')),
+  next_seq   bigint NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+-- Idempotent provision: each school or class has exactly one room
+CREATE UNIQUE INDEX chat_rooms_scope_unique
+  ON chat_rooms(kind, scope_id) WHERE scope_id IS NOT NULL;
+
+-- DM room uniqueness enforced via chat_dm_pairs
+CREATE TABLE chat_dm_pairs (
+  room_id      uuid NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  account_low  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_high uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (room_id),
+  UNIQUE (account_low, account_high),
+  CHECK (account_low < account_high)
+);
+
+CREATE TABLE chat_members (
+  room_id      uuid NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  account_id   uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role         text NOT NULL DEFAULT 'MEMBER' CHECK (role IN ('MEMBER','MODERATOR')),
+  joined_seq   bigint NOT NULL DEFAULT 0,
+  left_at      timestamptz,
+  muted_until  timestamptz,
+  last_read_seq bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (room_id, account_id)
+);
+CREATE INDEX chat_members_account_idx ON chat_members(account_id) WHERE left_at IS NULL;
+CREATE INDEX chat_members_account_all_idx ON chat_members(account_id, left_at);
+
+CREATE TABLE chat_messages (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_id       uuid NOT NULL REFERENCES chat_rooms(id) ON DELETE RESTRICT,
+  seq           bigint NOT NULL,
+  sender_id     uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  client_msg_id text NOT NULL,
+  body_text     text NOT NULL,
+  status        text NOT NULL DEFAULT 'VISIBLE'
+                  CHECK (status IN ('VISIBLE','HIDDEN','DELETED')),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz,
+  UNIQUE(room_id, seq),
+  UNIQUE(room_id, sender_id, client_msg_id)
+);
+CREATE INDEX chat_messages_room_seq_idx ON chat_messages(room_id, seq DESC);
+
+CREATE TABLE chat_reports (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  message_id  uuid NOT NULL REFERENCES chat_messages(id) ON DELETE RESTRICT,
+  reporter_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  reason      text NOT NULL,
+  status      text NOT NULL DEFAULT 'PENDING'
+                CHECK (status IN ('PENDING','REVIEWED','DISMISSED')),
+  reviewer_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX chat_reports_status_idx ON chat_reports(status);
+
+CREATE TABLE chat_blocks (
+  blocker_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+
+CREATE TABLE chat_audit (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  actor_id   uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  action     text NOT NULL,
+  target_id  uuid,
+  reason     text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX chat_audit_created_idx ON chat_audit(created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('021_f10_chat.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 022_fix_ai_routing_chat_rooms.sql
+-- ---------------------------------------------------------------------
+-- 022: Fix AI routing policy cho FREE plan + Tạo chat rooms cho các lớp học
+-- Chạy: psql $DATABASE_URL < backend/src/db/migrations/022_fix_ai_routing_chat_rooms.sql
+
+-- ── Fix 1: Thêm ai_routing_policies cho FREE plan ────────────────────────────
+-- Cho phép ASSIST_TEXT (dùng trong trang /ai - AI Assistant)
+INSERT INTO ai_routing_policies(plan_version_id, capability, provider, model, quota_units)
+SELECT v.id, 'ASSIST_TEXT', 'OPENAI', 'gpt-5.4', 1000
+FROM plan_versions v
+JOIN subscription_plans p ON p.id = v.plan_id
+WHERE p.code = 'FREE' AND v.status = 'ACTIVE'
+ON CONFLICT (plan_version_id, capability) DO NOTHING;
+
+-- Cho phép GRADE_TEXT (dùng cho AI chấm bài)
+INSERT INTO ai_routing_policies(plan_version_id, capability, provider, model, quota_units)
+SELECT v.id, 'GRADE_TEXT', 'OPENAI', 'gpt-5.4', 500
+FROM plan_versions v
+JOIN subscription_plans p ON p.id = v.plan_id
+WHERE p.code = 'FREE' AND v.status = 'ACTIVE'
+ON CONFLICT (plan_version_id, capability) DO NOTHING;
+
+-- ── Fix 2: Tạo CLASS chat rooms cho tất cả các lớp học hiện có ────────────────
+INSERT INTO chat_rooms(kind, scope_id)
+SELECT 'CLASS', id FROM classes
+ON CONFLICT (kind, scope_id) WHERE scope_id IS NOT NULL DO NOTHING;
+
+-- ── Fix 3: Thêm giáo viên vào phòng chat với vai trò MODERATOR ────────────────
+INSERT INTO chat_members(room_id, account_id, role, joined_seq)
+SELECT cr.id, ct.user_id, 'MODERATOR', cr.next_seq
+FROM chat_rooms cr
+JOIN classes c ON c.id = cr.scope_id
+JOIN class_teachers ct ON ct.class_id = c.id
+WHERE cr.kind = 'CLASS'
+ON CONFLICT (room_id, account_id) DO NOTHING;
+
+-- ── Fix 4: Thêm học sinh (có tài khoản) vào phòng chat với vai trò MEMBER ─────
+INSERT INTO chat_members(room_id, account_id, role, joined_seq)
+SELECT cr.id, s.user_id, 'MEMBER', cr.next_seq
+FROM chat_rooms cr
+JOIN classes c ON c.id = cr.scope_id
+JOIN class_enrollments ce ON ce.class_id = c.id
+JOIN students s ON s.id = ce.student_id
+WHERE cr.kind = 'CLASS'
+  AND s.user_id IS NOT NULL
+  AND ce.status = 'active'
+ON CONFLICT (room_id, account_id) DO NOTHING;
+
+-- ── Kiểm tra kết quả ──────────────────────────────────────────────────────────
+SELECT 'ai_routing_policies' AS table_name, count(*) AS rows FROM ai_routing_policies
+UNION ALL
+SELECT 'chat_rooms (CLASS)', count(*) FROM chat_rooms WHERE kind = 'CLASS'
+UNION ALL
+SELECT 'chat_members', count(*) FROM chat_members;
+INSERT INTO schema_migrations(name) VALUES ('022_fix_ai_routing_chat_rooms.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 023_seed_user_guide_kb.sql
+-- ---------------------------------------------------------------------
+-- Kho kiến thức ban đầu cho trợ lý hướng dẫn sử dụng (F09).
+-- Mỗi bài có phạm vi vai trò và được tìm bằng full-text search trước khi gọi LLM.
+WITH guides(slug, role_scope, body) AS (VALUES
+  ('account-workspace', 'ALL', 'Tài khoản và không gian làm việc. Sau khi đăng nhập, chọn không gian làm việc ở thanh trên cùng. Mỗi không gian tách riêng lớp, học sinh, học liệu và báo cáo. Trang Cài đặt dùng để đổi thông tin cá nhân, mật khẩu và tùy chọn thông báo.'),
+  ('classes-students', 'teacher', 'Lớp học và học sinh. Vào Lớp học, chọn Tạo lớp, nhập tên lớp, môn, khối và năm học. Mở chi tiết lớp để xem mã tham gia, giáo viên, học sinh, bài tập và kết quả. Có thể thêm học sinh tại mục Học sinh hoặc mời bằng mã lớp. Không chia sẻ mã tham gia ra ngoài nhóm cần thiết.'),
+  ('materials-exams', 'teacher', 'Học liệu, câu hỏi và đề kiểm tra. Mục Học liệu lưu tài liệu giảng dạy. Ngân hàng câu hỏi cho phép tạo câu hỏi để tái sử dụng. Tại Đề kiểm tra, tạo đề rồi thêm câu hỏi thủ công hoặc dùng chức năng tạo đề bằng AI; luôn xem lại nội dung AI trước khi sử dụng.'),
+  ('assignments-grading', 'teacher', 'Bài tập, bài nộp và chấm điểm. Vào Bài tập, tạo bài, chọn lớp, hạn nộp và nội dung. Sau khi giao bài, mở chi tiết bài tập để theo dõi bài nộp. Mục Chấm bài hiển thị các bài cần xử lý; giáo viên có thể nhập điểm, nhận xét hoặc dùng gợi ý AI rồi xác nhận. Sổ điểm và Báo cáo tổng hợp kết quả đã được lưu.'),
+  ('calendar-chat', 'ALL', 'Lịch, thông báo và tin nhắn. Lịch hiển thị hạn bài và sự kiện. Chuông Thông báo chứa cập nhật hệ thống. Trang Tin nhắn có phòng theo lớp hoặc trường; chọn phòng, chờ trạng thái Đã kết nối, nhập nội dung và gửi. Khi mạng gián đoạn, trang tự kết nối lại. Tin nhắn không gửi được khi đang mất kết nối.'),
+  ('student-guide', 'student', 'Hướng dẫn học sinh. Học sinh dùng trang của mình để xem bài được giao, mở chi tiết, nộp bài và xem kết quả khi giáo viên công bố. Nếu không thấy bài, kiểm tra đúng lớp và thời gian giao bài hoặc liên hệ giáo viên.'),
+  ('parent-guide', 'parent', 'Hướng dẫn phụ huynh. Phụ huynh chỉ xem dữ liệu của học sinh đã được liên kết, gồm bài tập, tiến độ và kết quả theo quyền được cấp. Nếu không thấy học sinh, cần kiểm tra lại liên kết với nhà trường.'),
+  ('assistant-safety', 'ALL', 'Trợ lý hướng dẫn chỉ giải đáp cách dùng website dựa trên tài liệu đã công bố. Trợ lý không thay người dùng tạo hoặc sửa dữ liệu, không cung cấp điểm hay thông tin cá nhân, và sẽ đề nghị liên hệ hỗ trợ nếu tài liệu chưa có câu trả lời. Không nhập mật khẩu, khóa API hoặc dữ liệu nhạy cảm vào câu hỏi.')
+), inserted_articles AS (
+  INSERT INTO wa_articles(slug, role_scope, route_key, status)
+  SELECT slug, role_scope, '', 'PUBLISHED' FROM guides
+  ON CONFLICT (slug) DO UPDATE SET role_scope=EXCLUDED.role_scope, status='PUBLISHED', updated_at=now()
+  RETURNING id, slug
+), new_versions AS (
+  INSERT INTO wa_article_versions(article_id, version, body, locale, published_at)
+  SELECT a.id, COALESCE((SELECT MAX(v.version) FROM wa_article_versions v WHERE v.article_id=a.id), 0) + 1,
+         g.body, 'vi', now()
+  FROM inserted_articles a JOIN guides g USING (slug)
+  RETURNING id, article_id
+)
+UPDATE wa_articles a
+SET current_version_id=v.id, updated_at=now()
+FROM new_versions v
+WHERE a.id=v.article_id;
+INSERT INTO schema_migrations(name) VALUES ('023_seed_user_guide_kb.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 024_fix_user_guide_versions.sql
+-- ---------------------------------------------------------------------
+-- Sửa các bài hướng dẫn được tạo bởi 023 nhưng chưa liên kết phiên bản hiện hành.
+WITH guides(slug, body) AS (VALUES
+  ('account-workspace', 'Tài khoản và không gian làm việc. Sau khi đăng nhập, chọn không gian làm việc ở thanh trên cùng. Mỗi không gian tách riêng lớp, học sinh, học liệu và báo cáo. Trang Cài đặt dùng để đổi thông tin cá nhân, mật khẩu và tùy chọn thông báo.'),
+  ('classes-students', 'Lớp học và học sinh. Vào Lớp học, chọn Tạo lớp, nhập tên lớp, môn, khối và năm học. Mở chi tiết lớp để xem mã tham gia, giáo viên, học sinh, bài tập và kết quả. Có thể thêm học sinh tại mục Học sinh hoặc mời bằng mã lớp. Không chia sẻ mã tham gia ra ngoài nhóm cần thiết.'),
+  ('materials-exams', 'Học liệu, câu hỏi và đề kiểm tra. Mục Học liệu lưu tài liệu giảng dạy. Ngân hàng câu hỏi cho phép tạo câu hỏi để tái sử dụng. Tại Đề kiểm tra, tạo đề rồi thêm câu hỏi thủ công hoặc dùng chức năng tạo đề bằng AI; luôn xem lại nội dung AI trước khi sử dụng.'),
+  ('assignments-grading', 'Bài tập, bài nộp và chấm điểm. Vào Bài tập, tạo bài, chọn lớp, hạn nộp và nội dung. Sau khi giao bài, mở chi tiết bài tập để theo dõi bài nộp. Mục Chấm bài hiển thị các bài cần xử lý; giáo viên có thể nhập điểm, nhận xét hoặc dùng gợi ý AI rồi xác nhận. Sổ điểm và Báo cáo tổng hợp kết quả đã được lưu.'),
+  ('calendar-chat', 'Lịch, thông báo và tin nhắn. Lịch hiển thị hạn bài và sự kiện. Chuông Thông báo chứa cập nhật hệ thống. Trang Tin nhắn có phòng theo lớp hoặc trường; chọn phòng, chờ trạng thái Đã kết nối, nhập nội dung và gửi. Khi mạng gián đoạn, trang tự kết nối lại. Tin nhắn không gửi được khi đang mất kết nối.'),
+  ('student-guide', 'Hướng dẫn học sinh. Học sinh dùng trang của mình để xem bài được giao, mở chi tiết, nộp bài và xem kết quả khi giáo viên công bố. Nếu không thấy bài, kiểm tra đúng lớp và thời gian giao bài hoặc liên hệ giáo viên.'),
+  ('parent-guide', 'Hướng dẫn phụ huynh. Phụ huynh chỉ xem dữ liệu của học sinh đã được liên kết, gồm bài tập, tiến độ và kết quả theo quyền được cấp. Nếu không thấy học sinh, cần kiểm tra lại liên kết với nhà trường.'),
+  ('assistant-safety', 'Trợ lý hướng dẫn chỉ giải đáp cách dùng website dựa trên tài liệu đã công bố. Trợ lý không thay người dùng tạo hoặc sửa dữ liệu, không cung cấp điểm hay thông tin cá nhân, và sẽ đề nghị liên hệ hỗ trợ nếu tài liệu chưa có câu trả lời. Không nhập mật khẩu, khóa API hoặc dữ liệu nhạy cảm vào câu hỏi.')
+)
+INSERT INTO wa_article_versions(article_id, version, body, locale, published_at)
+SELECT a.id, COALESCE((SELECT MAX(v.version) FROM wa_article_versions v WHERE v.article_id=a.id), 0) + 1,
+       g.body, 'vi', now()
+FROM guides g JOIN wa_articles a ON a.slug=g.slug
+WHERE a.current_version_id IS NULL;
+
+UPDATE wa_articles a
+SET current_version_id = latest.id, status='PUBLISHED', updated_at=now()
+FROM (
+  SELECT DISTINCT ON (v.article_id) v.article_id, v.id
+  FROM wa_article_versions v
+  ORDER BY v.article_id, v.version DESC
+) latest
+WHERE latest.article_id=a.id
+  AND a.slug IN ('account-workspace','classes-students','materials-exams','assignments-grading','calendar-chat','student-guide','parent-guide','assistant-safety')
+  AND a.current_version_id IS NULL;
+INSERT INTO schema_migrations(name) VALUES ('024_fix_user_guide_versions.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 025_question_cognitive_levels.sql
+-- ---------------------------------------------------------------------
+-- Chuẩn hóa độ khó câu hỏi theo bốn mức độ nhận thức dùng trong giáo dục Việt Nam.
+ALTER TABLE questions DROP CONSTRAINT IF EXISTS questions_difficulty_check;
+ALTER TABLE questions ALTER COLUMN difficulty DROP DEFAULT;
+UPDATE questions SET difficulty = CASE difficulty
+  WHEN 'easy' THEN 'recognition'
+  WHEN 'medium' THEN 'comprehension'
+  WHEN 'hard' THEN 'application_high'
+  ELSE difficulty
+END;
+ALTER TABLE questions ADD CONSTRAINT questions_difficulty_check
+  CHECK (difficulty IN ('recognition','comprehension','application_low','application_high'));
+ALTER TABLE questions ALTER COLUMN difficulty SET DEFAULT 'comprehension';
+INSERT INTO schema_migrations(name) VALUES ('025_question_cognitive_levels.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 026_user_guide_rag_references.sql
+-- ---------------------------------------------------------------------
+-- Granular Vietnamese user-guide knowledge base with traceable document references.
+ALTER TABLE wa_articles
+  ADD COLUMN IF NOT EXISTS keywords text[] NOT NULL DEFAULT '{}';
+
+ALTER TABLE wa_article_versions
+  ADD COLUMN IF NOT EXISTS title text,
+  ADD COLUMN IF NOT EXISTS reference_label text,
+  ADD COLUMN IF NOT EXISTS source_document text,
+  ADD COLUMN IF NOT EXISTS source_url text,
+  ADD COLUMN IF NOT EXISTS slide_number integer;
+
+CREATE INDEX IF NOT EXISTS wa_articles_keywords_idx ON wa_articles USING gin(keywords);
+
+CREATE TEMP TABLE wa_guide_seed (
+  slug text, role_scope text, route_key text, title text, slide_number integer,
+  keywords text[], body text
+) ON COMMIT DROP;
+
+INSERT INTO wa_guide_seed VALUES
+('guide-dashboard','teacher','/','Tổng quan và bắt đầu sử dụng',3,ARRAY['tổng quan','bắt đầu','trang chủ','dashboard'],
+ 'Sau khi đăng nhập, giáo viên sử dụng thanh điều hướng để mở Lớp học, Học sinh, Ngân hàng câu hỏi, Đề kiểm tra, Bài tập, Chấm bài, Báo cáo, Lịch và Trò chuyện. Nên bắt đầu bằng việc tạo lớp, thêm học sinh, chuẩn bị câu hỏi hoặc đề rồi mới giao bài.'),
+('guide-create-class','teacher','/classes','Tạo và quản lý lớp học',4,ARRAY['tạo lớp','thêm lớp','lớp học','mã lớp'],
+ 'Mở Lớp học, chọn Tạo lớp, nhập tên lớp và các thông tin cần thiết rồi lưu. Chọn một lớp trong danh sách để mở trang chi tiết. Lớp rỗng vẫn mở được; tại trang chi tiết có thể thêm học sinh và sử dụng các tab Tổng quan, Học sinh, Điểm danh, Bài tập, Sổ điểm và Thống kê.'),
+('guide-class-students','teacher','/classes','Thêm và đăng ký danh sách học sinh vào lớp',6,ARRAY['thêm học sinh','danh sách học sinh','đăng ký học sinh','import học sinh'],
+ 'Mở Lớp học, chọn lớp cần quản lý rồi mở tab Học sinh. Dùng chức năng thêm học sinh để chọn học sinh đã có hoặc tạo/nhập danh sách theo giao diện. Kiểm tra lại danh sách thành viên trước khi giao bài. Nếu lớp chưa có học sinh, hệ thống vẫn cho mở lớp để thực hiện bước này.'),
+('guide-attendance','teacher','/classes','Điểm danh lớp học',7,ARRAY['điểm danh','có mặt','vắng','đi muộn'],
+ 'Mở lớp và chọn tab Điểm danh. Chọn buổi hoặc ngày học, đánh dấu trạng thái của từng học sinh như có mặt, vắng hoặc đi muộn, sau đó lưu. Có thể quay lại tab này để xem và cập nhật dữ liệu điểm danh.'),
+('guide-question-bank','teacher','/questions','Ngân hàng câu hỏi',16,ARRAY['câu hỏi','ngân hàng câu hỏi','tạo câu hỏi','độ khó'],
+ 'Mở Ngân hàng câu hỏi để tạo, sửa, lọc và tái sử dụng câu hỏi. Khi tạo câu hỏi, nhập nội dung, đáp án và mức độ nhận thức phù hợp: Nhận biết, Thông hiểu, Vận dụng thấp hoặc Vận dụng cao. Câu hỏi đã lưu có thể được đưa vào đề kiểm tra.'),
+('guide-exams','teacher','/exams','Tạo đề kiểm tra',17,ARRAY['đề kiểm tra','tạo đề','bài kiểm tra','exam'],
+ 'Mở Đề kiểm tra, chọn tạo đề mới, nhập tên và thông tin đề. Trong màn hình biên soạn, thêm câu từ ngân hàng hoặc tạo câu mới, sắp xếp câu, thiết lập điểm và lưu đề. Kiểm tra nội dung trước khi dùng đề để giao bài.'),
+('guide-ai-exam','teacher','/exams/ai','Sinh câu hỏi và đề bằng AI',19,ARRAY['ai','sinh câu hỏi','tạo đề ai','nhận biết','thông hiểu','vận dụng'],
+ 'Mở Đề kiểm tra và chọn Sinh câu hỏi bằng AI. Nhập chủ đề/nội dung, sau đó đặt riêng số lượng câu cho bốn mức: Nhận biết (dễ), Thông hiểu, Vận dụng thấp và Vận dụng cao. Có thể chọn nhiều mức trong cùng một lần bằng cách nhập số câu lớn hơn 0 ở từng mức. Xem lại, chỉnh sửa và duyệt câu hỏi trước khi lưu vào đề.'),
+('guide-assignments','teacher','/assignments','Giao bài cho lớp',20,ARRAY['giao bài','bài tập','công bố','hạn nộp'],
+ 'Mở Bài tập, tạo bài giao, chọn đề hoặc nội dung, chọn lớp nhận bài, đặt thời gian mở và hạn nộp rồi công bố. Trước khi giao cần bảo đảm lớp có ít nhất một học sinh; nếu lớp rỗng, hãy mở lớp và thêm học sinh trước. Trang chi tiết bài giao cho biết trạng thái và bài nộp.'),
+('guide-grading','teacher','/grading','Chấm bài và duyệt kết quả AI',21,ARRAY['chấm bài','chấm điểm','ai chấm','duyệt điểm'],
+ 'Mở Chấm bài, chọn bài nộp cần xử lý. Xem câu trả lời, điểm và nhận xét; nếu có gợi ý chấm từ AI thì giáo viên phải kiểm tra trước khi xác nhận. Giáo viên có thể sửa điểm, bổ sung nhận xét và lưu kết quả chính thức.'),
+('guide-reports','teacher','/reports','Báo cáo và xuất dữ liệu',22,ARRAY['báo cáo','thống kê','xuất dữ liệu','kết quả'],
+ 'Mở Báo cáo, chọn phạm vi lớp, bài hoặc khoảng thời gian theo các bộ lọc trên màn hình. Xem số liệu tổng hợp, kết quả học tập và sử dụng chức năng xuất dữ liệu nếu có. Kiểm tra bộ lọc khi số liệu không đúng phạm vi mong muốn.'),
+('guide-calendar','teacher','/calendar','Lịch công việc và lịch dạy',15,ARRAY['lịch','calendar','sự kiện','lịch dạy'],
+ 'Mở Lịch để xem các sự kiện, hạn nộp và công việc theo ngày/tháng. Chọn ngày hoặc nút tạo sự kiện để nhập tiêu đề, thời gian và nội dung rồi lưu. Các hạn nộp liên quan có thể được hiển thị cùng lịch công việc.'),
+('guide-chat','ALL','/chat','Trò chuyện trong lớp',23,ARRAY['chat','trò chuyện','tin nhắn','mất kết nối'],
+ 'Mở Trò chuyện, chọn phòng tương ứng với lớp rồi nhập và gửi tin nhắn. Trạng thái kết nối phải hiển thị đã kết nối; nếu báo mất kết nối, tải lại trang và kiểm tra kết nối mạng. Tin nhắn chỉ nên xuất hiện một lần và có thời gian hợp lệ.'),
+('guide-notifications','ALL','/notifications','Thông báo',25,ARRAY['thông báo','email','sms','push'],
+ 'Mở Thông báo để xem các cập nhật của hệ thống. Tùy cấu hình quản trị, thông báo có thể được gửi trên web, email, SMS hoặc web push. Người dùng nên kiểm tra cài đặt liên hệ và trạng thái đã đọc khi không thấy thông báo mong đợi.'),
+('guide-students','teacher','/students','Quản lý hồ sơ học sinh',11,ARRAY['học sinh','hồ sơ học sinh','tạo học sinh','reset mật khẩu'],
+ 'Mở Học sinh để tìm, tạo và quản lý hồ sơ học sinh. Sau khi tạo, thêm học sinh vào lớp tại tab Học sinh của lớp. Khi cần đặt lại mật khẩu theo quyền được cấp, dùng thao tác quản trị tương ứng và yêu cầu người dùng đổi mật khẩu sau lần đăng nhập đầu tiên.'),
+('guide-schools','teacher','/schools','Quản lý trường học',12,ARRAY['trường học','school','đơn vị'],
+ 'Mở Trường học để xem và quản lý đơn vị trường gắn với tài khoản hoặc workspace. Chọn trường để xem thông tin và các thao tác được phân quyền. Chỉ quản trị viên hoặc người có quyền phù hợp mới thay đổi được cấu hình đơn vị.'),
+('guide-workspaces','ALL','/workspaces','Chuyển workspace',26,ARRAY['workspace','không gian làm việc','chuyển trường'],
+ 'Mở Workspace để xem các không gian làm việc mà tài khoản được tham gia. Chọn workspace cần sử dụng; dữ liệu lớp, học sinh và quyền có thể thay đổi theo workspace hiện tại. Kiểm tra workspace đang chọn nếu không tìm thấy dữ liệu mong đợi.'),
+('guide-subscription','ALL','/subscription','Gói sử dụng và hạn mức',27,ARRAY['gói','subscription','hạn mức','nâng cấp'],
+ 'Mở Gói sử dụng để xem trạng thái gói và các hạn mức hiện tại. Các giới hạn AI, email hoặc SMS còn phụ thuộc chính sách hệ thống do quản trị viên đặt. Liên hệ quản trị khi cần thay đổi gói hoặc khi một hạn mức đã hết.'),
+('guide-settings','ALL','/settings','Cài đặt tài khoản và đổi mật khẩu',28,ARRAY['cài đặt','đổi mật khẩu','mật khẩu','tài khoản'],
+ 'Mở Cài đặt để cập nhật thông tin tài khoản và đổi mật khẩu. Khi nhập mật khẩu có thể dùng biểu tượng con mắt để hiện hoặc ẩn nội dung. Chọn mật khẩu mạnh, lưu thay đổi và đăng nhập lại nếu hệ thống yêu cầu.'),
+('guide-ai-assistant','ALL','/ai','Trợ lý hướng dẫn sử dụng',24,ARRAY['hướng dẫn','trợ lý','rag','ai hỏi đáp'],
+ 'Mở Hướng dẫn sử dụng, nhập câu hỏi mô tả chức năng cần trợ giúp rồi gửi. Trợ lý tìm các mục liên quan trong tài liệu hướng dẫn và trả lời kèm phần Tham khảo. Dùng liên kết Mở tính năng để đi tới màn hình tương ứng hoặc tải tài liệu gốc để xem đúng số slide được dẫn.'),
+('guide-login-reset','ALL','/login','Đăng nhập và quên mật khẩu',2,ARRAY['đăng nhập','quên mật khẩu','reset mật khẩu','xác minh email'],
+ 'Tại màn hình đăng nhập, nhập email và mật khẩu; dùng biểu tượng con mắt để kiểm tra mật khẩu đang nhập. Nếu quên mật khẩu, chọn luồng đặt lại mật khẩu và làm theo liên kết xác minh. Ở môi trường phát triển, liên kết xác minh/reset có thể được in ra log để thử nghiệm.'),
+('guide-help-more','ALL','/more','Các chức năng khác và hỗ trợ',29,ARRAY['hỗ trợ','trợ giúp','chức năng khác','lỗi'],
+ 'Mở mục Thêm để truy cập các chức năng bổ sung được phân quyền. Khi gặp lỗi, ghi lại màn hình, thời điểm, thao tác vừa thực hiện và thông báo lỗi; sau đó gửi cho quản trị viên. Không gửi mật khẩu, khóa API hoặc dữ liệu nhạy cảm trong nội dung hỗ trợ.');
+
+INSERT INTO wa_articles(slug, role_scope, route_key, status, keywords)
+SELECT slug, role_scope, route_key, 'PUBLISHED', keywords FROM wa_guide_seed
+ON CONFLICT (slug) DO UPDATE SET
+  role_scope=EXCLUDED.role_scope, route_key=EXCLUDED.route_key,
+  status='PUBLISHED', keywords=EXCLUDED.keywords, updated_at=now();
+
+INSERT INTO wa_article_versions(
+  article_id, version, body, locale, published_at, title, reference_label,
+  source_document, source_url, slide_number
+)
+SELECT a.id, COALESCE((SELECT max(v.version) FROM wa_article_versions v WHERE v.article_id=a.id),0)+1,
+       s.body, 'vi', now(), s.title, 'Slide ' || s.slide_number || ' · ' || s.title,
+       'Hướng dẫn sử dụng Lớp Học Trực Tuyến',
+       '/docs/Huong-dan-su-dung-LopHocTrucTuyen.pdf#page=' || s.slide_number,
+       s.slide_number
+FROM wa_guide_seed s JOIN wa_articles a ON a.slug=s.slug;
+
+UPDATE wa_articles a SET current_version_id = latest.id, updated_at=now()
+FROM (
+  SELECT DISTINCT ON (article_id) id, article_id
+  FROM wa_article_versions ORDER BY article_id, version DESC
+) latest
+WHERE a.id=latest.article_id AND a.slug IN (SELECT slug FROM wa_guide_seed);
+INSERT INTO schema_migrations(name) VALUES ('026_user_guide_rag_references.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 027_knowledge_library.sql
+-- ---------------------------------------------------------------------
+CREATE TABLE knowledge_documents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  category text NOT NULL CHECK (category IN ('EDUCATION','LEGAL','OTHER')),
+  issuer text,
+  document_number text,
+  effective_date date,
+  source_url text,
+  original_name text NOT NULL,
+  storage_path text NOT NULL,
+  mime_type text NOT NULL,
+  size_bytes bigint NOT NULL,
+  status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED','ARCHIVED')),
+  chunk_count integer NOT NULL DEFAULT 0,
+  uploaded_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  published_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX knowledge_documents_status_category_idx ON knowledge_documents(status, category);
+
+CREATE TABLE knowledge_chunks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id uuid NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+  chunk_index integer NOT NULL,
+  content text NOT NULL,
+  normalized_content text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE(document_id, chunk_index)
+);
+CREATE INDEX knowledge_chunks_search_idx ON knowledge_chunks
+  USING gin(to_tsvector('simple', normalized_content));
+INSERT INTO schema_migrations(name) VALUES ('027_knowledge_library.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 028_ai_routing_matrix.sql
+-- ---------------------------------------------------------------------
+-- Complete AI routing matrix for every active subscription tier.
+INSERT INTO plan_versions(plan_id,version,annual_price_vnd,status,effective_at)
+SELECT p.id,1,NULL,'ACTIVE',now() FROM subscription_plans p
+WHERE p.code IN ('VIP','SUPER_VIP')
+  AND NOT EXISTS (SELECT 1 FROM plan_versions v WHERE v.plan_id=p.id AND v.status='ACTIVE');
+
+WITH defaults(plan_code,capability,provider,model,quota_units) AS (VALUES
+ ('FREE','WEB_ASSISTANT','LOCAL',NULL,1000),
+ ('FREE','QUESTION_GENERATION','LOCAL',NULL,100),
+ ('FREE','EXAM_GENERATION','LOCAL',NULL,30),
+ ('FREE','ASSIST_TEXT','LOCAL',NULL,100),
+ ('FREE','GRADE_TEXT','LOCAL',NULL,100),
+ ('FREE','GRADE_VISION','DISABLED',NULL,0),
+ ('VIP','WEB_ASSISTANT','LOCAL',NULL,5000),
+ ('VIP','QUESTION_GENERATION','OPENAI',NULL,500),
+ ('VIP','EXAM_GENERATION','OPENAI',NULL,150),
+ ('VIP','ASSIST_TEXT','LOCAL',NULL,1000),
+ ('VIP','GRADE_TEXT','OPENAI',NULL,1000),
+ ('VIP','GRADE_VISION','OPENAI',NULL,300),
+ ('SUPER_VIP','WEB_ASSISTANT','OPENAI',NULL,10000),
+ ('SUPER_VIP','QUESTION_GENERATION','OPENAI',NULL,2000),
+ ('SUPER_VIP','EXAM_GENERATION','OPENAI',NULL,500),
+ ('SUPER_VIP','ASSIST_TEXT','OPENAI',NULL,5000),
+ ('SUPER_VIP','GRADE_TEXT','OPENAI',NULL,5000),
+ ('SUPER_VIP','GRADE_VISION','OPENAI',NULL,2000)
+)
+INSERT INTO ai_routing_policies(plan_version_id,capability,provider,model,quota_units)
+SELECT v.id,d.capability,d.provider,d.model,d.quota_units
+FROM defaults d JOIN subscription_plans p ON p.code=d.plan_code
+JOIN plan_versions v ON v.plan_id=p.id AND v.status='ACTIVE'
+ON CONFLICT(plan_version_id,capability) DO NOTHING;
+INSERT INTO schema_migrations(name) VALUES ('028_ai_routing_matrix.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 029_v2_learning_flow.sql
+-- ---------------------------------------------------------------------
+-- 029: Hoàn thiện luồng học tập v2 (giao bài → nộp bài → chấm → bảng điểm → thông báo).
+--
+-- 1) Năm học cấp HỆ THỐNG: do quản trị hệ thống tạo trong trang Quản trị, áp dụng cho
+--    các lớp không gắn với trường (lớp của giáo viên tự do). Giáo viên không tự tạo năm học/học kỳ.
+--    Một năm học giờ thuộc tối đa một phạm vi: trường, workspace, hoặc hệ thống (cả hai NULL).
+DO $$
+DECLARE n text;
+BEGIN
+  FOR n IN SELECT conname FROM pg_constraint
+            WHERE conrelid = 'academic_years'::regclass AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%school_id IS NULL) <> (workspace_id IS NULL%'
+  LOOP
+    EXECUTE format('ALTER TABLE academic_years DROP CONSTRAINT %I', n);
+  END LOOP;
+END $$;
+ALTER TABLE academic_years DROP CONSTRAINT IF EXISTS academic_year_scope_at_most_one;
+ALTER TABLE academic_years ADD CONSTRAINT academic_year_scope_at_most_one CHECK (school_id IS NULL OR workspace_id IS NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS academic_year_system_code ON academic_years(code) WHERE school_id IS NULL AND workspace_id IS NULL;
+
+-- 2) Mỗi lớp có ít nhất một "lớp bộ môn" (subject_class) để giao bài và ghi điểm.
+INSERT INTO subject_classes(physical_class_id, subject_id, group_code)
+SELECT c.id,
+       COALESCE(
+         (SELECT s.id FROM subjects s
+           WHERE s.status = 'ACTIVE' AND (lower(s.name) = lower(trim(c.subject)) OR lower(s.code) = lower(trim(c.subject)))
+           LIMIT 1),
+         (SELECT id FROM subjects WHERE code = 'OTHER')),
+       'MAIN'
+  FROM classes c
+ WHERE NOT EXISTS (SELECT 1 FROM subject_classes sc WHERE sc.physical_class_id = c.id)
+   AND EXISTS (SELECT 1 FROM subjects WHERE code = 'OTHER');
+
+-- 3) Cột điểm trong bảng điểm gắn với bài giao (điểm chấm xong tự lên bảng điểm).
+ALTER TABLE assessments ADD COLUMN IF NOT EXISTS assignment_id uuid REFERENCES assignments(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS assessments_assignment ON assessments(assignment_id) WHERE assignment_id IS NOT NULL;
+
+-- 4) Quan hệ phụ huynh – học sinh: ghi nhận ai yêu cầu và từ nguồn nào (nhập file, thêm tay, vào lớp bằng mã).
+ALTER TABLE student_guardians ADD COLUMN IF NOT EXISTS requested_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE student_guardians ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'MANUAL';
+ALTER TABLE student_guardians DROP CONSTRAINT IF EXISTS student_guardians_source_check;
+ALTER TABLE student_guardians ADD CONSTRAINT student_guardians_source_check CHECK (source IN ('MANUAL','IMPORT','JOIN_CODE'));
+
+-- 5) Điểm từng câu của một lần nộp (tự chấm / AI đề xuất / giáo viên chấm).
+CREATE TABLE IF NOT EXISTS submission_question_scores (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_version_id uuid NOT NULL REFERENCES submission_versions(id) ON DELETE RESTRICT,
+  question_id uuid NOT NULL REFERENCES assignment_questions(id) ON DELETE RESTRICT,
+  source text NOT NULL CHECK (source IN ('auto','ai','teacher')),
+  score numeric NOT NULL CHECK (score >= 0),
+  max_score numeric,
+  feedback text,
+  details jsonb,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS submission_question_scores_lookup
+  ON submission_question_scores(submission_version_id, question_id, source, created_at DESC);
+
+-- 6) Yêu cầu liên kết tài khoản: ai khởi tạo (phụ huynh nhập mã mời, hay giáo viên ghép hồ sơ).
+--    Bên còn lại xác nhận: giáo viên duyệt yêu cầu của phụ huynh; phụ huynh xác nhận yêu cầu của giáo viên.
+ALTER TABLE account_link_requests ADD COLUMN IF NOT EXISTS initiated_by text NOT NULL DEFAULT 'ACCOUNT';
+ALTER TABLE account_link_requests DROP CONSTRAINT IF EXISTS account_link_requests_initiated_by_check;
+ALTER TABLE account_link_requests ADD CONSTRAINT account_link_requests_initiated_by_check CHECK (initiated_by IN ('ACCOUNT','STAFF'));
+ALTER TABLE account_link_requests ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES users(id) ON DELETE SET NULL;
+INSERT INTO schema_migrations(name) VALUES ('029_v2_learning_flow.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 030_exam_answer_key.sql
+-- ---------------------------------------------------------------------
+-- Đáp án / hướng dẫn chấm do AI sinh khi xuất đề ra DOCX/PDF, lưu theo TỪNG CÂU HỎI
+-- để mỗi câu chỉ phải nhờ AI giải một lần (dùng lại cho mọi đề chứa câu đó).
+-- Khóa theo phiên bản câu hỏi: sửa nội dung câu → phiên bản mới → AI giải lại riêng câu đó.
+-- points: chỉ dùng cho câu tự luận (các bước chấm chia theo điểm của câu); trắc nghiệm để NULL.
+-- Không ghi vào question_versions.correct_answer để đáp án AI không tự động dùng khi chấm bài.
+CREATE TABLE IF NOT EXISTS question_answer_keys (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  question_version_id uuid NOT NULL REFERENCES question_versions(id) ON DELETE CASCADE,
+  points              numeric(6,2),
+  answer              text,
+  steps               jsonb,
+  model               text,
+  created_by          uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS question_answer_keys_unique ON question_answer_keys(question_version_id, (COALESCE(points, -1)));
+INSERT INTO schema_migrations(name) VALUES ('030_exam_answer_key.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 031_subject_catalog.sql
+-- ---------------------------------------------------------------------
+-- 031: Danh mục môn học chuẩn theo Chương trình GDPT 2018 (cấp 1 Tiểu học, cấp 2 THCS, cấp 3 THPT).
+-- Lớp học, đề thi và câu hỏi chỉ được chọn môn trong danh mục này (không gõ tự do nữa).
+--   levels  : các cấp học có môn này (1 = lớp 1–5, 2 = lớp 6–9, 3 = lớp 10–12)
+--   aliases : các cách viết cũ/khác để ghép dữ liệu đã nhập tự do trước đây (so khớp chữ thường)
+
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS levels smallint[] NOT NULL DEFAULT '{1,2,3}';
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS sort_order integer NOT NULL DEFAULT 100;
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS aliases text[] NOT NULL DEFAULT '{}';
+
+INSERT INTO subjects(code, name, levels, sort_order, aliases, status) VALUES
+  ('VIETNAMESE',        'Tiếng Việt',                         '{1}',     10, '{"tieng viet","tiếng việt"}', 'ACTIVE'),
+  ('LITERATURE',        'Ngữ văn',                            '{2,3}',   11, '{"văn","ngữ văn","van","ngu van","văn học"}', 'ACTIVE'),
+  ('MATH',              'Toán',                               '{1,2,3}', 20, '{"toán học","toan","toan hoc","math","maths","mathematics"}', 'ACTIVE'),
+  ('ENGLISH',           'Tiếng Anh',                          '{1,2,3}', 30, '{"anh","anh văn","tiếng anh","tieng anh","english","ngoại ngữ","ngoại ngữ 1"}', 'ACTIVE'),
+  ('FOREIGN_LANGUAGE_2','Ngoại ngữ 2',                        '{2,3}',   31, '{"ngoại ngữ 2"}', 'ACTIVE'),
+  ('MORAL',             'Đạo đức',                            '{1}',     40, '{"dao duc"}', 'ACTIVE'),
+  ('NATURE_SOCIETY',    'Tự nhiên và Xã hội',                 '{1}',     41, '{"tự nhiên xã hội","tự nhiên & xã hội","tnxh"}', 'ACTIVE'),
+  ('SCIENCE',           'Khoa học',                           '{1}',     42, '{"khoa hoc","science"}', 'ACTIVE'),
+  ('HISTORY_GEOGRAPHY', 'Lịch sử và Địa lí',                  '{1,2}',   43, '{"lịch sử và địa lý","lịch sử - địa lí","lịch sử - địa lý","lịch sử & địa lí","sử địa"}', 'ACTIVE'),
+  ('NATURAL_SCIENCE',   'Khoa học tự nhiên',                  '{2}',     44, '{"khtn","khoa hoc tu nhien"}', 'ACTIVE'),
+  ('PHYSICS',           'Vật lí',                             '{3}',     50, '{"vật lý","vat li","vat ly","lý","lí","physics"}', 'ACTIVE'),
+  ('CHEMISTRY',         'Hóa học',                            '{3}',     51, '{"hoá học","hóa","hoá","hoa hoc","chemistry"}', 'ACTIVE'),
+  ('BIOLOGY',           'Sinh học',                           '{3}',     52, '{"sinh","sinh hoc","biology"}', 'ACTIVE'),
+  ('HISTORY',           'Lịch sử',                            '{3}',     53, '{"sử","lich su","history"}', 'ACTIVE'),
+  ('GEOGRAPHY',         'Địa lí',                             '{3}',     54, '{"địa lý","địa","dia li","dia ly","geography"}', 'ACTIVE'),
+  ('CIVIC_EDUCATION',   'Giáo dục công dân',                  '{2}',     60, '{"gdcd","giao duc cong dan"}', 'ACTIVE'),
+  ('ECONOMICS_LAW',     'Giáo dục kinh tế và pháp luật',      '{3}',     61, '{"gdktpl","giáo dục kinh tế & pháp luật","kinh tế pháp luật"}', 'ACTIVE'),
+  ('INFORMATICS',       'Tin học',                            '{1,2,3}', 70, '{"tin","tin hoc","informatics","tin học và công nghệ"}', 'ACTIVE'),
+  ('TECHNOLOGY',        'Công nghệ',                          '{1,2,3}', 71, '{"cong nghe","technology"}', 'ACTIVE'),
+  ('PHYSICAL_EDUCATION','Giáo dục thể chất',                  '{1,2,3}', 80, '{"thể dục","gdtc","the duc"}', 'ACTIVE'),
+  ('DEFENSE_SECURITY',  'Giáo dục quốc phòng và an ninh',     '{3}',     81, '{"gdqp","gdqp-an","quốc phòng","giáo dục quốc phòng - an ninh"}', 'ACTIVE'),
+  ('MUSIC',             'Âm nhạc',                            '{1,2,3}', 90, '{"am nhac","nhạc","music"}', 'ACTIVE'),
+  ('FINE_ARTS',         'Mĩ thuật',                           '{1,2,3}', 91, '{"mỹ thuật","my thuat","mi thuat","art"}', 'ACTIVE'),
+  ('EXPERIENTIAL',      'Hoạt động trải nghiệm, hướng nghiệp','{1,2,3}', 95, '{"hoạt động trải nghiệm","hđtn","hoạt động trải nghiệm hướng nghiệp"}', 'ACTIVE'),
+  ('LOCAL_EDUCATION',   'Nội dung giáo dục địa phương',       '{1,2,3}', 96, '{"giáo dục địa phương","gdđp"}', 'ACTIVE'),
+  ('ETHNIC_LANGUAGE',   'Tiếng dân tộc thiểu số',             '{1,2,3}', 97, '{}', 'ACTIVE')
+ON CONFLICT (code) DO UPDATE
+  SET name = EXCLUDED.name, levels = EXCLUDED.levels, sort_order = EXCLUDED.sort_order,
+      aliases = EXCLUDED.aliases, status = 'ACTIVE';
+
+-- "Khác" chỉ còn để giữ dữ liệu cũ không ghép được; không cho chọn mới.
+UPDATE subjects SET status = 'INACTIVE', sort_order = 999 WHERE code = 'OTHER';
+
+-- Liên kết lớp / đề / câu hỏi với danh mục môn.
+ALTER TABLE classes   ADD COLUMN IF NOT EXISTS subject_id uuid REFERENCES subjects(id) ON DELETE RESTRICT;
+ALTER TABLE exams     ADD COLUMN IF NOT EXISTS subject_id uuid REFERENCES subjects(id) ON DELETE RESTRICT;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS subject_id uuid REFERENCES subjects(id) ON DELETE RESTRICT;
+CREATE INDEX IF NOT EXISTS questions_subject ON questions(workspace_id, subject_id);
+
+-- Ghép dữ liệu cũ (tên tự do) vào danh mục: theo tên, mã hoặc cách viết khác; chuẩn hoá lại tên.
+CREATE TEMP TABLE subject_match AS
+SELECT DISTINCT ON (k.key) k.key, s.id, s.name
+  FROM subjects s
+  CROSS JOIN LATERAL (SELECT lower(s.name) AS key UNION SELECT lower(s.code) UNION SELECT lower(a) FROM unnest(s.aliases) a) k
+ WHERE s.status = 'ACTIVE'
+ ORDER BY k.key, s.sort_order;
+
+UPDATE classes c SET subject_id = m.id, subject = m.name
+  FROM subject_match m WHERE c.subject_id IS NULL AND lower(trim(c.subject)) = m.key;
+UPDATE exams e SET subject_id = m.id, subject = m.name
+  FROM subject_match m WHERE e.subject_id IS NULL AND lower(trim(e.subject)) = m.key;
+UPDATE questions q SET subject_id = m.id, subject = m.name
+  FROM subject_match m WHERE q.subject_id IS NULL AND lower(trim(q.subject)) = m.key;
+
+-- Lớp bộ môn chính đang tạm gắn "Khác" thì chuyển sang môn thật của lớp (nếu không trùng).
+UPDATE subject_classes sc SET subject_id = c.subject_id, updated_at = now()
+  FROM classes c
+ WHERE sc.physical_class_id = c.id AND sc.group_code = 'MAIN' AND c.subject_id IS NOT NULL
+   AND sc.subject_id = (SELECT id FROM subjects WHERE code = 'OTHER')
+   AND NOT EXISTS (SELECT 1 FROM subject_classes x WHERE x.physical_class_id = c.id AND x.subject_id = c.subject_id AND x.group_code = 'MAIN');
+
+DROP TABLE subject_match;
+INSERT INTO schema_migrations(name) VALUES ('031_subject_catalog.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

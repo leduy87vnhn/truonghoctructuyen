@@ -9,12 +9,14 @@ import { assertTargetWorkspace, createQuestion, questionSchema, versionToInput }
 import { buildExamPaper } from '../lib/examPaper.js';
 import { buildExamPaperDocx } from '../lib/examPaperDocx.js';
 import { buildExamPaperPdf } from '../lib/examPaperPdf.js';
+import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 
 const router = Router();
 
 const examInfoSchema = z.object({
   title: z.string().trim().min(1).max(200),
   subject: z.string().trim().max(100).nullish(),
+  subjectId: z.string().uuid().nullish(),
   gradeLevel: z.string().trim().max(50).nullish(),
   kind: z.enum(['exercise', 'test']).default('exercise'),
   description: z.string().max(5000).nullish(),
@@ -51,10 +53,12 @@ router.get('/', async (req, res) => {
 
 router.post('/', requirePerm('exam.manage'), async (req, res) => {
   const d = validate(examInfoSchema, req.body);
+  const gradeLevel = normalizeGrade(d.gradeLevel);
+  const subject = await resolveSubject({ query }, { subjectId: d.subjectId, subject: d.subject, gradeLevel, required: true });
   const { rows } = await query(
-    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [req.ws.id, d.title, d.subject ?? null, d.gradeLevel ?? null, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id],
+    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [req.ws.id, d.title, subject.name, gradeLevel, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id, subject.id],
   );
   res.status(201).json(rows[0]);
 });
@@ -68,14 +72,16 @@ router.post('/from-questions', requirePerm('exam.manage', 'question.manage'), as
   );
   const parsed = questions.map((q) => validate(questionSchema, q));
   const exam = await tx(async (c) => {
+    const gradeLevel = normalizeGrade(info.gradeLevel);
+    const subject = await resolveSubject(c, { subjectId: info.subjectId, subject: info.subject, gradeLevel, required: true });
     const { rows } = await c.query(
-      `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [req.ws.id, info.title, info.subject ?? null, info.gradeLevel ?? null, info.kind, info.description ?? null, info.durationMinutes ?? null, info.shuffleQuestions ?? false, req.user.id],
+      `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [req.ws.id, info.title, subject.name, gradeLevel, info.kind, info.description ?? null, info.durationMinutes ?? null, info.shuffleQuestions ?? false, req.user.id, subject.id],
     );
     let pos = 1;
     for (const q of parsed) {
-      const created = await createQuestion(c, req.ws.id, req.user.id, q);
+      const created = await createQuestion(c, req.ws.id, req.user.id, { ...q, subject: subject.name, gradeLevel });
       await c.query(`INSERT INTO exam_questions(exam_id, question_version_id, position, points) VALUES ($1,$2,$3,$4)`, [rows[0].id, created.version.id, pos++, q.points]);
     }
     await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'exam.create_from_questions', entity: 'exam', entityId: rows[0].id, data: { count: parsed.length } });
@@ -117,12 +123,16 @@ router.patch('/:id', async (req, res) => {
   const exam = await getExam(req, req.params.id);
   assertCanEdit(req, exam);
   const d = validate(examInfoSchema.partial(), req.body);
+  const gradeLevel = d.gradeLevel !== undefined ? normalizeGrade(d.gradeLevel) : exam.grade_level;
+  const subject = (d.subject !== undefined || d.subjectId !== undefined || d.gradeLevel !== undefined)
+    ? await resolveSubject({ query }, { subjectId: d.subjectId ?? (d.subject === undefined ? exam.subject_id : null), subject: d.subject ?? exam.subject, gradeLevel, required: true })
+    : null;
   const { rows } = await query(
     `UPDATE exams SET title = COALESCE($2,title), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
             kind = COALESCE($5,kind), description = COALESCE($6,description), duration_minutes = COALESCE($7,duration_minutes),
-            shuffle_questions = COALESCE($8,shuffle_questions), updated_at = now()
+            shuffle_questions = COALESCE($8,shuffle_questions), subject_id = COALESCE($9,subject_id), updated_at = now()
       WHERE id = $1 RETURNING *`,
-    [exam.id, d.title ?? null, d.subject ?? null, d.gradeLevel ?? null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null],
+    [exam.id, d.title ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null, subject?.id ?? null],
   );
   res.json(rows[0]);
 });

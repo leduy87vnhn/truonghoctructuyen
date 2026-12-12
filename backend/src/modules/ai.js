@@ -10,6 +10,7 @@ import { aiEnabled, generateExam, generateQuestions, teacherAssistant } from '..
 import { getAccessibleAssignment } from '../lib/access.js';
 import { config } from '../config.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
+import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 
 const router = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -283,6 +284,9 @@ const genSchema = z.object({
 // Sinh câu hỏi nháp — giáo viên xem, sửa rồi mới lưu vào ngân hàng
 router.post('/generate-questions', requirePerm('ai.use'), async (req, res) => {
   const d = validate(genSchema, req.body);
+  // Môn phải thuộc danh mục và hợp khối lớp — kiểm tra trước khi tốn lượt AI
+  d.gradeLevel = normalizeGrade(d.gradeLevel);
+  d.subject = (await resolveSubject({ query }, { subject: d.subject, gradeLevel: d.gradeLevel }))?.name ?? null;
   const questions = await withAiQuota({ query }, { accountId: req.user.id, capability: 'QUESTION_GENERATION' },
     (route) => generateQuestions({ ...d, locale: localeOf(req), route }));
   res.json({
@@ -334,6 +338,8 @@ const genExamSchema = z.object({
 // Tạo nguyên đề bằng AI (bản nháp để giáo viên xem/sửa, chưa lưu)
 router.post('/generate-exam', requirePerm('ai.use', 'exam.manage'), async (req, res) => {
   const d = validate(genExamSchema, req.body);
+  d.gradeLevel = normalizeGrade(d.gradeLevel);
+  d.subject = (await resolveSubject({ query }, { subject: d.subject, gradeLevel: d.gradeLevel, required: true })).name;
   const questions = await withAiQuota({ query }, { accountId: req.user.id, capability: 'EXAM_GENERATION' },
     (route) => generateExam({ ...d, locale: localeOf(req), route }));
   res.json({

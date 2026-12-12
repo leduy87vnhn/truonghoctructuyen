@@ -11,6 +11,7 @@ import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet,
 import { ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
 import { findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
+import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 
 const router = Router();
 
@@ -45,6 +46,7 @@ const classSchema = z.object({
   academicYearId: z.string().uuid().nullish(),
   classCode: z.string().trim().max(100).nullish(),
   subject: z.string().trim().max(100).nullish(),
+  subjectId: z.string().uuid().nullish(),
   gradeLevel: z.string().trim().max(50).nullish(),
   schoolYear: z.string().trim().max(20).nullish(),
   description: z.string().trim().max(1000).nullish(),
@@ -71,12 +73,14 @@ router.post('/', requirePerm('class.create'), async (req, res) => {
       if (!year.rows[0]) throw badRequest('YEAR_SCOPE_MISMATCH');
     }
     const classCode = d.classCode || d.name;
+    const gradeLevel = normalizeGrade(d.gradeLevel);
+    const subject = await resolveSubject(c, { subjectId: d.subjectId, subject: d.subject, gradeLevel, required: true });
     const { rows } = await c.query(
       `INSERT INTO classes(workspace_id,name,subject,grade_level,school_year,description,color,join_code,created_by,
-        school_id,school_name_snapshot,school_link_status,academic_year_id,class_code_norm)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,upper(trim($14))) RETURNING *`,
-      [req.ws.id,d.name,d.subject??null,d.gradeLevel??null,d.schoolYear??null,d.description??null,d.color??null,await uniqueJoinCode(c),req.user.id,
-       mode==='LINKED'?d.schoolId:null,mode==='UNLINKED'?d.schoolName:null,mode,d.academicYearId||null,classCode],
+        school_id,school_name_snapshot,school_link_status,academic_year_id,class_code_norm,subject_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,upper(trim($14)),$15) RETURNING *`,
+      [req.ws.id,d.name,subject.name,gradeLevel,d.schoolYear??null,d.description??null,d.color??null,await uniqueJoinCode(c),req.user.id,
+       mode==='LINKED'?d.schoolId:null,mode==='UNLINKED'?d.schoolName:null,mode,d.academicYearId||null,classCode,subject.id],
     );
     // Trong không gian cá nhân hoặc khi người tạo là giáo viên: tự gán làm GV chủ nhiệm lớp
     if (req.ws.type === 'personal' || req.ws.role_key === 'teacher' || req.body.assignSelf !== false) {
@@ -127,15 +131,32 @@ router.get('/:id', async (req, res) => {
 router.patch('/:id', async (req, res) => {
   const cls = await getAccessibleClass(req, req.params.id, { manage: true });
   const d = validate(classSchema.partial().extend({ archived: z.boolean().optional() }), req.body);
-  const { rows } = await query(
-    `UPDATE classes SET name = COALESCE($2,name), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
-            school_year = COALESCE($5,school_year), description = COALESCE($6,description), color = COALESCE($7,color),
-            archived = COALESCE($8,archived), status=CASE WHEN COALESCE($8,archived) THEN 'ARCHIVED' ELSE status END,
-            row_version=row_version+1,updated_at=now()
-      WHERE id = $1 RETURNING *`,
-    [cls.id, d.name ?? null, d.subject ?? null, d.gradeLevel ?? null, d.schoolYear ?? null, d.description ?? null, d.color ?? null, d.archived ?? null],
-  );
-  res.json(rows[0]);
+  const row = await tx(async (c) => {
+    const gradeLevel = d.gradeLevel !== undefined ? normalizeGrade(d.gradeLevel) : cls.grade_level;
+    // Đổi môn hoặc khối: môn phải thuộc danh mục và có trong chương trình của khối
+    const subject = (d.subject !== undefined || d.subjectId !== undefined || d.gradeLevel !== undefined)
+      ? await resolveSubject(c, { subjectId: d.subjectId ?? (d.subject === undefined ? cls.subject_id : null), subject: d.subject ?? cls.subject, gradeLevel, required: true })
+      : null;
+    const { rows } = await c.query(
+      `UPDATE classes SET name = COALESCE($2,name), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
+              school_year = COALESCE($5,school_year), description = COALESCE($6,description), color = COALESCE($7,color),
+              archived = COALESCE($8,archived), status=CASE WHEN COALESCE($8,archived) THEN 'ARCHIVED' ELSE status END,
+              subject_id = COALESCE($9,subject_id), row_version=row_version+1,updated_at=now()
+        WHERE id = $1 RETURNING *`,
+      [cls.id, d.name ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.schoolYear ?? null, d.description ?? null, d.color ?? null, d.archived ?? null, subject?.id ?? null],
+    );
+    // Lớp bộ môn chính đi theo môn của lớp (nếu không trùng với một lớp bộ môn khác)
+    if (subject) {
+      await c.query(
+        `UPDATE subject_classes sc SET subject_id = $2, updated_at = now(), row_version = row_version + 1
+          WHERE sc.physical_class_id = $1 AND sc.group_code = 'MAIN' AND sc.subject_id <> $2
+            AND NOT EXISTS (SELECT 1 FROM subject_classes x WHERE x.physical_class_id = $1 AND x.subject_id = $2 AND x.group_code = 'MAIN')`,
+        [cls.id, subject.id],
+      );
+    }
+    return rows[0];
+  });
+  res.json(row);
 });
 
 router.post('/:id/join-code', async (req, res) => {

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Copy, FileQuestion, MoreVertical, Pencil, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 import { emptyQuestion, fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
 
@@ -76,10 +77,7 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
       {!drafts ? (
         <div className="stack">
           <Field label={t('ai.topic')}><input className="input" value={f.topic} onChange={(e) => setF({ ...f, topic: e.target.value })} placeholder={t('ai.topicPh')} /></Field>
-          <div className="grid-2">
-            <Field label={t('common.subject')}><input className="input" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>
-            <Field label={t('common.gradeLevel')}><input className="input" value={f.gradeLevel} onChange={(e) => setF({ ...f, gradeLevel: e.target.value })} /></Field>
-          </div>
+          <SubjectGradeFields subject={f.subject} gradeLevel={f.gradeLevel} onChange={(p) => setF((v) => ({ ...v, ...p }))} subjectRequired={false} />
           <Field label={t('questions.type')}>
             <select className="select" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>
               {QTYPES.map((q) => <option key={q} value={q}>{t(`qtype.${q}`)}</option>)}

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Archive, ChevronRight, ClipboardCheck, GraduationCap, Plus, Send } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import { AsyncButton, Badge, CLASS_COLORS, ClassChip, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 
 export function ClassForm({ initial = {}, onSaved, onClose, open }) {
@@ -40,10 +41,7 @@ export function ClassForm({ initial = {}, onSaved, onClose, open }) {
         <Field label={t('classes.name')}>
           <input className="input" value={f.name || ''} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Toán 8A1" autoFocus />
         </Field>
-        <div className="grid-2">
-          <Field label={t('common.subject')}><input className="input" value={f.subject || ''} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>
-          <Field label={t('common.gradeLevel')}><input className="input" value={f.gradeLevel || ''} onChange={(e) => setF({ ...f, gradeLevel: e.target.value })} /></Field>
-        </div>
+        <SubjectGradeFields subject={f.subject} gradeLevel={f.gradeLevel} onChange={(p) => setF((v) => ({ ...v, ...p }))} />
         <Field label={t('classes.schoolYear')}><input className="input" value={f.schoolYear || ''} onChange={(e) => setF({ ...f, schoolYear: e.target.value })} /></Field>
         <Field label={t('common.description')}><textarea className="textarea" value={f.description || ''} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
         <Field label={t('classes.color')}>
@@ -56,7 +54,7 @@ export function ClassForm({ initial = {}, onSaved, onClose, open }) {
       </div>
       <div className="modal-foot">
         <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-        <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.name?.trim()}>{t('common.save')}</AsyncButton>
+        <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.name?.trim() || !f.subject}>{t('common.save')}</AsyncButton>
       </div>
     </Modal>
   );

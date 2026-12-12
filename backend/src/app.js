@@ -8,6 +8,8 @@ import { config } from './config.js';
 import { authRequired, requireSystemAdmin, workspaceContext } from './middleware/auth.js';
 import adminRoutes from './modules/admin.js';
 import { errorHandler, notFound } from './lib/http.js';
+import { listSubjects } from './lib/subjects.js';
+import { query as dbQuery } from './db/pool.js';
 import authRoutes from './modules/auth.js';
 import workspaceRoutes from './modules/workspaces.js';
 import classRoutes from './modules/classes.js';
@@ -69,6 +71,8 @@ export function createApp() {
 
   // Không cần workspace
   app.use('/api/auth', authRoutes);
+  // Danh mục môn học chuẩn (GDPT 2018) cho các ô chọn môn
+  app.get('/api/subjects', authRequired, async (_req, res) => res.json(await listSubjects({ query: dbQuery })));
   app.use('/api/workspaces', authRequired, workspaceRoutes);
   app.use('/api/notifications', authRequired, notificationsRouter);
   app.use('/api/student', authRequired, studentPortalRoutes);

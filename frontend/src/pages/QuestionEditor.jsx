@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, X } from 'lucide-react';
 import { Badge, Field } from '../ui.jsx';
+import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 
 export const QTYPES = ['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay'];
 const LETTERS = 'ABCDEFGHIJ';
@@ -149,10 +150,7 @@ export function QuestionEditor({ value: f, onChange, compact }) {
         </Field>
       </div>
       {!compact && (
-        <div className="grid-2">
-          <Field label={t('common.subject')}><input className="input" value={f.subject} onChange={(e) => set({ subject: e.target.value })} /></Field>
-          <Field label={t('common.gradeLevel')}><input className="input" value={f.gradeLevel} onChange={(e) => set({ gradeLevel: e.target.value })} /></Field>
-        </div>
+        <SubjectGradeFields subject={f.subject} gradeLevel={f.gradeLevel} onChange={set} subjectRequired={false} />
       )}
       {!compact && <Field label={t('questions.topic')}><input className="input" value={f.topic} onChange={(e) => set({ topic: e.target.value })} /></Field>}
       <Field label={t('questions.explanation')}>

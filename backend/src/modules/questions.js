@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
+import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 
 const router = Router();
 
@@ -18,6 +19,7 @@ export const questionSchema = z
     rubric: z.string().max(5000).nullish(),
     points: z.number().positive().max(100).default(1),
     subject: z.string().trim().max(100).nullish(),
+    subjectId: z.string().uuid().nullish(),
     gradeLevel: z.string().trim().max(50).nullish(),
     topic: z.string().trim().max(200).nullish(),
     difficulty: z.enum(['recognition', 'comprehension', 'application_low', 'application_high']).default('comprehension'),
@@ -53,12 +55,27 @@ function normalizeForSave(d) {
 }
 
 /** Tạo câu hỏi + phiên bản 1. Dùng chung cho tạo đơn lẻ, tạo hàng loạt, sao chép. */
+/**
+ * Môn/khối của câu hỏi: câu mới phải chọn môn trong danh mục (không bắt buộc chọn);
+ * khi sao chép (lenient) thì giữ nguyên dữ liệu cũ nếu không ghép được vào danh mục.
+ */
+export async function questionSubject(db, d, { lenient = false } = {}) {
+  if (lenient) {
+    const s = await resolveSubject(db, { subjectId: d.subjectId, subject: d.subject }).catch(() => null);
+    return { subject: s?.name ?? d.subject ?? null, subjectId: s?.id ?? null, gradeLevel: d.gradeLevel ?? null };
+  }
+  const gradeLevel = normalizeGrade(d.gradeLevel);
+  const s = await resolveSubject(db, { subjectId: d.subjectId, subject: d.subject, gradeLevel });
+  return { subject: s?.name ?? null, subjectId: s?.id ?? null, gradeLevel };
+}
+
 export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null) {
   const d = normalizeForSave(raw);
+  const sub = await questionSubject(db, d, { lenient: !!sourceQuestionId });
   const { rows } = await db.query(
-    `INSERT INTO questions(workspace_id, type, subject, grade_level, topic, difficulty, tags, source_question_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [wsId, d.type, d.subject ?? null, d.gradeLevel ?? null, d.topic ?? null, d.difficulty, d.tags || [], sourceQuestionId, userId],
+    `INSERT INTO questions(workspace_id, type, subject, grade_level, topic, difficulty, tags, source_question_id, created_by, subject_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [wsId, d.type, sub.subject, sub.gradeLevel, d.topic ?? null, d.difficulty, d.tags || [], sourceQuestionId, userId, sub.subjectId],
   );
   const v = await db.query(
     `INSERT INTO question_versions(question_id, version, content, options, correct_answer, explanation, rubric, default_points, created_by)
@@ -90,6 +107,7 @@ router.get('/', async (req, res) => {
     where.push(`(qv.content ILIKE $${params.length} OR q.topic ILIKE $${params.length})`);
   }
   if (type) add('q.type = ?', type);
+  if (req.query.subjectId) add('q.subject_id = ?', req.query.subjectId);
   if (subject) add('q.subject ILIKE ?', subject);
   if (gradeLevel) add('q.grade_level = ?', gradeLevel);
   if (topic) add('q.topic ILIKE ?', `%${topic}%`);
@@ -143,6 +161,7 @@ router.put('/:id', requirePerm('question.manage'), async (req, res) => {
   const old = await getQuestion(req, req.params.id);
   const d = normalizeForSave(validate(questionSchema, req.body));
   if (d.type !== old.type) throw badRequest('CANNOT_CHANGE_TYPE');
+  const sub = await questionSubject({ query }, d);
   const result = await tx(async (c) => {
     const next = old.current_version + 1;
     const v = await c.query(
@@ -151,8 +170,8 @@ router.put('/:id', requirePerm('question.manage'), async (req, res) => {
       [old.id, next, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, req.user.id],
     );
     await c.query(
-      `UPDATE questions SET current_version = $2, subject = $3, grade_level = $4, topic = $5, difficulty = $6, tags = $7, updated_at = now() WHERE id = $1`,
-      [old.id, next, d.subject ?? null, d.gradeLevel ?? null, d.topic ?? null, d.difficulty, d.tags || []],
+      `UPDATE questions SET current_version = $2, subject = $3, grade_level = $4, topic = $5, difficulty = $6, tags = $7, subject_id = $8, updated_at = now() WHERE id = $1`,
+      [old.id, next, sub.subject, sub.gradeLevel, d.topic ?? null, d.difficulty, d.tags || [], sub.subjectId],
     );
     // Cập nhật sang phiên bản mới cho các đề còn NHÁP và chưa được giao
     const upd = await c.query(

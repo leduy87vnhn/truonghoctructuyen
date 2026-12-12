@@ -55,6 +55,7 @@ export default function AIExamGenerator() {
   const clearImportedMatrix = () => { setMatrixRequirements([]); setMatrixWarnings([]); setMatrixTotalScore(null); setMatrixFile(''); setMatrixSourceText(''); setMatrixPreview([]); };
   const missing = [
     !status.data?.enabled && 'chức năng AI chưa được bật',
+    !info.subject && 'chọn "Môn học" (mục 1)',
     topic.trim().length < 2 && 'nhập "Chủ đề / phạm vi kiến thức" (mục 2)',
     qCount < 1 && 'cơ cấu đề cần ít nhất 1 câu',
     qCount > 40 && 'cơ cấu đề tối đa 40 câu',
