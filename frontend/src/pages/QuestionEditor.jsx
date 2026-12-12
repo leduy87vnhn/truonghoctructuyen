@@ -177,7 +177,6 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
             <Badge tone="primary">{t(`qtype.${q.type}`)}</Badge>
             {q.difficulty && <Badge tone={{ easy: 'green', medium: 'yellow', hard: 'red' }[q.difficulty]}>{t(`difficulty.${q.difficulty}`)}</Badge>}
             {points != null && <Badge tone="orange">{t('questions.nPoints', { n: points })}</Badge>}
-            {q.topic && <Badge>{q.topic}</Badge>}
           </div>
         </div>
       </div>

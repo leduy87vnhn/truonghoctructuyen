@@ -277,23 +277,25 @@ export default function ExamBuilder() {
         </div>
       )}
 
-      <div className="sticky-bottom row between no-print">
-        <button className="btn" disabled={idx === 0} onClick={() => goStep(STEPS[idx - 1])}>{t('common.back')}</button>
-        <span className="xs muted">{dirty ? t('attendance.unsaved') : ''}</span>
-        {idx < STEPS.length - 1 ? (
+      {idx < STEPS.length - 1 ? (
+        <div className="sticky-bottom row between no-print">
+          <button className="btn" disabled={idx === 0} onClick={() => goStep(STEPS[idx - 1])}>{t('common.back')}</button>
+          <span className="xs muted">{dirty ? t('attendance.unsaved') : ''}</span>
           <AsyncButton className="btn btn-primary" onClick={() => goStep(STEPS[idx + 1])}>{t('common.continue')}</AsyncButton>
-        ) : (
-          <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
-            {can('exam.manage') && (
-              <>
-                <AsyncButton className="btn btn-soft" onClick={() => exportPaper('pdf')} disabled={!items.length}><FileDown size={16} /> {t('exams.downloadPdf')}</AsyncButton>
-                <AsyncButton className="btn btn-soft" onClick={() => exportPaper('docx')} disabled={!items.length}><FileText size={16} /> {t('exams.downloadDocx')}</AsyncButton>
-              </>
-            )}
-            <AsyncButton className="btn btn-primary" onClick={async () => (await saveAll()) && toast.success(t('common.saved'))} disabled={readOnly}>{t('common.save')}</AsyncButton>
-          </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="sticky-bottom exam-actions no-print">
+          <button className="btn btn-sm" onClick={() => goStep(STEPS[idx - 1])}>{t('common.back')}</button>
+          <span className="grow" />
+          {can('exam.manage') && (
+            <>
+              <AsyncButton className="btn btn-soft btn-sm" onClick={() => exportPaper('pdf')} disabled={!items.length}><FileDown size={15} /> {t('exams.downloadPdf')}</AsyncButton>
+              <AsyncButton className="btn btn-soft btn-sm" onClick={() => exportPaper('docx')} disabled={!items.length}><FileText size={15} /> {t('exams.downloadDocx')}</AsyncButton>
+            </>
+          )}
+          <AsyncButton className="btn btn-primary btn-sm" title={dirty ? t('attendance.unsaved') : undefined} onClick={async () => (await saveAll()) && toast.success(t('common.saved'))} disabled={readOnly}>{t('common.save')}{dirty ? ' •' : ''}</AsyncButton>
+        </div>
+      )}
       <AssignModal open={assignOpen} examId={id} onClose={() => setAssignOpen(false)} onDone={() => { setAssignOpen(false); nav('/assignments'); }} />
     </div>
   );

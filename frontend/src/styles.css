@@ -414,6 +414,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .att-btn.on.absent { background: var(--red); border-color: var(--red); color: #fff; }
 .att-btn.on.late { background: var(--yellow); border-color: var(--yellow); color: #fff; }
 .att-btn.on.excused { background: var(--sky); border-color: var(--sky); color: #fff; }
+.exam-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; }
+.exam-actions .btn { padding: 0 10px; font-size: 0.8rem; gap: 5px; }
+@media (max-width: 360px) { .exam-actions .btn { padding: 0 8px; font-size: 0.75rem; } .exam-actions .btn svg { display: none; } }
 .sticky-bottom {
   position: sticky; bottom: calc(var(--bottomnav-h) + 8px + env(safe-area-inset-bottom)); z-index: 20;
   background: var(--surface); border-radius: 16px; box-shadow: var(--shadow-lg); padding: 10px; border: 1px solid var(--border);
@@ -434,6 +437,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--gradient); color: #fff; display: grid; place-items: center;
   box-shadow: 0 8px 24px rgba(91, 91, 246, 0.45); cursor: pointer; font-weight: bold;
 }
+/* Trang có thanh nút dính ở đáy: đẩy nút trợ lý lên trên để không che nút */
+body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(safe-area-inset-bottom)); }
 .wa-fab:hover { transform: scale(1.05); }
 .wa-fab:active { transform: scale(0.95); }
 
