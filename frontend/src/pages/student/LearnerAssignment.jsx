@@ -109,7 +109,7 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
     if (!(await confirm({ title: 'Nộp bài', message }))) return;
     try {
       const r = await api.post(submitUrl, { answers: list, fileIds: photos.map((p) => p.id) });
-      toast.success(r.status === 'graded' ? `Đã nộp. Điểm: ${fmtScore(r.final_score)}/${fmtScore(r.max_score)}` : 'Đã nộp bài.');
+      toast.success('Đã nộp bài. Điểm sẽ có sau khi giáo viên chấm.');
       item.reload();
     } catch (e) { toast.error(errText(e)); }
   };

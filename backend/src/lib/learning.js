@@ -304,3 +304,28 @@ export function autoScoreQuestion(q, answerContent) {
 export function assertTermAvailable(term) {
   if (!term) throw badRequest('ACADEMIC_TERM_REQUIRED', 'Quản trị viên chưa tạo năm học / học kỳ hiện hành');
 }
+
+/**
+ * Điểm trung bình (thang của chính sách điểm, mặc định 10) của học sinh trong lớp, theo bảng điểm v2:
+ * trung bình có trọng số (TX/GK/CK) của các cột điểm đã có điểm. Trả về Map(enrollmentId → điểm TB).
+ * termId null = mọi học kỳ.
+ */
+export async function enrollmentAverages(db, { classId, termId = null, enrollmentIds = null }) {
+  const { rows } = await db.query(
+    `SELECT g.enrollment_id,
+            round((sum(g.score / a.max_score * t.weight) / NULLIF(sum(t.weight), 0) * max(COALESCE(v.scale, 10)))::numeric, 2) AS average,
+            count(*)::int AS graded_count
+       FROM student_grades g
+       JOIN assessments a ON a.id = g.assessment_id
+       JOIN assessment_types t ON t.id = a.type_id
+       JOIN subject_classes sc ON sc.id = a.subject_class_id
+       LEFT JOIN grading_policies p ON p.subject_class_id = a.subject_class_id AND p.term_id = a.term_id
+       LEFT JOIN grading_policy_versions v ON v.id = p.active_version_id
+      WHERE sc.physical_class_id = $1 AND ($2::uuid IS NULL OR a.term_id = $2)
+        AND ($3::uuid[] IS NULL OR g.enrollment_id = ANY($3::uuid[]))
+        AND g.state = 'SCORED' AND g.score IS NOT NULL AND a.max_score > 0
+      GROUP BY g.enrollment_id`,
+    [classId, termId, enrollmentIds],
+  );
+  return new Map(rows.map((r) => [r.enrollment_id, { average: r.average == null ? null : Number(r.average), graded_count: r.graded_count }]));
+}

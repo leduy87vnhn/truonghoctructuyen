@@ -8,7 +8,7 @@ import { classScope, getAccessibleClass } from '../lib/access.js';
 import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
 import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
-import { ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
+import { enrollmentAverages, ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
 import { findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
@@ -277,7 +277,7 @@ router.delete('/:id/teachers/:userId', requirePerm('class.manage_all'), async (r
 router.get('/:id/students', async (req, res) => {
   const cls = await getAccessibleClass(req, req.params.id);
   const { rows } = await query(
-    `SELECT s.*, (s.user_id IS NOT NULL) AS has_account, e.enrolled_at,
+    `SELECT s.*, (s.user_id IS NOT NULL) AS has_account, e.enrolled_at, e.id AS enrollment_id,
             (SELECT round(sum(g.score / gi.max_score * 10 * gi.weight) / NULLIF(sum(gi.weight),0), 2)
                FROM grades g JOIN grade_items gi ON gi.id = g.grade_item_id
               WHERE gi.class_id = $1 AND g.student_id = s.id AND g.score IS NOT NULL) AS average,
@@ -287,6 +287,12 @@ router.get('/:id/students', async (req, res) => {
       ORDER BY s.full_name`,
     [cls.id],
   );
+  // Điểm TB theo bảng điểm v2 (điểm các bài giáo viên đã chấm), ưu tiên hơn sổ điểm cũ
+  const avgs = await enrollmentAverages({ query }, { classId: cls.id });
+  for (const r of rows) {
+    const v2 = avgs.get(r.enrollment_id);
+    if (v2?.average != null) r.average = v2.average;
+  }
   res.json(rows);
 });
 

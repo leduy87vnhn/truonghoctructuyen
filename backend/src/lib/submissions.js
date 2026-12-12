@@ -89,7 +89,7 @@ export async function versionDetail(db, version) {
   };
 }
 
-/** Kết quả học sinh/phụ huynh được xem: chỉ khi giáo viên đã chốt điểm (hoặc bài tự chấm hoàn toàn). */
+/** Kết quả học sinh/phụ huynh được xem: chỉ khi giáo viên đã chấm điểm. */
 export async function learnerResult(db, sub) {
   if (sub.status !== 'graded') return null;
   const version = await latestVersion(db, sub.id);
@@ -103,19 +103,21 @@ export async function learnerResult(db, sub) {
 }
 
 /**
- * Nộp một revision mới. Tự chấm các câu khách quan; nếu mọi câu đều tự chấm được
- * thì chốt điểm luôn (lên bảng điểm + thông báo).
+ * Nộp một revision mới (học sinh, phụ huynh nộp thay, hoặc giáo viên nạp bài thay học sinh).
+ * Câu khách quan được TÍNH SẴN điểm để giáo viên xem, nhưng KHÔNG tự chốt:
+ * điểm chỉ thành chính thức khi giáo viên bấm "Chấm điểm".
+ * asTeacher: giáo viên nạp bài (đã kiểm tra quyền ở route) — được nạp cả khi bài đã đóng hoặc quá hạn.
  */
-export async function submitRevision(db, { submissionId, user, answers = [], fileIds = [], assignmentVersionId = null }) {
+export async function submitRevision(db, { submissionId, user, answers = [], fileIds = [], assignmentVersionId = null, asTeacher = false }) {
   const sub = await loadSubmission(db, submissionId, { lock: true });
-  const role = await assertCanSubmit(db, sub, user);
-  if (sub.assignment_status !== 'PUBLISHED') throw conflict('ASSIGNMENT_CLOSED');
+  const role = asTeacher ? 'teacher' : await assertCanSubmit(db, sub, user);
+  if (asTeacher ? !['PUBLISHED', 'CLOSED'].includes(sub.assignment_status) : sub.assignment_status !== 'PUBLISHED') throw conflict('ASSIGNMENT_CLOSED');
   if (assignmentVersionId && assignmentVersionId !== sub.assigned_version_id) throw badRequest('VERSION_INVALID');
   if (sub.status === 'ai_processing') throw conflict('AI_IN_PROGRESS');
   if (sub.status === 'graded') throw conflict('ALREADY_GRADED');
   const due = sub.due_override || sub.due_at;
   const late = Boolean(due && new Date() > new Date(due));
-  if (late && sub.late_policy === 'BLOCK') throw conflict('DUE_PASSED');
+  if (late && sub.late_policy === 'BLOCK' && !asTeacher) throw conflict('DUE_PASSED');
   const questions = await versionQuestions(db, sub.assigned_version_id);
   const qids = new Set(questions.map((q) => q.id));
   const given = new Map();
@@ -163,17 +165,15 @@ export async function submitRevision(db, { submissionId, user, answers = [], fil
     [sub.id, revision, late, round2(autoScore), round2(maxScore)],
   );
   await db.query(`UPDATE assignment_recipients SET status = 'SUBMITTED', row_version = row_version + 1 WHERE id = $1`, [sub.recipient_id]);
-  let graded = null;
-  if (!needsManual && questions.length) {
-    graded = await finalizeGrade(db, { submissionId: sub.id, scores: [], userId: null, source: 'auto', comment: null, notifyTitlePrefix: 'Đã có điểm' });
+  if (role !== 'teacher') {
+    await notifyClassTeachers(db, {
+      classId: sub.class_id, workspaceId: sub.workspace_id, type: 'submission',
+      title: `${sub.student_name} đã nộp "${sub.assignment_title}"`,
+      body: `${role === 'parent' ? 'Phụ huynh nộp thay' : 'Học sinh nộp'} · lần ${revision}${fileIds.length ? ` · ${fileIds.length} ảnh` : ''}${late ? ' · nộp muộn' : ''}${!needsManual && questions.length ? ' · trắc nghiệm đã tính sẵn điểm, chờ chấm' : ''}`,
+      link: `/grading/submissions/${sub.id}`,
+    });
   }
-  await notifyClassTeachers(db, {
-    classId: sub.class_id, workspaceId: sub.workspace_id, type: 'submission',
-    title: `${sub.student_name} đã nộp "${sub.assignment_title}"`,
-    body: `${role === 'parent' ? 'Phụ huynh nộp thay' : 'Học sinh nộp'} · lần ${revision}${fileIds.length ? ` · ${fileIds.length} ảnh` : ''}${late ? ' · nộp muộn' : ''}`,
-    link: `/grading/submissions/${sub.id}`,
-  });
-  return { ...version, status: graded ? 'graded' : 'submitted', auto_score: round2(autoScore), max_score: round2(maxScore), final_score: graded?.final_score ?? null };
+  return { ...version, status: 'submitted', auto_score: round2(autoScore), max_score: round2(maxScore), final_score: null };
 }
 
 /**
@@ -291,4 +291,34 @@ export async function aiGradeSubmission(db, { submissionId, route, locale = 'vi'
     await db.query(`UPDATE submissions SET status = 'submitted', ai_error = $2 WHERE id = $1`, [sub.id, String(err.code || err.message).slice(0, 300)]);
     throw err;
   }
+}
+
+/**
+ * Lưu điểm giáo viên nhập cho từng câu nhưng CHƯA chốt (học sinh chưa thấy, chưa lên bảng điểm).
+ * Dùng khi giáo viên chấm dần từng bài rồi bấm "Chấm điểm" hàng loạt.
+ */
+export async function saveDraftScores(db, { submissionId, scores = [], userId, comment, expectedRevision = null }) {
+  const sub = await loadSubmission(db, submissionId, { lock: true });
+  if (!Number(sub.current_revision)) throw badRequest('NOT_SUBMITTED');
+  if (sub.status === 'graded') throw conflict('ALREADY_GRADED');
+  if (sub.status === 'ai_processing') throw conflict('AI_IN_PROGRESS');
+  if (expectedRevision != null && Number(expectedRevision) !== Number(sub.current_revision)) throw conflict('SUBMISSION_REVISION_STALE');
+  const version = await latestVersion(db, sub.id);
+  const questions = new Map((await versionQuestions(db, sub.assigned_version_id)).map((q) => [q.id, q]));
+  const existing = await latestQuestionScores(db, version.id);
+  let saved = 0;
+  for (const g of scores) {
+    const q = questions.get(g.questionId);
+    if (!q) throw badRequest('QUESTION_INVALID');
+    if (g.score > Number(q.max_points || 0)) throw badRequest('SCORE_TOO_HIGH', `Question ${q.ordinal}: score exceeds ${q.max_points}`);
+    const prev = existing[q.id]?.teacher;
+    if (prev && prev.score === Number(g.score) && (prev.feedback || null) === (g.feedback || null)) continue;
+    await db.query(
+      `INSERT INTO submission_question_scores(submission_version_id, question_id, source, score, max_score, feedback, created_by) VALUES ($1,$2,'teacher',$3,$4,$5,$6)`,
+      [version.id, q.id, Number(g.score), q.max_points, g.feedback ?? null, userId],
+    );
+    saved += 1;
+  }
+  if (comment !== undefined) await db.query(`UPDATE submissions SET teacher_comment = $2 WHERE id = $1`, [sub.id, comment || null]);
+  return { saved };
 }

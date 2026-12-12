@@ -70,6 +70,20 @@ export default function GradeSubmissionV2() {
     } catch (e) { toast.error(errText(e)); }
   };
 
+  // Lưu điểm đã nhập nhưng CHƯA chốt: giáo viên chốt sau bằng nút "Chấm điểm" ở danh sách bài nộp.
+  const saveDraft = async () => {
+    try {
+      const r = await api.put(`/v1/submissions/${id}/scores`, {
+        scores: d.questions.filter((q) => scores[q.id]?.score !== '' && scores[q.id]?.score != null && !(q.scores.auto && !q.scores.teacher && Number(scores[q.id].score) === q.scores.auto.score && (scores[q.id].feedback || '') === (q.scores.auto.feedback || '')))
+          .map((q) => ({ questionId: q.id, score: Number(scores[q.id].score), feedback: scores[q.id].feedback || null })),
+        comment: comment || null,
+        expectedRevision: Number(s.current_revision),
+      });
+      toast.success(`Đã lưu điểm${r.saved ? ` ${r.saved} câu` : ''} (chưa chốt). Chọn bài ở danh sách và bấm "Chấm điểm" để ghi nhận.`);
+      if (d.next_id) nav(`/grading/submissions/${d.next_id}`); else data.reload();
+    } catch (e) { toast.error(errText(e)); }
+  };
+
   return (
     <div className="stack" style={{ maxWidth: 960 }}>
       <PageHead
@@ -123,7 +137,12 @@ export default function GradeSubmissionV2() {
         <Field label="Nhận xét chung"><textarea className="textarea" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
         {over && <div className="form-error">Câu {d.questions.indexOf(over) + 1}: điểm vượt quá {fmtScore(over.max_points)}.</div>}
       </div>
-      <div className="sticky-bottom">
+      <div className="sticky-bottom stack-sm">
+        {s.status !== 'graded' && (
+          <AsyncButton className="btn btn-soft btn-block" onClick={saveDraft} disabled={!!over || s.status === 'ai_processing'}>
+            Lưu điểm, chưa chốt{d.next_id ? ' và sang bài tiếp' : ''}
+          </AsyncButton>
+        )}
         <AsyncButton className="btn btn-primary btn-lg btn-block" onClick={save} disabled={missing > 0 || !!over || s.status === 'ai_processing'}>
           <Save size={18} /> {missing > 0 ? `Còn ${missing} câu chưa có điểm` : `Chốt điểm ${fmtScore(total)}/${fmtScore(max)}${d.next_id ? ' và sang bài tiếp' : ''}`}
         </AsyncButton>

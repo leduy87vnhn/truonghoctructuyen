@@ -169,7 +169,7 @@ export default {
     empty: 'Không có bài nào ở mục này', emptyDesc: 'Bài nộp của học sinh sẽ xuất hiện tại đây.', noneInTab: 'Không có bài nào.',
     capture: 'Chụp bài', methods: 'Các phương pháp chấm',
     methodCard: {
-      online: 'Chấm online', onlineDesc: 'Trắc nghiệm tự chấm, tự luận chấm trên màn hình',
+      online: 'Chấm online', onlineDesc: 'Trắc nghiệm tính sẵn điểm, tự luận chấm trên màn hình; giáo viên bấm Chấm điểm để ghi nhận',
       photo: 'Chụp bài giấy', photoDesc: 'Chụp ảnh bài làm bằng điện thoại cho từng học sinh',
       ai: 'AI gợi ý điểm', aiDesc: 'AI đọc bài (kể cả chữ viết tay) và đề xuất điểm theo barem',
       review: 'Giáo viên duyệt', reviewDesc: 'Điểm chính thức chỉ có sau khi giáo viên duyệt',

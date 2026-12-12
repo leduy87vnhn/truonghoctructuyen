@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { CheckCheck, ChevronRight, Image as ImageIcon, Plus, Save, Send, Sparkles } from 'lucide-react';
+import { Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, Save, Send, Sparkles, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, fmtScore, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
+import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, fmtScore, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 
 export const SUBMISSION_STATUS = {
   in_progress: { tone: 'gray', text: 'Chưa nộp' },
@@ -69,9 +69,59 @@ function DraftEditor({ assignment }) {
   </>;
 }
 
+/** Giáo viên nạp ảnh bài làm (bài làm trên giấy) thay cho một học sinh. */
+function TeacherUploadModal({ row, onClose, onDone }) {
+  const [files, setFiles] = useState([]);
+  const toast = useToast();
+  const errText = useErrorText();
+  useEffect(() => { setFiles([]); }, [row?.id]);
+  const previews = files.map((f) => URL.createObjectURL(f));
+  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [files]);
+  const upload = async () => {
+    const fd = new FormData();
+    for (const f of files) fd.append('images', f);
+    try {
+      await api.upload(`/v1/submissions/${row.id}/teacher-upload`, fd);
+      toast.success(`Đã nạp ${files.length} ảnh bài làm cho ${row.full_name}.`);
+      onDone();
+    } catch (e) { toast.error(errText(e)); }
+  };
+  return (
+    <Modal open={!!row} onClose={onClose} title={row ? `Nạp bài cho ${row.full_name}` : ''}>
+      {row && (
+        <div className="stack">
+          <p className="small muted">
+            Chụp hoặc chọn ảnh bài làm của học sinh (tối đa 10 ảnh). Bài được ghi nhận là <b>giáo viên nạp</b>
+            {Number(row.current_revision) > 0 ? ' và thay cho lần nộp trước' : ''}. Điểm chỉ được ghi khi bạn bấm <b>Chấm điểm</b>.
+          </p>
+          <label className="btn btn-soft btn-block">
+            <Camera size={16} /> {files.length ? 'Chọn lại ảnh' : 'Chụp / chọn ảnh bài làm'}
+            <input type="file" accept="image/*" multiple hidden onChange={(e) => setFiles([...e.target.files].slice(0, 10))} />
+          </label>
+          {files.length > 0 && (
+            <div className="row-wrap">
+              {previews.map((u, i) => <img key={u} src={u} alt={`Ảnh ${i + 1}`} style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)' }} />)}
+            </div>
+          )}
+          <div className="modal-foot">
+            <button className="btn" onClick={onClose}>Huỷ</button>
+            <AsyncButton className="btn btn-primary" onClick={upload} disabled={!files.length}><Upload size={16} /> Nạp {files.length || ''} ảnh</AsyncButton>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const SUBMITTER = { teacher: 'GV nạp', parent: 'PH nộp', student: 'HS nộp' };
+const gradable = (x) => Number(x.current_revision) > 0 && ['submitted', 'ai_suggested'].includes(x.status);
+
 export function AssignmentSubmissions({ assignmentId }) {
   const list = useApi(`/v1/assignments/${assignmentId}/submissions`);
   const [filter, setFilter] = useState('todo');
+  const [selected, setSelected] = useState(() => new Set());
+  const [uploadFor, setUploadFor] = useState(null);
+  const [result, setResult] = useState(null);
   const nav = useNavigate();
   const toast = useToast();
   const errText = useErrorText();
@@ -84,55 +134,127 @@ export function AssignmentSubmissions({ assignmentId }) {
     const t = setInterval(list.reload, 4000);
     return () => clearInterval(t);
   }, [processing]);
+  // Bỏ chọn các bài không còn chấm được (đã chấm, AI đang chấm…)
+  useEffect(() => {
+    setSelected((sel) => new Set([...sel].filter((id) => rows.some((x) => x.id === id && gradable(x)))));
+  }, [list.data]);
   if (list.loading && !list.data) return <Spinner />;
   if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
   const submitted = rows.filter((x) => Number(x.current_revision) > 0).length;
+  const pending = rows.filter(gradable);
   const shown = rows.filter((x) => (filter === 'todo' ? ['submitted', 'ai_suggested', 'ai_processing'].includes(x.status) : filter === 'graded' ? x.status === 'graded' : filter === 'missing' ? !Number(x.current_revision) : true));
+  const shownGradable = shown.filter(gradable);
+  const allChecked = shownGradable.length > 0 && shownGradable.every((x) => selected.has(x.id));
+  const toggle = (id) => setSelected((sel) => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setSelected((sel) => {
+    const n = new Set(sel);
+    for (const x of shownGradable) { if (allChecked) n.delete(x.id); else n.add(x.id); }
+    return n;
+  });
+
   const aiAll = async () => {
-    if (!(await confirm({ title: 'AI chấm tất cả', message: `AI sẽ đọc câu trả lời và ảnh bài làm của ${count('submitted')} bài đang chờ chấm, rồi đề xuất điểm. Bạn duyệt lại trước khi điểm thành chính thức.` }))) return;
+    if (!(await confirm({ title: 'AI chấm tất cả', message: `AI sẽ đọc câu trả lời và ảnh bài làm của ${count('submitted')} bài đang chờ chấm, rồi đề xuất điểm. Điểm chỉ được ghi khi bạn chọn bài và bấm "Chấm điểm".` }))) return;
     try { const r = await api.post(`/v1/assignments/${assignmentId}/ai-grade-all`); toast.success(`AI đang chấm ${r.queued} bài…`); list.reload(); } catch (e) { toast.error(errText(e)); }
   };
-  const approveAll = async () => {
-    if (!(await confirm({ title: 'Duyệt điểm AI', message: `Chốt điểm AI đề xuất cho ${count('ai_suggested')} bài. Điểm sẽ lên bảng điểm và học sinh, phụ huynh nhận thông báo.` }))) return;
-    try { const r = await api.post(`/v1/assignments/${assignmentId}/approve-ai`, {}); toast.success(`Đã duyệt ${r.approved} bài.`); list.reload(); } catch (e) { toast.error(errText(e)); }
+  const gradeSelected = async () => {
+    const n = selected.size;
+    if (!(await confirm({ title: 'Chấm điểm', message: `Ghi nhận điểm cho ${n} học sinh đã chọn. Điểm từng câu lấy theo thứ tự: điểm bạn đã nhập → điểm AI đề xuất → điểm trắc nghiệm tính sẵn. Điểm sẽ lên bảng điểm, tính lại điểm trung bình và học sinh, phụ huynh nhận thông báo.` }))) return;
+    try {
+      const r = await api.post(`/v1/assignments/${assignmentId}/grade-selected`, { submissionIds: [...selected] });
+      setSelected(new Set());
+      setResult(r);
+      if (!r.skipped.length) toast.success(`Đã chấm điểm ${r.graded} học sinh.`);
+      list.reload();
+    } catch (e) { toast.error(errText(e)); }
   };
+
   return (
     <div className="stack">
-      <div className="grid-4">
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
         {[['Đã nộp', `${submitted}/${rows.length}`], ['Chờ chấm', count('submitted')], ['AI đề xuất', count('ai_suggested') + processing], ['Đã chấm', count('graded')]].map(([l, v]) => (
-          <div className="card center" key={l}><div className="stat-val">{v}</div><div className="xs muted">{l}</div></div>
+          <div className="card center" key={l} style={{ padding: '10px 4px' }}><div className="stat-val">{v}</div><div className="xs muted">{l}</div></div>
         ))}
       </div>
       <div className="row-wrap">
-        <AsyncButton className="btn btn-gradient" onClick={aiAll} disabled={!count('submitted')}><Sparkles size={16} /> AI chấm tất cả ({count('submitted')})</AsyncButton>
-        <AsyncButton className="btn btn-primary" onClick={approveAll} disabled={!count('ai_suggested')}><CheckCheck size={16} /> Duyệt tất cả điểm AI ({count('ai_suggested')})</AsyncButton>
+        <AsyncButton className="btn btn-primary" onClick={gradeSelected} disabled={!selected.size}><CheckCheck size={16} /> Chấm điểm{selected.size ? ` (${selected.size})` : ''}</AsyncButton>
+        <AsyncButton className="btn btn-soft" onClick={aiAll} disabled={!count('submitted')}><Sparkles size={16} /> AI chấm tất cả ({count('submitted')})</AsyncButton>
         {processing > 0 && <span className="small muted row"><Spinner small /> AI đang chấm {processing} bài…</span>}
       </div>
-      <div className="tabs" style={{ alignSelf: 'flex-start' }}>
-        {[['todo', 'Cần chấm'], ['graded', 'Đã chấm'], ['missing', 'Chưa nộp'], ['all', 'Tất cả']].map(([k, l]) => <button key={k} className={`tab ${filter === k ? 'active' : ''}`} onClick={() => setFilter(k)}>{l}</button>)}
+      <p className="xs muted" style={{ marginTop: -6 }}>
+        Tick chọn các học sinh đã nộp bài (hoặc bạn đã nạp bài), rồi bấm <b>Chấm điểm</b> để ghi nhận điểm. Mở từng bài để xem ảnh, nhập điểm câu tự luận.
+        Học sinh chưa nộp: bấm <b>Nạp bài</b> để chụp bài làm trên giấy.
+      </p>
+      <div className="tabs" style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}>
+        {[['todo', 'Cần chấm'], ['graded', 'Đã chấm'], ['missing', 'Chưa nộp'], ['all', 'Tất cả']].map(([k, l]) => <button key={k} className={`tab ${filter === k ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setFilter(k)}>{l}</button>)}
       </div>
       {!shown.length ? <Empty title="Không có bài nào" /> : (
         <div className="card list">
+          {shownGradable.length > 0 && (
+            <label className="list-item" style={{ cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 20, height: 20, accentColor: 'var(--primary)', flex: 'none' }} checked={allChecked} onChange={toggleAll} />
+              <span className="small bold grow">Chọn tất cả bài chờ chấm ({shownGradable.length})</span>
+              {selected.size > 0 && <span className="xs muted">Đã chọn {selected.size}/{pending.length}</span>}
+            </label>
+          )}
           {shown.map((x) => {
             const st = SUBMISSION_STATUS[x.status] || SUBMISSION_STATUS.in_progress;
             const has = Number(x.current_revision) > 0;
+            const canPick = gradable(x);
+            const canUpload = x.id && x.status !== 'graded' && x.status !== 'ai_processing';
             return (
               <div className={`list-item ${has ? 'clickable' : ''}`} key={x.student_id} onClick={() => has && nav(`/grading/submissions/${x.id}`)}>
-                <div className="grow">
+                <span onClick={(e) => e.stopPropagation()} style={{ display: 'flex', width: 20 }}>
+                  {canPick && <input type="checkbox" style={{ width: 20, height: 20, accentColor: 'var(--primary)', flex: 'none' }} checked={selected.has(x.id)} onChange={() => toggle(x.id)} aria-label={`Chọn ${x.full_name}`} />}
+                </span>
+                <div className="grow" style={{ minWidth: 0 }}>
                   <div className="bold">{x.full_name} <span className="xs muted">{x.student_code}</span></div>
                   <div className="xs muted">
-                    {has ? `Nộp ${fmtDateTime(x.submitted_at)}${x.is_late ? ' · muộn' : ''}${x.submitted_by_type === 'parent' ? ' · phụ huynh nộp' : ''}` : 'Chưa nộp'}
+                    {has ? `${SUBMITTER[x.submitted_by_type] || 'Đã nộp'} ${fmtDateTime(x.submitted_at)}${x.is_late ? ' · muộn' : ''}` : 'Chưa nộp'}
                     {x.photo_count > 0 && <> · <ImageIcon size={12} /> {x.photo_count} ảnh</>}
+                    {has && x.status !== 'graded' && x.teacher_score_count > 0 && ' · đã nhập điểm'}
+                    {has && x.status === 'submitted' && x.auto_score != null && Number(x.max_score) > 0 && !x.photo_count && ` · trắc nghiệm ${fmtScore(x.auto_score)}/${fmtScore(x.max_score)}`}
                     {x.ai_error && <span style={{ color: 'var(--red)' }}> · Lỗi AI: {x.ai_error}</span>}
                   </div>
+                  {x.average != null && <div className="xs">Điểm TB: <b>{fmtScore(x.average)}</b> <span className="muted">({x.graded_count} cột điểm)</span></div>}
                 </div>
-                {x.status === 'graded' ? <b>{fmtScore(x.final_score)}/{fmtScore(x.max_score)}</b> : <Badge tone={st.tone}>{st.text}</Badge>}
+                {canUpload && (
+                  <button className="btn btn-sm btn-ghost" onClick={(e) => { e.stopPropagation(); setUploadFor(x); }} title="Giáo viên nạp ảnh bài làm thay học sinh" aria-label={has ? 'Nạp lại bài' : 'Nạp bài'}>
+                    <Camera size={15} /> <span className="label-wide">{has ? 'Nạp lại' : 'Nạp bài'}</span>
+                  </button>
+                )}
+                {x.status === 'graded' ? <b>{fmtScore(x.final_score)}/{fmtScore(x.max_score)}</b> : has ? <Badge tone={st.tone}>{st.text}</Badge> : null}
                 {has && <ChevronRight size={18} />}
               </div>
             );
           })}
         </div>
       )}
+      <TeacherUploadModal row={uploadFor} onClose={() => setUploadFor(null)} onDone={() => { setUploadFor(null); list.reload(); }} />
+      <Modal open={!!result} onClose={() => setResult(null)} title="Kết quả chấm điểm">
+        {result && (
+          <div className="stack-sm">
+            <p>Đã ghi nhận điểm cho <b>{result.graded}</b> học sinh.</p>
+            {result.results.length > 0 && (
+              <div className="card-flat list">
+                {result.results.map((g) => (
+                  <div className="list-item" key={g.id}>
+                    <span className="grow">{g.name}</span>
+                    <b>{fmtScore(g.final_score)}/{fmtScore(g.max_score)}</b>
+                    <span className="xs muted" style={{ minWidth: 70, textAlign: 'right' }}>TB {g.average != null ? fmtScore(g.average) : '—'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {result.skipped.length > 0 && <>
+              <p className="small" style={{ color: 'var(--red)' }}>Chưa chấm được {result.skipped.length} bài:</p>
+              <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+                {result.skipped.map((x) => <li key={x.id}><b>{x.name}</b>: {x.reason}</li>)}
+              </ul>
+            </>}
+            <div className="modal-foot"><button className="btn btn-primary" onClick={() => setResult(null)}>Đóng</button></div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

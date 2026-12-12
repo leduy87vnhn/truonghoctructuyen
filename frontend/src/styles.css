@@ -414,6 +414,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .att-btn.on.absent { background: var(--red); border-color: var(--red); color: #fff; }
 .att-btn.on.late { background: var(--yellow); border-color: var(--yellow); color: #fff; }
 .att-btn.on.excused { background: var(--sky); border-color: var(--sky); color: #fff; }
+@media (max-width: 600px) { .label-wide { display: none; } }
 .exam-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; }
 .exam-actions .btn { padding: 0 10px; font-size: 0.8rem; gap: 5px; }
 @media (max-width: 360px) { .exam-actions .btn { padding: 0 8px; font-size: 0.75rem; } .exam-actions .btn svg { display: none; } }

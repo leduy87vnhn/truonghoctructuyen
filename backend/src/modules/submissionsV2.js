@@ -7,7 +7,10 @@ import { badRequest, conflict, notFound, validate } from '../lib/http.js';
 import { requirePerm } from '../middleware/auth.js';
 import { getAccessibleClass } from '../lib/access.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
-import { aiGradeSubmission, finalizeGrade, latestQuestionScores, latestVersion, loadSubmission, versionDetail, versionQuestions } from '../lib/submissions.js';
+import { aiGradeSubmission, finalizeGrade, latestQuestionScores, latestVersion, loadSubmission, saveDraftScores, submitRevision, versionDetail, versionQuestions } from '../lib/submissions.js';
+import { saveFileAssets, uploadImages } from '../lib/uploads.js';
+import { enrollmentAverages } from '../lib/learning.js';
+import { audit } from '../lib/util.js';
 
 const r = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -62,7 +65,12 @@ r.get('/assignments/:id/submissions', async (req, res) => {
             (SELECT count(*)::int FROM submission_versions sv JOIN submission_attachments sa ON sa.submission_version_id = sv.id
               WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS photo_count,
             (SELECT u.account_type FROM submission_versions sv JOIN users u ON u.id = sv.submitted_by
-              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS submitted_by_type
+              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS submitted_by_type,
+            (SELECT u.full_name FROM submission_versions sv JOIN users u ON u.id = sv.submitted_by
+              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS submitted_by_name,
+            (SELECT count(*)::int FROM submission_versions sv JOIN submission_question_scores q ON q.submission_version_id = sv.id AND q.source = 'teacher'
+              WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS teacher_score_count,
+            ar.enrollment_id
        FROM assignment_recipients ar
        JOIN class_enrollments e ON e.id = ar.enrollment_id
        JOIN students st ON st.id = e.student_id
@@ -71,6 +79,12 @@ r.get('/assignments/:id/submissions', async (req, res) => {
       ORDER BY CASE s.status WHEN 'ai_suggested' THEN 0 WHEN 'submitted' THEN 1 WHEN 'ai_processing' THEN 2 WHEN 'graded' THEN 3 ELSE 4 END, st.full_name`,
     [a.id],
   );
+  // Điểm trung bình hiện tại của từng học sinh trong học kỳ của bài giao (tính lại sau mỗi lần chấm)
+  const avgs = await enrollmentAverages({ query }, { classId: a.physical_class_id, termId: a.term_id || null });
+  for (const row of rows) {
+    row.average = avgs.get(row.enrollment_id)?.average ?? null;
+    row.graded_count = avgs.get(row.enrollment_id)?.graded_count ?? 0;
+  }
   res.json({ assignment: { id: a.id, title: a.title, status: a.status, due_at: a.due_at, class_id: a.physical_class_id }, submissions: rows });
 });
 
@@ -126,6 +140,66 @@ r.put('/submissions/:id/grade', requirePerm('grade.update'), async (req, res) =>
     submissionId: req.params.id, scores: d.scores, userId: req.user.id, comment: d.comment, acceptAi: d.acceptAi, expectedRevision: d.expectedRevision ?? null,
   }));
   res.json(out);
+});
+
+// Lưu điểm từng câu (chưa chốt): học sinh chưa thấy, chưa lên bảng điểm. Chốt bằng "Chấm điểm".
+r.put('/submissions/:id/scores', requirePerm('grade.update'), async (req, res) => {
+  await ownedSubmission(req, req.params.id, { manage: true });
+  const d = validate(gradeSchema.omit({ acceptAi: true }), req.body);
+  const out = await tx((c) => saveDraftScores(c, {
+    submissionId: req.params.id, scores: d.scores, userId: req.user.id, comment: d.comment, expectedRevision: d.expectedRevision ?? null,
+  }));
+  res.json(out);
+});
+
+// Giáo viên nạp bài làm (ảnh chụp bài trên giấy) thay cho học sinh.
+r.post('/submissions/:id/teacher-upload', requirePerm('grade.update'), uploadImages.array('images', 10), async (req, res) => {
+  const sub = await ownedSubmission(req, req.params.id, { manage: true });
+  if (!req.files?.length) throw badRequest('FILE_REQUIRED', 'Chọn ít nhất 1 ảnh bài làm');
+  const out = await tx(async (c) => {
+    const files = await saveFileAssets(req.files, { workspaceId: sub.workspace_id, userId: req.user.id }, c);
+    const version = await submitRevision(c, { submissionId: sub.id, user: req.user, fileIds: files.map((f) => f.file_id), asTeacher: true });
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'submission.teacher_upload', entity: 'submission', entityId: sub.id, data: { photos: files.length, revision: version.revision } });
+    return version;
+  });
+  res.status(201).json(out);
+});
+
+// "Chấm điểm": chốt điểm cho các bài giáo viên đã chọn. Điểm từng câu lấy theo thứ tự:
+// giáo viên đã nhập > AI đề xuất > điểm trắc nghiệm tính sẵn. Bài còn câu chưa có điểm sẽ bị bỏ qua.
+r.post('/assignments/:id/grade-selected', requirePerm('grade.update'), async (req, res) => {
+  const a = await ownedAssignment(req, req.params.id, { manage: true });
+  const d = validate(z.object({ submissionIds: z.array(z.string().uuid()).min(1).max(2000) }), req.body || {});
+  const { rows } = await query(
+    `SELECT s.id, s.status, s.current_revision, st.full_name, ar.enrollment_id
+       FROM submissions s JOIN assignment_recipients ar ON ar.id = s.recipient_id
+       JOIN class_enrollments e ON e.id = ar.enrollment_id JOIN students st ON st.id = e.student_id
+      WHERE s.assignment_id = $1 AND s.id = ANY($2::uuid[]) ORDER BY st.full_name`,
+    [a.id, d.submissionIds],
+  );
+  const graded = [];
+  const skipped = [];
+  const REASON = {
+    MISSING_SCORES: 'còn câu chưa có điểm — mở bài để chấm tay hoặc dùng AI chấm',
+    NOT_SUBMITTED: 'chưa nộp bài', AI_IN_PROGRESS: 'AI đang chấm', ALREADY_GRADED: 'đã chấm trước đó',
+  };
+  for (const row of rows) {
+    if (!Number(row.current_revision)) { skipped.push({ id: row.id, name: row.full_name, reason: REASON.NOT_SUBMITTED }); continue; }
+    if (row.status === 'graded') { skipped.push({ id: row.id, name: row.full_name, reason: REASON.ALREADY_GRADED }); continue; }
+    try {
+      const out = await tx((c) => finalizeGrade(c, { submissionId: row.id, userId: req.user.id, acceptAi: true }));
+      graded.push({ id: row.id, name: row.full_name, enrollment_id: row.enrollment_id, ...out });
+    } catch (err) {
+      if (!err.status || err.status >= 500) throw err;
+      skipped.push({ id: row.id, name: row.full_name, reason: REASON[err.code] || err.message || err.code });
+    }
+  }
+  const avgs = graded.length
+    ? await enrollmentAverages({ query }, { classId: a.physical_class_id, termId: a.term_id || null, enrollmentIds: graded.map((g) => g.enrollment_id) })
+    : new Map();
+  for (const g of graded) g.average = avgs.get(g.enrollment_id)?.average ?? null;
+  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'assignment.grade_selected', entity: 'assignment', entityId: a.id, data: { graded: graded.length, skipped: skipped.length } });
+  res.json({ graded: graded.length, skipped, results: graded });
 });
 
 // Trừ 1 lượt AI theo loại bài (có ảnh → GRADE_VISION) rồi chấm; chấm lỗi thì hoàn lại lượt.
