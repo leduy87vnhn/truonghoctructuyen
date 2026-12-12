@@ -201,6 +201,7 @@ function TeacherSidebar() {
           <div className="side-label">{t('nav.systemAdmin')}</div>
           <L to="/admin/users" icon={UsersRound} label={t('nav.users')} />
           <L to="/admin/system" icon={ShieldCheck} label={t('nav.system')} />
+          <L to="/admin/exams" icon={ClipboardList} label="Kho đề hệ thống" />
         </>
       )}
       <div style={{ marginTop: 'auto' }}>
@@ -214,7 +215,7 @@ function TeacherSidebar() {
 
 function StudentSidebar() {
   const { t } = useTranslation();
-  const { isParent } = useAuth();
+  const { isParent, workspace, can } = useAuth();
   const L = ({ to, icon: Icon, label, end }) => (
     <NavLink to={to} end={end} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}>
       <Icon size={19} /> {label}
@@ -227,6 +228,14 @@ function StudentSidebar() {
       <L to="/s" end icon={ClipboardList} label={isParent ? t('parent.nav.children') : t('student.nav.assignments')} />
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
+      {isParent && workspace && can('exam.manage') && (
+        <>
+          {/* Phụ huynh tự soạn đề cho con ôn tập — không có giao bài / chấm bài */}
+          <div className="side-label">Soạn đề cho con</div>
+          <L to="/exams" icon={ClipboardList} label={t('nav.examBank')} />
+          <L to="/questions" icon={Library} label={t('nav.questionBank')} />
+        </>
+      )}
       <L to="/notifications" icon={Bell} label={t('nav.notifications')} />
       <div style={{ marginTop: 'auto' }}>
         <PlanLink />
@@ -277,7 +286,7 @@ export default function AppLayout({ student }) {
         { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin') },
       ]
     : [
-        ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }] : []),
+        ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }, { to: '/admin/exams', icon: ClipboardList, label: 'Kho đề hệ thống' }] : []),
         { to: '/workspaces', icon: Library, label: t('nav.workspaces') },
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];
@@ -285,6 +294,7 @@ export default function AppLayout({ student }) {
     { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments') },
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
+    ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams') }] : []),
     { to: '/notifications', icon: Bell, label: t('nav.notifications'), badge: unread },
     { to: '/settings', icon: User, label: t('nav.account') },
   ];

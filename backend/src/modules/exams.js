@@ -32,23 +32,101 @@ router.get('/', async (req, res) => {
     where += ` AND e.status = $${params.length}`;
   }
   if (req.query.q) {
-    params.push(`%${req.query.q}%`);
-    where += ` AND e.title ILIKE $${params.length}`;
+    // Tìm theo tên đề hoặc mã đề (DE-XXXXXX, có thể gõ thiếu "DE-" / khoảng trắng / chữ thường)
+    params.push(`%${req.query.q}%`, normalizeShareCode(req.query.q));
+    where += ` AND (e.title ILIKE $${params.length - 1} OR e.share_code = $${params.length})`;
   }
   if (req.query.mine === '1') {
     params.push(req.user.id);
     where += ` AND e.created_by = $${params.length}`;
   }
-  const { rows } = await query(
-    `SELECT e.*, u.full_name AS created_by_name,
+  const COLS = `e.*, u.full_name AS created_by_name,
             (SELECT count(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
-            (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points,
-            (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id) AS assignment_count
+            (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points`;
+  const { rows } = await query(
+    `SELECT ${COLS}, false AS saved,
+            (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id AND a.workspace_id = e.workspace_id) AS assignment_count
        FROM exams e LEFT JOIN users u ON u.id = e.created_by
       WHERE ${where} ORDER BY e.updated_at DESC LIMIT 300`,
     params,
   );
-  res.json(rows);
+  // Đề đã "Lưu" (của người khác, đã xuất bản): hiện cùng Kho đề, không sao chép.
+  let saved = [];
+  if (req.query.mine !== '1' && (!req.query.status || req.query.status === 'published')) {
+    const sp = [req.user.id, req.ws.id];
+    let sw = '';
+    if (req.query.q) { sp.push(`%${req.query.q}%`, normalizeShareCode(req.query.q)); sw = ` AND (e.title ILIKE $3 OR e.share_code = $4)`; }
+    saved = (await query(
+      `SELECT ${COLS}, true AS saved, b.created_at AS saved_at,
+              (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id AND a.workspace_id = $2) AS assignment_count
+         FROM exam_bookmarks b JOIN exams e ON e.id = b.exam_id LEFT JOIN users u ON u.id = e.created_by
+        WHERE b.user_id = $1 AND e.workspace_id <> $2 AND e.status = 'published'${sw}
+        ORDER BY b.created_at DESC LIMIT 300`,
+      sp,
+    )).rows;
+  }
+  res.json([...rows, ...saved]);
+});
+
+/** "de-ab 12cd" → "DE-AB12CD"; null nếu không giống mã đề. */
+export function normalizeShareCode(raw) {
+  const v = String(raw || '').toUpperCase().replace(/[\s-]/g, '');
+  const body = v.startsWith('DE') ? v.slice(2) : v;
+  return /^[A-Z0-9]{6}$/.test(body) ? `DE-${body}` : null;
+}
+
+/** Đề tra được bằng mã: đề của không gian hiện tại, hoặc đề ĐÃ XUẤT BẢN của bất kỳ ai. */
+async function sharedExamByCode(req, raw) {
+  const code = normalizeShareCode(raw);
+  if (!code) throw badRequest('SHARE_CODE_INVALID', 'Mã đề có dạng DE-XXXXXX');
+  const { rows } = await query(
+    `SELECT e.*, u.full_name AS created_by_name, w.name AS workspace_name,
+            (SELECT count(*)::int FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
+            (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points,
+            (SELECT count(*)::int FROM exams c WHERE c.source_exam_id = e.id) AS copy_count
+       FROM exams e LEFT JOIN users u ON u.id = e.created_by LEFT JOIN workspaces w ON w.id = e.workspace_id
+      WHERE e.share_code = $1 AND (e.workspace_id = $2 OR e.status = 'published')`,
+    [code, req.ws.id],
+  );
+  if (!rows[0]) throw notFound('SHARED_EXAM_NOT_FOUND', 'Không tìm thấy đề đã xuất bản với mã này');
+  return rows[0];
+}
+
+// Xem trước đề được chia sẻ bằng mã (chỉ giáo viên có quyền soạn đề).
+router.get('/shared/:code', requirePerm('exam.manage'), async (req, res) => {
+  const exam = await sharedExamByCode(req, req.params.code);
+  const questions = await loadExamQuestions({ query }, exam.id);
+  res.json({
+    exam: {
+      id: exam.id, share_code: exam.share_code, title: exam.title, subject: exam.subject, grade_level: exam.grade_level, kind: exam.kind,
+      description: exam.description, duration_minutes: exam.duration_minutes, status: exam.status, question_count: exam.question_count,
+      total_points: exam.total_points, copy_count: exam.copy_count, created_by_name: exam.created_by_name, updated_at: exam.updated_at,
+      mine: exam.workspace_id === req.ws.id,
+      saved: !!(await query(`SELECT 1 FROM exam_bookmarks WHERE user_id = $1 AND exam_id = $2`, [req.user.id, exam.id])).rows[0],
+    },
+    questions,
+  });
+});
+
+// "Lưu đề": đánh dấu đề (không sao chép) để hiện trong Kho đề của mình; bỏ lưu bất kỳ lúc nào.
+router.post('/shared/:code/save', requirePerm('exam.manage'), async (req, res) => {
+  const exam = await sharedExamByCode(req, req.params.code);
+  if (exam.workspace_id === req.ws.id) throw badRequest('EXAM_ALREADY_MINE', 'Đề này đã có trong kho của bạn');
+  await query(`INSERT INTO exam_bookmarks(user_id, exam_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [req.user.id, exam.id]);
+  res.status(201).json({ saved: true, exam_id: exam.id });
+});
+
+router.delete('/saved/:examId', async (req, res) => {
+  await query(`DELETE FROM exam_bookmarks WHERE user_id = $1 AND exam_id = $2`, [req.user.id, req.params.examId]);
+  res.json({ saved: false });
+});
+
+// Sao chép đề được chia sẻ về kho đề của không gian hiện tại (kèm câu hỏi vào ngân hàng câu hỏi).
+router.post('/shared/:code/copy', requirePerm('exam.manage', 'question.manage'), async (req, res) => {
+  const exam = await sharedExamByCode(req, req.params.code);
+  const copy = await tx((c) => copyExam(c, exam, req.ws.id, req.user.id, { copyQuestions: true }));
+  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'exam.copy_by_code', entity: 'exam', entityId: exam.id, data: { code: exam.share_code, newId: copy.id } });
+  res.status(201).json(copy);
 });
 
 router.post('/', requirePerm('exam.manage'), async (req, res) => {
@@ -181,7 +259,7 @@ router.post('/:id/publish', async (req, res) => {
   if (!n.rows[0].n) throw badRequest('EXAM_EMPTY');
   const needReview = req.ws.settings?.requireExamApproval && !req.can('exam.approve');
   const status = needReview ? 'pending_review' : 'published';
-  await query('UPDATE exams SET status = $2, updated_at = now() WHERE id = $1', [exam.id, status]);
+  await query(`UPDATE exams SET status = $2, published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END, updated_at = now() WHERE id = $1`, [exam.id, status]);
   if (needReview) {
     const { rows } = await query(
       `SELECT DISTINCT m.user_id FROM workspace_members m JOIN role_permissions rp ON rp.role_id = m.role_id
@@ -203,7 +281,7 @@ router.post('/:id/review', requirePerm('exam.approve'), async (req, res) => {
   const exam = await getExam(req, req.params.id);
   const { approve, note } = validate(z.object({ approve: z.boolean(), note: z.string().max(1000).nullish() }), req.body);
   const status = approve ? 'published' : 'draft';
-  await query('UPDATE exams SET status = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE id = $1', [exam.id, status, req.user.id]);
+  await query(`UPDATE exams SET status = $2, reviewed_by = $3, reviewed_at = now(), published_at = CASE WHEN $2 = 'published' THEN now() ELSE published_at END, updated_at = now() WHERE id = $1`, [exam.id, status, req.user.id]);
   await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: approve ? 'exam.approve' : 'exam.reject', entity: 'exam', entityId: exam.id, data: { note } });
   await notify(null, {
     userIds: [exam.created_by],
@@ -227,9 +305,9 @@ router.post('/:id/unpublish', async (req, res) => {
 /** Nhân bản đề (trong cùng hoặc sang workspace khác). */
 async function copyExam(c, exam, targetWsId, userId, { copyQuestions }) {
   const { rows } = await c.query(
-    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId],
+    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null],
   );
   const qs = await c.query(
     `SELECT eq.points, eq.position, qv.id AS version_id, qv.*, q.type, q.subject, q.grade_level, q.topic, q.difficulty, q.tags, q.id AS qid

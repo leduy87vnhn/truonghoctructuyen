@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
 import { badRequest, conflict, notFound, validate } from '../lib/http.js';
-import { classScope, getAccessibleAssignment, getAccessibleClass } from '../lib/access.js';
+import { assertOwnClass, classScope, getAccessibleAssignment, getAccessibleClass } from '../lib/access.js';
 import { notify } from '../lib/util.js';
 import { publishExamToClass } from '../lib/assignmentPublish.js';
 
@@ -53,12 +53,17 @@ const assignSchema = z.object({
 // Giao một đề cho một hoặc nhiều lớp
 router.post('/', requirePerm('assignment.manage'), async (req, res) => {
   const d = validate(assignSchema, req.body);
-  const ex = await query('SELECT * FROM exams WHERE id = $1 AND workspace_id = $2', [d.examId, req.ws.id]);
+  // Đề trong kho của không gian này, hoặc đề đã xuất bản mà người dùng đã "Lưu" (bài giao chụp lại nội dung đề).
+  const ex = await query(
+    `SELECT * FROM exams e WHERE e.id = $1
+        AND (e.workspace_id = $2 OR (e.status = 'published' AND EXISTS (SELECT 1 FROM exam_bookmarks b WHERE b.exam_id = e.id AND b.user_id = $3)))`,
+    [d.examId, req.ws.id, req.user.id],
+  );
   const exam = ex.rows[0];
   if (!exam) throw notFound('EXAM_NOT_FOUND');
   if (exam.status !== 'published') throw badRequest('EXAM_NOT_PUBLISHED');
   const classes = [];
-  for (const id of d.classIds) classes.push(await getAccessibleClass(req, id, { manage: true }));
+  for (const id of d.classIds) classes.push(assertOwnClass(req, await getAccessibleClass(req, id, { manage: true })));
   for (const cls of classes) {
     const enrollment = await query(
       `SELECT count(*)::int AS count FROM class_enrollments WHERE class_id = $1 AND status = 'active'`,

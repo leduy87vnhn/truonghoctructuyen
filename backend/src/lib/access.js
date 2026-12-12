@@ -39,3 +39,14 @@ export async function getAccessibleAssignment(req, assignmentId, opts = {}) {
   const cls = await getAccessibleClass(req, rows[0].class_id, opts);
   return { assignment: rows[0], cls };
 }
+
+/**
+ * Chỉ giao bài tập / bài kiểm tra cho lớp do chính mình tạo (chưa hỗ trợ chuyển giao lớp).
+ * Trả về lớp để dùng tiếp.
+ */
+export function assertOwnClass(req, cls) {
+  if (!cls || cls.created_by !== req.user.id) {
+    throw forbidden('CLASS_NOT_OWNED', `Bạn chỉ được giao bài cho lớp do mình tạo${cls?.name ? ` — lớp "${cls.name}" do người khác tạo` : ''}`);
+  }
+  return cls;
+}

@@ -7,7 +7,7 @@ import { useAuth } from '../auth.jsx';
 import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { emptyQuestion, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
 import { AIQuestionsModal } from './Questions.jsx';
-import { ExamInfoForm, examInfoPayload } from './Exams.jsx';
+import { ExamInfoForm, examInfoPayload, ShareCode } from './Exams.jsx';
 import AssignModal from './AssignModal.jsx';
 
 const STEPS = ['info', 'source', 'content', 'config', 'publish'];
@@ -180,7 +180,7 @@ export default function ExamBuilder() {
       <PageHead
         back="/exams"
         title={info.title || t('exams.untitled')}
-        sub={<span className="row-wrap"><ExamStatusBadge status={exam.status} /> {t('exams.nQuestions', { n: items.length })} · {t('questions.nPoints', { n: total })}</span>}
+        sub={<span className="row-wrap"><ExamStatusBadge status={exam.status} /> {t('exams.nQuestions', { n: items.length })} · {t('questions.nPoints', { n: total })} <ShareCode code={exam.share_code} /></span>}
         actions={<button className="btn btn-ghost btn-sm" onClick={() => window.print()}><Printer size={16} /> {t('exams.print')}</button>}
       />
       {exam.locked && (

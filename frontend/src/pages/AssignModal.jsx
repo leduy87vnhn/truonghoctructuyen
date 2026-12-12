@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api.js';
 import { AsyncButton, Field, fromLocalInput, Modal, Spinner, toLocalInput, useErrorText, useToast } from '../ui.jsx';
+import { useAuth } from '../auth.jsx';
 
 /**
  * Giao bài: chọn đề (nếu chưa có) + chọn lớp (nếu chưa có).
@@ -12,6 +13,7 @@ export default function AssignModal({ open, onClose, onDone, examId, classId }) 
   const toast = useToast();
   const errText = useErrorText();
   const [exams, setExams] = useState(null);
+  const { user } = useAuth();
   const [classes, setClasses] = useState(null);
   const [f, setF] = useState(null);
 
@@ -33,7 +35,8 @@ export default function AssignModal({ open, onClose, onDone, examId, classId }) 
       gradeWeight: 1,
     });
     if (!examId) api.get('/exams?status=published').then(setExams).catch(() => setExams([]));
-    if (!classId) api.get('/classes').then(setClasses).catch(() => setClasses([]));
+    // Chỉ giao bài cho lớp do chính mình tạo
+    if (!classId) api.get('/classes').then((list) => setClasses((list || []).filter((c) => c.created_by === user?.id))).catch(() => setClasses([]));
   }, [open, examId, classId]);
 
   const submit = async () => {

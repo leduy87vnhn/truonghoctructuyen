@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -1951,6 +1951,67 @@ ON CONFLICT (event_type) DO NOTHING;
 INSERT INTO schema_migrations(name) VALUES ('033_notification_channel_policies.sql');
 
 -- ---------------------------------------------------------------------
+-- Migration: 034_exam_share_code.sql
+-- ---------------------------------------------------------------------
+-- 034: Mỗi đề có một mã chia sẻ (bên cạnh id nội bộ), dạng DE-XXXXXX, không trùng trên toàn hệ thống.
+-- Giáo viên khác nhập mã trong Kho đề thi để xem và sao chép đề đã xuất bản.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS share_code text;
+
+CREATE OR REPLACE FUNCTION gen_exam_share_code() RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; -- bỏ 0/O, 1/I để dễ đọc
+  code text;
+BEGIN
+  LOOP
+    code := 'DE-';
+    FOR i IN 1..6 LOOP
+      code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
+    END LOOP;
+    EXIT WHEN NOT EXISTS (SELECT 1 FROM exams WHERE share_code = code);
+  END LOOP;
+  RETURN code;
+END $$;
+
+CREATE OR REPLACE FUNCTION exams_set_share_code() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.share_code IS NULL THEN NEW.share_code := gen_exam_share_code(); END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS exams_share_code ON exams;
+CREATE TRIGGER exams_share_code BEFORE INSERT ON exams FOR EACH ROW EXECUTE FUNCTION exams_set_share_code();
+
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT id FROM exams WHERE share_code IS NULL LOOP
+    UPDATE exams SET share_code = gen_exam_share_code() WHERE id = r.id;
+  END LOOP;
+END $$;
+
+ALTER TABLE exams ALTER COLUMN share_code SET NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS exams_share_code_unique ON exams(share_code);
+INSERT INTO schema_migrations(name) VALUES ('034_exam_share_code.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 035_exam_bookmarks.sql
+-- ---------------------------------------------------------------------
+-- 035: "Lưu đề" — đánh dấu đề đã xuất bản của người khác để hiện trong Kho đề của mình (không sao chép).
+--      Thời điểm xuất bản của đề (để quản trị lọc theo thời gian xuất bản).
+CREATE TABLE IF NOT EXISTS exam_bookmarks (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exam_id    uuid NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, exam_id)
+);
+CREATE INDEX IF NOT EXISTS exam_bookmarks_exam ON exam_bookmarks(exam_id);
+
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS published_at timestamptz;
+UPDATE exams SET published_at = COALESCE(reviewed_at, updated_at, created_at) WHERE status = 'published' AND published_at IS NULL;
+CREATE INDEX IF NOT EXISTS exams_published_at ON exams(published_at) WHERE status = 'published';
+INSERT INTO schema_migrations(name) VALUES ('035_exam_bookmarks.sql');
+
+-- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)
 -- ---------------------------------------------------------------------
 INSERT INTO permissions(key, description) VALUES ('workspace.manage', 'Cấu hình không gian / tổ chức') ON CONFLICT (key) DO UPDATE SET description = EXCLUDED.description;
@@ -1985,6 +2046,8 @@ INSERT INTO roles(workspace_id, key, name, is_system) VALUES (NULL, 'teacher', '
 INSERT INTO role_permissions(role_id, permission_key) SELECT r.id, p.key FROM roles r, permissions p WHERE r.key = 'teacher' AND r.workspace_id IS NULL AND p.key IN ('student.manage', 'attendance.manage', 'material.manage', 'question.manage', 'exam.manage', 'assignment.manage', 'grade.update', 'report.view', 'notification.manage', 'ai.use', 'content.share') ON CONFLICT DO NOTHING;
 INSERT INTO roles(workspace_id, key, name, is_system) VALUES (NULL, 'assistant', 'Trợ giảng', true) ON CONFLICT (key) WHERE workspace_id IS NULL DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO role_permissions(role_id, permission_key) SELECT r.id, p.key FROM roles r, permissions p WHERE r.key = 'assistant' AND r.workspace_id IS NULL AND p.key IN ('attendance.manage', 'grade.update', 'report.view') ON CONFLICT DO NOTHING;
+INSERT INTO roles(workspace_id, key, name, is_system) VALUES (NULL, 'parent_author', 'Phụ huynh soạn đề', true) ON CONFLICT (key) WHERE workspace_id IS NULL DO UPDATE SET name = EXCLUDED.name;
+INSERT INTO role_permissions(role_id, permission_key) SELECT r.id, p.key FROM roles r, permissions p WHERE r.key = 'parent_author' AND r.workspace_id IS NULL AND p.key IN ('question.manage', 'exam.manage', 'ai.use') ON CONFLICT DO NOTHING;
 INSERT INTO roles(workspace_id, key, name, is_system) VALUES (NULL, 'student', 'Học sinh', true) ON CONFLICT (key) WHERE workspace_id IS NULL DO UPDATE SET name = EXCLUDED.name;
 INSERT INTO role_permissions(role_id, permission_key) SELECT r.id, p.key FROM roles r, permissions p WHERE r.key = 'student' AND r.workspace_id IS NULL AND p.key IN ('portal.student') ON CONFLICT DO NOTHING;
 INSERT INTO roles(workspace_id, key, name, is_system) VALUES (NULL, 'parent', 'Phụ huynh', true) ON CONFLICT (key) WHERE workspace_id IS NULL DO UPDATE SET name = EXCLUDED.name;

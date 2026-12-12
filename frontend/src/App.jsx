@@ -40,6 +40,8 @@ import ParentClasses from './pages/parent/ParentClasses.jsx';
 import ParentAssignment from './pages/parent/ParentAssignment.jsx';
 import Identity from './pages/Identity.jsx';
 import Subscription from './pages/Subscription.jsx';
+import SharedExamView from './pages/SharedExamView.jsx';
+import AdminExams from './pages/admin/AdminExams.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -96,6 +98,16 @@ export default function App() {
           <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
           <Route path="/s/grades" element={isParent ? <ParentGrades /> : <StudentGrades />} />
           <Route path="/s/classes" element={isParent ? <ParentClasses /> : <StudentClasses />} />
+          {isParent && workspace && (
+            <>
+              {/* Phụ huynh tự soạn câu hỏi / đề cho con ôn tập (không giao bài vào lớp được) */}
+              <Route path="/questions" element={<Questions />} />
+              <Route path="/exams" element={<Exams />} />
+              <Route path="/exams/ai" element={<AIExamGenerator />} />
+              <Route path="/exams/shared/:code" element={<SharedExamView />} />
+              <Route path="/exams/:id" element={<ExamBuilder />} />
+            </>
+          )}
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/subscription" element={<Subscription />} />
@@ -122,6 +134,7 @@ export default function App() {
           <>
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/system" element={<AdminSystem />} />
+            <Route path="/admin/exams" element={<AdminExams />} />
           </>
         )}
         {workspace && (
@@ -138,6 +151,7 @@ export default function App() {
             <Route path="/questions" element={<Questions />} />
             <Route path="/exams" element={<Exams />} />
             <Route path="/exams/ai" element={<AIExamGenerator />} />
+            <Route path="/exams/shared/:code" element={<SharedExamView />} />
             <Route path="/exams/:id" element={<ExamBuilder />} />
             <Route path="/assignments" element={<Assignments />} />
             <Route path="/assignments/:id" element={<AssignmentDetail />} />

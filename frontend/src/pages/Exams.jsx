@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ClipboardList, Copy, FileStack, MoreVertical, Plus, Search, Send, Trash2, Wand2 } from 'lucide-react';
+import { Bookmark, BookmarkX, ClipboardList, Copy, Download, FileStack, Hash, MoreVertical, Plus, Search, Send, Share2, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
@@ -39,6 +39,80 @@ export const examInfoPayload = (f) => ({
 });
 
 const STATUSES = ['', 'draft', 'pending_review', 'published'];
+
+/** "de-ab 12cd" → "DE-AB12CD"; null nếu không giống mã đề. */
+export function shareCodeOf(raw) {
+  const v = String(raw || '').toUpperCase().replace(/[\s-]/g, '');
+  const body = v.startsWith('DE') ? v.slice(2) : v;
+  return /^[A-Z0-9]{6}$/.test(body) ? `DE-${body}` : null;
+}
+
+/** Mã đề kèm nút sao chép, để giáo viên gửi cho đồng nghiệp. */
+export function ShareCode({ code, compact }) {
+  const toast = useToast();
+  if (!code) return null;
+  const copy = async (ev) => {
+    ev.stopPropagation();
+    try { await navigator.clipboard.writeText(code); toast.success(`Đã sao chép mã đề ${code}`); } catch { toast.error(code); }
+  };
+  return (
+    <button type="button" className={`badge ${compact ? 'tone-gray' : 'tone-primary'}`} style={{ cursor: 'pointer', border: 0, fontFamily: 'ui-monospace, monospace', letterSpacing: 0.5 }} onClick={copy} title="Bấm để sao chép mã đề">
+      <Hash size={12} /> {code}
+    </button>
+  );
+}
+
+/** Đề của giáo viên khác tìm được bằng mã: xem trước và sao chép về kho của mình. */
+export function SharedExamCard({ code, onCopied, expanded }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const errText = useErrorText();
+  const { data, loading, error } = useApi(`/exams/shared/${encodeURIComponent(code)}`, [code]);
+  const [open, setOpen] = useState(!!expanded);
+  const [saved, setSaved] = useState(null);
+  if (loading) return <Spinner />;
+  if (error) return <Empty icon={ClipboardList} title={`Không tìm thấy đề ${code}`} desc="Mã đề không đúng, hoặc đề chưa được xuất bản nên chưa chia sẻ được." />;
+  const e = data.exam;
+  const copy = async () => {
+    try {
+      const r = await api.post(`/exams/shared/${encodeURIComponent(code)}/copy`);
+      toast.success('Đã sao chép đề vào kho của bạn (bản nháp).');
+      onCopied(r);
+    } catch (err) { toast.error(errText(err)); }
+  };
+  const isSaved = saved ?? e.saved;
+  const toggleSave = async () => {
+    try {
+      if (isSaved) { await api.del(`/exams/saved/${e.id}`); setSaved(false); toast.success('Đã bỏ lưu đề.'); }
+      else { await api.post(`/exams/shared/${encodeURIComponent(code)}/save`); setSaved(true); toast.success('Đã lưu đề — đề hiện trong Kho đề thi của bạn.'); }
+    } catch (err) { toast.error(errText(err)); }
+  };
+  return (
+    <div className="card stack-sm" style={{ borderColor: 'var(--primary)' }}>
+      <div className="row-wrap"><Share2 size={16} color="var(--primary)" /><b className="small">Đề được chia sẻ bằng mã</b><ShareCode code={e.share_code} /></div>
+      <div className="bold" style={{ fontSize: '1.05rem' }}>{e.title}</div>
+      <div className="small muted">{[e.subject, e.grade_level && `${t('common.grade')} ${e.grade_level}`, e.created_by_name && `Tác giả: ${e.created_by_name}`].filter(Boolean).join(' · ')}</div>
+      <div className="row-wrap">
+        <Badge tone="primary">{t(`exams.kind.${e.kind}`)}</Badge>
+        <Badge>{t('exams.nQuestions', { n: e.question_count })}</Badge>
+        <Badge tone="orange">{t('questions.nPoints', { n: e.total_points })}</Badge>
+        {e.duration_minutes && <Badge>{e.duration_minutes} phút</Badge>}
+        {e.copy_count > 0 && <Badge tone="green">{e.copy_count} lượt sao chép</Badge>}
+      </div>
+      {open && (
+        <ol className="small stack-sm" style={{ margin: 0, paddingLeft: 20 }}>
+          {data.questions.map((q) => <li key={q.id} className="pre-wrap">{q.content}</li>)}
+        </ol>
+      )}
+      <div className="row-wrap">
+        <button className="btn btn-soft btn-sm" onClick={() => setOpen(!open)}>{open ? 'Ẩn câu hỏi' : `Xem ${data.questions.length} câu hỏi`}</button>
+        {!e.mine && <AsyncButton className={`btn btn-sm ${isSaved ? 'btn-soft' : 'btn-primary'}`} onClick={toggleSave}><Bookmark size={15} /> {isSaved ? 'Đã lưu · Bỏ lưu' : 'Lưu đề'}</AsyncButton>}
+        {!e.mine && <AsyncButton className="btn btn-ghost btn-sm" onClick={copy} title="Tạo bản sao riêng để chỉnh sửa"><Download size={15} /> Sao chép để chỉnh sửa</AsyncButton>}
+        {e.mine && <span className="xs muted">Đề này đã có trong kho của bạn.</span>}
+      </div>
+    </div>
+  );
+}
 
 export default function Exams() {
   const { t } = useTranslation();
@@ -97,7 +171,7 @@ export default function Exams() {
       />
       <div className="chips">
         <button className="chip" onClick={() => nav('/questions')}><FileStack size={15} /> {t('nav.questionBank')}</button>
-        <button className="chip" onClick={() => nav('/assignments')}><Send size={15} /> {t('nav.assigned')}</button>
+        {can('assignment.manage') && <button className="chip" onClick={() => nav('/assignments')}><Send size={15} /> {t('nav.assigned')}</button>}
       </div>
       <form className="input-icon" onSubmit={(e) => { e.preventDefault(); setSearch(q); }}>
         <Search size={18} />
@@ -109,12 +183,14 @@ export default function Exams() {
         ))}
       </div>
 
-      {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 ? (
+      {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
+        <SharedExamCard code={shareCodeOf(search)} onCopied={(r) => nav(`/exams/${r.id}`)} />
+      ) : data.length === 0 ? (
         <Empty icon={ClipboardList} title={t('exams.empty')} desc={t('exams.emptyDesc')} />
       ) : (
         <div className="grid-cards">
           {data.map((e) => (
-            <div key={e.id} className="card stack-sm clickable" onClick={() => nav(`/exams/${e.id}`)}>
+            <div key={`${e.saved ? 's' : 'm'}-${e.id}`} className="card stack-sm clickable" style={e.saved ? { borderStyle: 'dashed' } : undefined} onClick={() => nav(e.saved ? `/exams/shared/${e.share_code}` : `/exams/${e.id}`)}>
               <div className="row" style={{ alignItems: 'flex-start' }}>
                 <div className="grow">
                   <div className="bold">{e.title}</div>
@@ -125,21 +201,22 @@ export default function Exams() {
                   {menu === e.id && (
                     <div className="menu" onMouseLeave={() => setMenu(null)}>
                       {e.status === 'published' && can('assignment.manage') && <button onClick={() => { setMenu(null); setAssigning(e); }}><Send size={16} /> {t('assignments.assign')}</button>}
-                      {can('exam.manage') && <button onClick={() => { setMenu(null); duplicate(e); }}><Copy size={16} /> {t('exams.duplicate')}</button>}
-                      {can('content.share') && <button onClick={() => { setMenu(null); setCopying(e); }}><FileStack size={16} /> {t('share.copyTo')}</button>}
-                      {can('exam.manage') && <button onClick={() => { setMenu(null); remove(e); }} style={{ color: 'var(--red)' }}><Trash2 size={16} /> {t('common.delete')}</button>}
+                      {!e.saved && can('exam.manage') && <button onClick={() => { setMenu(null); duplicate(e); }}><Copy size={16} /> {t('exams.duplicate')}</button>}
+                      {!e.saved && can('content.share') && <button onClick={() => { setMenu(null); setCopying(e); }}><FileStack size={16} /> {t('share.copyTo')}</button>}
+                      {!e.saved && can('exam.manage') && <button onClick={() => { setMenu(null); remove(e); }} style={{ color: 'var(--red)' }}><Trash2 size={16} /> {t('common.delete')}</button>}
+                      {e.saved && <button onClick={async () => { setMenu(null); await api.del(`/exams/saved/${e.id}`); toast.success('Đã bỏ lưu đề.'); reload(); }}><BookmarkX size={16} /> Bỏ lưu đề</button>}
                     </div>
                   )}
                 </div>
               </div>
               <div className="row-wrap">
-                <ExamStatusBadge status={e.status} />
+                {e.saved ? <Badge tone="sky"><Bookmark size={12} /> Đã lưu</Badge> : <ExamStatusBadge status={e.status} />}
                 <Badge tone="primary">{t(`exams.kind.${e.kind}`)}</Badge>
                 <Badge>{t('exams.nQuestions', { n: e.question_count })}</Badge>
                 <Badge tone="orange">{t('questions.nPoints', { n: e.total_points })}</Badge>
                 {e.assignment_count > 0 && <Badge tone="green">{t('exams.assignedN', { n: e.assignment_count })}</Badge>}
               </div>
-              <div className="xs muted">{e.created_by_name}</div>
+              <div className="row between"><span className="xs muted">{e.created_by_name}</span><ShareCode code={e.share_code} compact /></div>
               {e.status === 'published' && can('assignment.manage') && (
                 <button className="btn btn-soft btn-sm" onClick={(ev) => { ev.stopPropagation(); setAssigning(e); }}><Send size={15} /> {t('assignments.assign')}</button>
               )}

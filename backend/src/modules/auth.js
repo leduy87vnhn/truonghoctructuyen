@@ -27,13 +27,17 @@ export const publicUser = (u) => ({
   must_change_password: u.must_change_password,
 });
 
-/** Mỗi giáo viên luôn có một không gian cá nhân. */
+/**
+ * Mỗi giáo viên luôn có một không gian cá nhân (chủ sở hữu).
+ * Phụ huynh cũng có không gian cá nhân để tự soạn đề, nhưng với vai trò "Phụ huynh soạn đề" (không giao bài được).
+ */
 export async function ensurePersonalWorkspace(db, user) {
-  if (user.account_type !== 'teacher') return;
+  if (!['teacher', 'parent'].includes(user.account_type)) return;
   const ex = await db.query(`SELECT 1 FROM workspaces WHERE owner_user_id = $1 AND type = 'personal'`, [user.id]);
   if (ex.rows[0]) return;
   const ws = await db.query(`INSERT INTO workspaces(type, name, owner_user_id) VALUES ('personal',$1,$2) RETURNING id`, [user.full_name, user.id]);
-  const role = await db.query(`SELECT id FROM roles WHERE key = 'owner' AND workspace_id IS NULL`);
+  const roleKey = user.account_type === 'parent' ? 'parent_author' : 'owner';
+  const role = await db.query(`SELECT id FROM roles WHERE key = $1 AND workspace_id IS NULL`, [roleKey]);
   await db.query(
     `INSERT INTO workspace_members(workspace_id, user_id, role_id, status, joined_at) VALUES ($1,$2,$3,'active',now())`,
     [ws.rows[0].id, user.id, role.rows[0].id],
@@ -242,6 +246,8 @@ router.post('/mfa/verify', async (req, res) => {
 
 router.get('/me', authRequired, async (req, res) => {
   const { rows } = await query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+  // Phụ huynh tạo tài khoản trước khi có tính năng soạn đề: tạo không gian cá nhân khi đăng nhập
+  if (rows[0]?.account_type === 'parent') await ensurePersonalWorkspace({ query }, rows[0]);
   res.json({
     user: publicUser(rows[0]),
     plan: await currentPlan(req.user.id),

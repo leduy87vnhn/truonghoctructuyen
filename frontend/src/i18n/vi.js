@@ -105,7 +105,7 @@ export default {
   difficulty: { recognition: 'Nhận biết (dễ)', comprehension: 'Thông hiểu (hiểu vấn đề)', application_low: 'Vận dụng thấp (sử dụng đơn giản)', application_high: 'Vận dụng cao (khó)' },
   exam: { status: { draft: 'Nháp', pending_review: 'Chờ duyệt', published: 'Đã xuất bản', archived: 'Lưu trữ' } },
   exams: {
-    sub: 'Đề kiểm tra và bài tập dùng để giao cho lớp', create: 'Tạo đề', createWithAI: 'Tạo đề bằng AI', search: 'Tìm đề...',
+    sub: 'Đề kiểm tra và bài tập dùng để giao cho lớp', create: 'Tạo đề', createWithAI: 'Tạo đề bằng AI', search: 'Tìm theo tên đề hoặc mã đề (DE-XXXXXX)...',
     empty: 'Chưa có đề nào', emptyDesc: 'Tạo đề từ ngân hàng câu hỏi hoặc để AI soạn giúp bạn.', title: 'Tên đề', titlePh: 'VD: Kiểm tra 15 phút - Chương 1',
     kind: { exercise: 'Bài tập', test: 'Kiểm tra' }, duration: 'Thời gian làm bài (phút)', durationHint: 'Để trống nếu không giới hạn',
     nQuestions: '{{n}} câu', assignedN: 'Đã giao {{n}} lần', duplicate: 'Nhân bản', duplicated: 'Đã nhân bản đề',

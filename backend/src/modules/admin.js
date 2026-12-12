@@ -13,6 +13,7 @@ import { ensurePersonalWorkspace, passwordSchema } from './auth.js';
 import { AUTH_POLICY_MODES, normalizePhone } from '../lib/identity.js';
 import { effectiveLimit, listDailyLimits, normalizeCategory } from '../lib/dailyLimits.js';
 import { sendSms, smsRuntimeState } from '../lib/sms.js';
+import { loadExamQuestions } from '../lib/grading.js';
 
 const router = Router();
 
@@ -499,6 +500,56 @@ router.put('/ai-routing/bulk', async (req, res) => {
     return out;
   });
   res.json({ saved: saved.length, routes: saved });
+});
+
+// ================= Kho đề toàn hệ thống =================
+// Quản trị xem mọi đề: lọc theo mã đề / tên, khối, môn, trạng thái, khoảng thời gian xuất bản.
+router.get('/exams', async (req, res) => {
+  const q = req.query;
+  const params = [];
+  const where = [`e.status <> 'archived'`];
+  const add = (cond, val) => { params.push(val); where.push(cond.replaceAll('?', `$${params.length}`)); };
+  if (q.q) {
+    const raw = String(q.q).toUpperCase().replace(/[\s-]/g, '');
+    const body = raw.startsWith('DE') ? raw.slice(2) : raw;
+    params.push(`%${q.q}%`);
+    const i = params.length;
+    params.push(/^[A-Z0-9]{6}$/.test(body) ? `DE-${body}` : '');
+    where.push(`(e.title ILIKE $${i} OR e.share_code = $${i + 1} OR e.share_code ILIKE $${i})`);
+  }
+  if (q.grade) add(`e.grade_level = ?`, String(q.grade));
+  if (q.subjectId) add(`e.subject_id = ?::uuid`, q.subjectId);
+  if (q.status) add(`e.status = ?`, q.status);
+  // Ngày lọc hiểu theo giờ Việt Nam
+  if (q.from) add(`e.published_at >= (?::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'`, q.from);
+  if (q.to) add(`e.published_at < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'`, q.to);
+  const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+  const offset = Math.max(Number(q.offset) || 0, 0);
+  const sql = `FROM exams e LEFT JOIN users u ON u.id = e.created_by LEFT JOIN workspaces w ON w.id = e.workspace_id WHERE ${where.join(' AND ')}`;
+  const [rows, total] = await Promise.all([
+    query(
+      `SELECT e.id, e.share_code, e.title, e.subject, e.grade_level, e.kind, e.status, e.published_at, e.created_at, e.updated_at,
+              u.full_name AS author_name, u.email AS author_email, u.account_type AS author_type, w.name AS workspace_name, w.type AS workspace_type,
+              (SELECT count(*)::int FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
+              (SELECT count(*)::int FROM assignments a WHERE a.exam_id = e.id) AS assignment_count,
+              (SELECT count(*)::int FROM exam_bookmarks b WHERE b.exam_id = e.id) AS saved_count,
+              (SELECT count(*)::int FROM exams c WHERE c.source_exam_id = e.id) AS copy_count
+         ${sql} ORDER BY e.published_at DESC NULLS LAST, e.updated_at DESC LIMIT ${limit} OFFSET ${offset}`,
+      params,
+    ),
+    query(`SELECT count(*)::int AS n ${sql}`, params),
+  ]);
+  res.json({ items: rows.rows, total: total.rows[0].n, limit, offset });
+});
+
+router.get('/exams/:id', async (req, res) => {
+  const { rows } = await query(
+    `SELECT e.*, u.full_name AS author_name, w.name AS workspace_name FROM exams e
+       LEFT JOIN users u ON u.id = e.created_by LEFT JOIN workspaces w ON w.id = e.workspace_id WHERE e.id = $1`,
+    [req.params.id],
+  );
+  if (!rows[0]) throw notFound('EXAM_NOT_FOUND');
+  res.json({ exam: rows[0], questions: await loadExamQuestions({ query }, rows[0].id) });
 });
 
 // ================= Kênh gửi thông báo =================

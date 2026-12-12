@@ -52,6 +52,9 @@ export const SYSTEM_ROLES = {
     name: 'Trợ giảng',
     permissions: ['attendance.manage', 'grade.update', 'report.view'],
   },
+  // Không gian cá nhân của phụ huynh: tự soạn câu hỏi, đề (kể cả bằng AI) cho con ôn tập.
+  // KHÔNG có quyền giao bài cho lớp nào.
+  parent_author: { name: 'Phụ huynh soạn đề', permissions: ['question.manage', 'exam.manage', 'ai.use'] },
   student: { name: 'Học sinh', permissions: ['portal.student'] },
   parent: { name: 'Phụ huynh', permissions: ['portal.parent'] },
 };
