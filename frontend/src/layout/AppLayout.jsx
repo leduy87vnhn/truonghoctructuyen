@@ -145,7 +145,7 @@ function PlanLink() {
       <Star size={19} />
       <span className="grow" style={{ minWidth: 0 }}>
         <span className="row" style={{ gap: 6 }}>Gói tài khoản <PlanBadge plan={plan} size="xs" /></span>
-        {plan?.ends_at && <PlanRemaining plan={plan} className={`xs ${expiringSoon(plan) ? '' : 'muted'}`} />}
+        {plan && plan.code !== 'FREE' && <PlanRemaining plan={plan} className={`xs ${expiringSoon(plan) ? '' : 'muted'}`} />}
       </span>
     </NavLink>
   );

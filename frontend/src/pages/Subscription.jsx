@@ -5,6 +5,53 @@ import { AsyncButton, Empty, Field, PageHead, Spinner, fmtDate, fmtDateTime, use
 import { PlanBadge, daysLeft, expiringSoon } from '../components/PlanBadge.jsx';
 
 const money = (value) => value == null ? 'Miễn phí' : `${Number(value).toLocaleString('vi-VN')} ₫/năm`;
+/** Giá hiển thị trên thẻ gói: Standard miễn phí; gói trả phí chưa đặt giá => liên hệ quản trị viên. */
+const planPrice = (plan) => plan.code === 'FREE' ? 'Miễn phí' : plan.annual_price_vnd == null ? 'Liên hệ quản trị viên' : money(plan.annual_price_vnd);
+
+// Lợi ích AI theo gói, lấy từ "Định tuyến AI" (AI Chat / hướng dẫn không phải tính năng thương mại nên không liệt kê).
+const BENEFITS = [
+  ['QUESTION_GENERATION', 'Sinh câu hỏi bằng AI'],
+  ['EXAM_GENERATION', 'Sinh đề kiểm tra & đáp án bằng AI'],
+  ['ASSIST_TEXT', 'Trợ lý soạn bài, bài tập phụ đạo'],
+  ['GRADE_TEXT', 'AI chấm bài làm trên web'],
+  ['GRADE_VISION', 'AI chấm bài từ ảnh chụp'],
+];
+function BenefitCell({ route }) {
+  const quota = Number(route?.quota || 0);
+  if (!route || route.provider === 'DISABLED' || quota <= 0) {
+    return <span title="Không có trong gói" style={{ color: 'var(--red)', fontWeight: 800, fontSize: 18 }}>✗</span>;
+  }
+  const premium = route.provider === 'OPENAI';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+      {premium
+        ? <span style={{ background: '#f3e8ff', color: '#7e22ce', fontWeight: 700, fontSize: 12, padding: '2px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>★ Cao cấp</span>
+        : <span title="Có trong gói" style={{ color: 'var(--green)', fontWeight: 800, fontSize: 18 }}>✓</span>}
+      <span className="xs muted" style={{ whiteSpace: 'nowrap' }}>{quota.toLocaleString('vi-VN')} lượt/tháng</span>
+    </div>
+  );
+}
+function BenefitsTable({ plans, currentCode }) {
+  return (
+    <div className="card stack-sm">
+      <h3>So sánh lợi ích các gói</h3>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Tính năng</th>{plans.map((p) => <th key={p.code} style={{ textAlign: 'center' }}><PlanBadge plan={p} />{p.code === currentCode && <div className="xs muted mt-1">Gói của bạn</div>}</th>)}</tr></thead>
+          <tbody>
+            {BENEFITS.map(([cap, label]) => (
+              <tr key={cap}>
+                <td>{label}</td>
+                {plans.map((p) => <td key={p.code} style={{ textAlign: 'center', ...(p.code === currentCode ? { background: 'var(--primary-50, #eef2ff)' } : {}) }}><BenefitCell route={(p.ai || []).find((x) => x.capability === cap)} /></td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="xs muted">✓ có trong gói · <b style={{ color: '#7e22ce' }}>★ Cao cấp</b> dùng mô hình AI cao cấp · <span style={{ color: 'var(--red)' }}>✗</span> không có trong gói. Số lượt được làm mới đầu mỗi tháng.</div>
+    </div>
+  );
+}
 const statusText = { AWAITING_PAYMENT: 'Chờ thanh toán', SUBMITTED: 'Đã gửi duyệt', IN_REVIEW: 'Đang duyệt', NEEDS_INFO: 'Cần bổ sung', APPROVED: 'Đã duyệt', REJECTED: 'Từ chối', ACTIVE: 'Đang dùng', DRAFT: 'Bản nháp', RETIRED: 'Ngừng áp dụng' };
 
 export default function Subscription() {
@@ -52,11 +99,12 @@ function MyPlan() {
   };
   return <>
     <CurrentPlanCard current={current} />
+    <BenefitsTable plans={plans.data} currentCode={current?.code} />
     <div className="grid grid-3">
       {plans.data.map(plan => <div className="card stack" key={plan.plan_version_id}>
-        <div><h3>{plan.name}</h3><div className="bold">{money(plan.annual_price_vnd)}</div></div>
-        <div className="stack gap-sm">{plan.features.filter(f => f.enabled).map(f => <div className="small" key={f.featureCode}>✓ {f.featureCode}</div>)}</div>
-        {plan.code !== 'FREE' && (current?.plan_version_id !== plan.plan_version_id || current?.ends_at) && <AsyncButton className="btn btn-primary" disabled={!!open} onClick={async () => { try { const r = await api.post('/v1/upgrade-requests', { planVersionId: plan.plan_version_id }); setEvidenceFor(r); setClaim(x => ({ ...x, amount: String(r.quoted_vnd) })); await mine.reload(); } catch (e) { toast.error(errorText(e)); } }}>{current?.plan_version_id === plan.plan_version_id ? 'Gia hạn thêm 1 năm' : 'Đăng ký gói'}</AsyncButton>}
+        <div><h3 className="row" style={{ gap: 8 }}><PlanBadge plan={plan} /></h3><div className="bold mt-1">{planPrice(plan)}</div></div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>{BENEFITS.map(([cap, label]) => { const r = (plan.ai || []).find((x) => x.capability === cap); const on = r && r.provider !== 'DISABLED' && Number(r.quota) > 0; return <div className="small" key={cap} style={on ? undefined : { color: 'var(--muted)', textDecoration: 'line-through' }}>{on ? (r.provider === 'OPENAI' ? '★' : '✓') : '✗'} {label}{on && r.provider === 'OPENAI' ? ' (cao cấp)' : ''}</div>; })}</div>
+        {plan.code !== 'FREE' && plan.annual_price_vnd != null && (current?.plan_version_id !== plan.plan_version_id || current?.ends_at) && <AsyncButton className="btn btn-primary" disabled={!!open} onClick={async () => { try { const r = await api.post('/v1/upgrade-requests', { planVersionId: plan.plan_version_id }); setEvidenceFor(r); setClaim(x => ({ ...x, amount: String(r.quoted_vnd) })); await mine.reload(); } catch (e) { toast.error(errorText(e)); } }}>{current?.plan_version_id === plan.plan_version_id ? 'Gia hạn thêm 1 năm' : 'Đăng ký gói'}</AsyncButton>}
       </div>)}
     </div>
     {evidenceFor && <div className="card stack">
@@ -84,7 +132,7 @@ function CurrentPlanCard({ current }) {
           <h2 className="row" style={{ gap: 10 }}><PlanBadge plan={current} /> <span className="xs muted" style={{ fontWeight: 400 }}>{current?.code === 'FREE' ? 'Gói cơ bản' : 'Gói trả phí'}</span></h2>
         </div>
         {left == null ? (
-          <div style={{ textAlign: 'right' }}><div className="bold">Không giới hạn</div><div className="xs muted">thời gian sử dụng</div></div>
+          <div style={{ textAlign: 'right' }}><div className="bold">{current?.code === 'FREE' ? 'Không giới hạn' : 'Vĩnh viễn'}</div><div className="xs muted">{current?.code === 'FREE' ? 'thời gian sử dụng' : 'do quản trị viên cấp'}</div></div>
         ) : (
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1, color: soon ? 'var(--red)' : undefined }}>{left}</div>

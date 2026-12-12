@@ -31,7 +31,7 @@ export function PlanBadge({ plan, size = 'sm' }) {
 /** "Còn 23 ngày · đến 04/01/2027" hoặc "Không giới hạn thời gian" cho gói Standard. */
 export function PlanRemaining({ plan, className = 'xs muted' }) {
   const d = daysLeft(plan);
-  if (d == null) return <span className={className}>Không giới hạn thời gian</span>;
+  if (d == null) return <span className={className}>{plan?.code && plan.code !== 'FREE' ? 'Vĩnh viễn' : 'Không giới hạn thời gian'}</span>;
   return (
     <span className={className} style={expiringSoon(plan) ? { color: 'var(--red)', fontWeight: 600 } : undefined}>
       {d === 0 ? 'Hết hạn hôm nay' : `Còn ${d} ngày`} · đến {fmtDate(plan.ends_at)}

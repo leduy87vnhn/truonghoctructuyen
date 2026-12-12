@@ -51,6 +51,10 @@ router.get('/users', async (req, res) => {
     where.push(`u.status = $${params.length}`);
   }
   if (req.query.admin === '1') where.push('u.is_system_admin');
+  if (req.query.plan) {
+    params.push(req.query.plan);
+    where.push(`COALESCE(sub.code, 'FREE') = $${params.length}`);
+  }
   const limit = Math.min(Number(req.query.limit) || 50, 200);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const { rows } = await query(
@@ -59,14 +63,58 @@ router.get('/users', async (req, res) => {
             (SELECT json_agg(json_build_object('name', w.name, 'role', r.name) ORDER BY w.name)
                FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN roles r ON r.id = m.role_id
               WHERE m.user_id = u.id AND m.status = 'active' AND w.type = 'organization') AS organizations,
+            COALESCE(sub.code, 'FREE') AS plan_code, sub.starts_at AS plan_starts_at, sub.ends_at AS plan_ends_at,
             count(*) OVER () AS total
        FROM users u
+       LEFT JOIN LATERAL (
+         SELECT p.code, s.starts_at, s.ends_at FROM account_subscriptions s
+           JOIN plan_versions v ON v.id = s.plan_version_id JOIN subscription_plans p ON p.id = v.plan_id
+          WHERE s.account_id = u.id AND s.state = 'ACTIVE' AND s.starts_at <= now() AND (s.ends_at IS NULL OR s.ends_at > now())
+          ORDER BY s.starts_at DESC LIMIT 1) sub ON true
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY u.created_at DESC
       LIMIT ${limit} OFFSET ${offset}`,
     params,
   );
   res.json({ items: rows.map(({ total, ...r }) => r), total: rows[0]?.total || 0 });
+});
+
+// Admin đặt thẳng gói của một tài khoản. Vĩnh viễn (không hạn) chỉ admin đặt được;
+// gói mua qua thanh toán luôn có hạn 1 năm. Chọn FREE = hủy gói trả phí, về Standard.
+router.put('/users/:id/plan', async (req, res) => {
+  const d = validate(z.object({
+    planCode: z.enum(['FREE', 'VIP', 'SUPER_VIP']),
+    permanent: z.boolean().default(false),
+    endsAt: z.string().date().nullish(),
+    reason: z.string().trim().max(300).nullish(),
+  }), req.body);
+  if (d.planCode !== 'FREE' && !d.permanent && !d.endsAt) throw badRequest('PLAN_END_REQUIRED');
+  const result = await tx(async (c) => {
+    const user = (await c.query(`SELECT id, email FROM users WHERE id = $1 FOR UPDATE`, [req.params.id])).rows[0];
+    if (!user) throw notFound('USER_NOT_FOUND');
+    // Hết hạn tính đến cuối ngày đã chọn theo giờ Việt Nam.
+    const endsAt = d.planCode === 'FREE' || d.permanent ? null
+      : (await c.query(`SELECT (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '1 second' AS t`, [d.endsAt])).rows[0].t;
+    if (endsAt && new Date(endsAt) <= new Date()) throw badRequest('PLAN_END_IN_PAST');
+    const cancelled = (await c.query(
+      `UPDATE account_subscriptions SET state = 'CANCELLED' WHERE account_id = $1 AND state = 'ACTIVE' AND (ends_at IS NULL OR ends_at > now())`,
+      [user.id],
+    )).rowCount;
+    let sub = null;
+    if (d.planCode !== 'FREE') {
+      sub = (await c.query(
+        `INSERT INTO account_subscriptions(account_id, plan_version_id, starts_at, ends_at, state)
+         SELECT $1, v.id, now(), $3, 'ACTIVE' FROM plan_versions v JOIN subscription_plans p ON p.id = v.plan_id
+          WHERE p.code = $2 AND v.status = 'ACTIVE' ORDER BY v.version DESC LIMIT 1 RETURNING *`,
+        [user.id, d.planCode, endsAt],
+      )).rows[0];
+      if (!sub) throw badRequest('ACTIVE_PLAN_VERSION_NOT_FOUND');
+    }
+    await audit(c, { userId: req.user.id, action: 'admin.user.plan', entity: 'user', entityId: user.id,
+      data: { email: user.email, planCode: d.planCode, permanent: d.permanent, endsAt, cancelled, reason: d.reason || null } });
+    return { planCode: d.planCode, endsAt, permanent: d.planCode !== 'FREE' && d.permanent, cancelled };
+  });
+  res.json(result);
 });
 
 const createUserSchema = z.object({
