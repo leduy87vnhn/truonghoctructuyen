@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -1912,6 +1912,43 @@ UPDATE questions t SET subject_id = m.id, subject = m.name, grade_level = COALES
 DROP TABLE subject_split;
 DROP TABLE subject_match;
 INSERT INTO schema_migrations(name) VALUES ('032_subject_with_grade.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 033_notification_channel_policies.sql
+-- ---------------------------------------------------------------------
+-- 033: Quản trị hệ thống quyết định mỗi loại thông báo được gửi qua kênh nào.
+-- Thông báo trên web (trong ứng dụng) luôn có. Email / SMS / thông báo đẩy trình duyệt mặc định TẮT.
+-- Người dùng vẫn có thể tự tắt bớt một kênh đã được bật (notification_preferences).
+CREATE TABLE IF NOT EXISTS notification_channel_policies (
+  event_type  text PRIMARY KEY,
+  label       text NOT NULL,
+  audience    text NOT NULL DEFAULT '',
+  sort_order  integer NOT NULL DEFAULT 100,
+  email       boolean NOT NULL DEFAULT false,
+  sms         boolean NOT NULL DEFAULT false,
+  web_push    boolean NOT NULL DEFAULT false,
+  updated_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO notification_channel_policies(event_type, label, audience, sort_order) VALUES
+  ('assignment',        'Có bài tập / bài kiểm tra mới được giao',         'Học sinh, phụ huynh', 10),
+  ('reminder',          'Nhắc hạn nộp bài',                                 'Học sinh, phụ huynh', 11),
+  ('graded',            'Bài làm đã có điểm',                               'Học sinh, phụ huynh', 12),
+  ('submission',        'Học sinh / phụ huynh đã nộp bài',                  'Giáo viên',           13),
+  ('exam_review',       'Đề thi cần duyệt / kết quả duyệt đề',              'Giáo viên',           20),
+  ('class_join',        'Học sinh vào lớp bằng mã lớp',                     'Giáo viên',           30),
+  ('guardian_request',  'Phụ huynh xin liên kết với học sinh',              'Giáo viên',           31),
+  ('guardian',          'Kết quả duyệt yêu cầu làm phụ huynh',              'Phụ huynh',           32),
+  ('guardian_link',     'Lời mời / kết quả liên kết tài khoản phụ huynh',   'Phụ huynh, giáo viên', 33),
+  ('student_link',      'Lời mời / kết quả liên kết tài khoản học sinh',    'Học sinh, giáo viên', 34),
+  ('invite',            'Lời mời tham gia không gian làm việc',             'Mọi người dùng',      40),
+  ('friend',            'Lời mời kết bạn / chấp nhận kết bạn',              'Mọi người dùng',      50),
+  ('calendar_reminder', 'Nhắc lịch (lịch dạy, sự kiện)',                    'Người tạo lịch',      60),
+  ('campaign',          'Thông báo chiến dịch do giáo viên/nhà trường gửi', 'Học sinh, phụ huynh', 70),
+  ('subscription',      'Gói tài khoản (duyệt, từ chối, hết hạn)',          'Người dùng, quản trị', 80)
+ON CONFLICT (event_type) DO NOTHING;
+INSERT INTO schema_migrations(name) VALUES ('033_notification_channel_policies.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

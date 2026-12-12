@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { Bell, BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -388,6 +388,60 @@ function AiRoutingPanel({ onDirtyChange }){
   </div>;
 }
 
+/** Quản trị chọn loại thông báo nào gửi qua kênh nào. Web luôn bật; mặc định chỉ web. */
+function NotificationChannelsPanel({ onDirtyChange }) {
+  const data = useApi('/admin/notification-channels');
+  const toast = useToast(), errText = useErrorText();
+  const [drafts, setDrafts] = useState({});
+  const rows = (data.data?.policies || []).map((p) => ({ ...p, value: drafts[p.event_type] || { email: p.email, sms: p.sms, web_push: p.web_push } }));
+  const same = (r) => r.value.email === r.email && r.value.sms === r.sms && r.value.web_push === r.web_push;
+  const changed = rows.filter((r) => !same(r));
+  useUnsavedGuard(changed.length, onDirtyChange);
+  const set = (r, k, v) => setDrafts({ ...drafts, [r.event_type]: { ...r.value, [k]: v } });
+  const saveAll = async () => {
+    try {
+      const res = await api.put('/admin/notification-channels', { policies: changed.map((r) => ({ eventType: r.event_type, email: r.value.email, sms: r.value.sms, webPush: r.value.web_push })) });
+      toast.success(`Đã lưu ${res.saved} loại thông báo.`); setDrafts({}); data.reload();
+    } catch (e) { toast.error(errText(e)); }
+  };
+  if (data.loading) return <Spinner />;
+  if (data.error) return <ErrorBox error={data.error} onRetry={data.reload} />;
+  const pv = data.data.providers;
+  const Cell = ({ r, k, ready }) => (
+    <td style={{ textAlign: 'center' }}>
+      <input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--primary)' }} checked={!!r.value[k]} onChange={(e) => set(r, k, e.target.checked)} title={ready ? '' : 'Kênh chưa được cấu hình — bật trước, sẽ gửi khi cấu hình xong'} />
+    </td>
+  );
+  const head = (label, ready) => <th style={{ textAlign: 'center' }}>{label}<div className="xs" style={{ fontWeight: 400 }}><Badge tone={ready ? 'green' : 'gray'}>{ready ? 'Sẵn sàng' : 'Chưa cấu hình'}</Badge></div></th>;
+  return (
+    <div className="stack">
+      <div className="card stack-sm">
+        <h3 className="row"><Bell size={18} /> Kênh gửi thông báo</h3>
+        <p className="small muted">Mọi thông báo luôn hiện <b>trên web</b> (chuông thông báo). Tick thêm kênh cho từng loại nếu muốn gửi kèm <b>email</b>, <b>SMS</b> hoặc <b>thông báo đẩy</b> của trình duyệt. Mặc định chỉ gửi trên web. Email chỉ gửi tới địa chỉ đã xác minh; SMS chỉ gửi tới số điện thoại đã xác minh. Mỗi email/SMS tính vào hạn mức ở tab <b>Hạn mức</b>.</p>
+      </div>
+      <SaveAllBar count={changed.length} onSave={saveAll} onReset={() => setDrafts({})} />
+      <div className="card table-wrap">
+        <table>
+          <thead><tr><th>Loại thông báo</th><th>Người nhận</th><th style={{ textAlign: 'center' }}>Web</th>{head('Email', pv.email)}{head('SMS', pv.sms)}{head('Đẩy trình duyệt', pv.web_push)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.event_type} style={same(r) ? undefined : DIRTY_ROW}>
+                <td><b>{r.label}</b><div className="xs muted">{r.event_type}</div></td>
+                <td className="small">{r.audience}</td>
+                <td style={{ textAlign: 'center' }}><input type="checkbox" checked disabled style={{ width: 18, height: 18 }} title="Luôn bật" /></td>
+                <Cell r={r} k="email" ready={pv.email} />
+                <Cell r={r} k="sms" ready={pv.sms} />
+                <Cell r={r} k="web_push" ready={pv.web_push} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {changed.length > 0 && <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" onClick={saveAll}><Save size={16} /> Lưu tất cả ({changed.length})</AsyncButton></div>}
+    </div>
+  );
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -415,6 +469,7 @@ export default function AdminSystem() {
       <Tabs value={tab} onChange={changeTab} tabs={[
         { key: 'mail', label: 'Email', icon: Mail },
         { key: 'sms', label: 'SMS', icon: Smartphone },
+        { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
@@ -426,6 +481,7 @@ export default function AdminSystem() {
       ]} />
       {tab === 'mail' && <MailPanel stats={data} />}
       {tab === 'sms' && <SmsPanel />}
+      {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}

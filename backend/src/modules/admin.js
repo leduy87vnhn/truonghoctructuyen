@@ -501,6 +501,39 @@ router.put('/ai-routing/bulk', async (req, res) => {
   res.json({ saved: saved.length, routes: saved });
 });
 
+// ================= Kênh gửi thông báo =================
+// Web (trong ứng dụng) luôn bật. Quản trị quyết định loại nào gửi thêm email / SMS / thông báo đẩy.
+router.get('/notification-channels', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT p.event_type, p.label, p.audience, p.email, p.sms, p.web_push, p.updated_at, u.full_name AS updated_by_name
+       FROM notification_channel_policies p LEFT JOIN users u ON u.id = p.updated_by ORDER BY p.sort_order, p.event_type`,
+  );
+  res.json({
+    policies: rows,
+    providers: { email: mailConfigured(), sms: !!config.smsProviderReady, web_push: !!(config.webPush.publicKey && config.webPush.privateKey) },
+  });
+});
+
+router.put('/notification-channels', async (req, res) => {
+  const { policies } = validate(z.object({
+    policies: z.array(z.object({ eventType: z.string().trim().min(1).max(60), email: z.boolean(), sms: z.boolean(), webPush: z.boolean() })).min(1).max(100),
+  }), req.body);
+  const saved = await tx(async (c) => {
+    let n = 0;
+    for (const p of policies) {
+      const r = await c.query(
+        `UPDATE notification_channel_policies SET email = $2, sms = $3, web_push = $4, updated_by = $5, updated_at = now()
+          WHERE event_type = $1 AND (email, sms, web_push) IS DISTINCT FROM ($2, $3, $4)`,
+        [p.eventType, p.email, p.sms, p.webPush, req.user.id],
+      );
+      n += r.rowCount;
+    }
+    await audit(c, { userId: req.user.id, action: 'admin.notification_channels', entity: 'notification_channel_policies', data: { changed: n, policies } });
+    return n;
+  });
+  res.json({ saved });
+});
+
 // ================= Năm học & học kỳ (cấp hệ thống) =================
 // Chỉ quản trị hệ thống tạo/sửa. Áp dụng cho mọi lớp không gắn với trường;
 // lớp gắn trường dùng năm học do quản trị trường tạo.

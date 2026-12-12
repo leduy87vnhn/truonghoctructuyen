@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { query } from '../db/pool.js';
+import { createNotification } from './notifyChannels.js';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // bỏ ký tự dễ nhầm
 
@@ -22,10 +23,7 @@ export async function audit(db, { workspaceId, userId, action, entity, entityId,
 export async function notify(db, { userIds, workspaceId, type, title, body, link }) {
   const ids = [...new Set((userIds || []).filter(Boolean))];
   for (const uid of ids) {
-    await (db || { query }).query(
-      `INSERT INTO notifications(user_id, workspace_id, type, title, body, link) VALUES ($1,$2,$3,$4,$5,$6)`,
-      [uid, workspaceId || null, type, title, body || null, link || null],
-    );
+    await createNotification(db, { userId: uid, workspaceId: workspaceId || null, type, title, body: body || null, link: link || null });
   }
 }
 

@@ -10,6 +10,7 @@ import { linkGuardianToStudent, linkUserToPerson } from '../lib/guardians.js';
 import { notifyClassTeachers } from '../lib/learning.js';
 import { submitRevision } from '../lib/submissions.js';
 import { ASSIGNMENT_GRADES, ASSIGNMENT_LIST, ORDER_ASSIGNMENTS, learnerAssignmentDetail } from './studentPortalV2.js';
+import { createNotification } from '../lib/notifyChannels.js';
 
 const r = Router();
 const parentOnly = (req) => { if (req.user.accountType !== 'parent') throw forbidden('PARENT_ONLY'); };
@@ -203,10 +204,10 @@ r.post('/link-requests/:id/decision', async (req, res) => {
       [lr.id, status, req.user.id],
     );
     if (lr.created_by) {
-      await c.query(
-        `INSERT INTO notifications(user_id, workspace_id, type, title, link, category) VALUES ($1,$2,'guardian_link',$3,'/classes','LEARNING')`,
-        [lr.created_by, lr.workspace_id, `Phụ huynh đã ${d.decision === 'accept' ? 'xác nhận' : 'từ chối'} liên kết tài khoản`],
-      );
+      await createNotification(c, {
+        userId: lr.created_by, workspaceId: lr.workspace_id, type: 'guardian_link', link: '/classes', category: 'LEARNING',
+        title: `Phụ huynh đã ${d.decision === 'accept' ? 'xác nhận' : 'từ chối'} liên kết tài khoản`,
+      });
     }
     return { status };
   });

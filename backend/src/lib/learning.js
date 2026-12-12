@@ -3,6 +3,7 @@
 import { badRequest } from './http.js';
 import { autoGradeAnswer, OBJECTIVE_TYPES } from './grading.js';
 import { round2 } from './util.js';
+import { createNotification } from './notifyChannels.js';
 
 const ymd = (d = new Date()) => d.toISOString().slice(0, 10);
 
@@ -178,7 +179,7 @@ export async function learnerRecipients(db, studentIds) {
   return { students: students.rows, guardians: guardians.rows };
 }
 
-/** Gửi thông báo trên web cho học sinh và phụ huynh (không gửi email để tiết kiệm chi phí). */
+/** Gửi thông báo cho học sinh và phụ huynh: luôn trên web; email/SMS/đẩy theo cấu hình kênh của quản trị hệ thống. */
 export async function notifyLearners(db, { studentIds, workspaceId, type, title, body, link, guardianTitle }) {
   const { students, guardians } = await learnerRecipients(db, studentIds);
   const names = new Map();
@@ -191,11 +192,7 @@ export async function notifyLearners(db, { studentIds, workspaceId, type, title,
     const key = `${userId}:${t}`;
     if (sent.has(key)) return;
     sent.add(key);
-    const n = (await db.query(
-      `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,$3,$4,$5,$6,'LEARNING') RETURNING id`,
-      [userId, workspaceId || null, type, t, b || null, link || null],
-    )).rows[0];
-    await db.query(`INSERT INTO notification_deliveries(notification_id, channel, status) VALUES ($1,'IN_APP','DELIVERED') ON CONFLICT DO NOTHING`, [n.id]).catch(() => {});
+    await createNotification(db, { userId, workspaceId: workspaceId || null, type, title: t, body: b || null, link: link || null, category: 'LEARNING' });
   };
   for (const s of students) await insert(s.user_id, title, body);
   for (const g of guardians) {
@@ -209,10 +206,7 @@ export async function notifyLearners(db, { studentIds, workspaceId, type, title,
 export async function notifyClassTeachers(db, { classId, workspaceId, type, title, body, link }) {
   const { rows } = await db.query(`SELECT user_id FROM class_teachers WHERE class_id = $1`, [classId]);
   for (const r of rows) {
-    await db.query(
-      `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,$3,$4,$5,$6,'LEARNING')`,
-      [r.user_id, workspaceId || null, type, title, body || null, link || null],
-    );
+    await createNotification(db, { userId: r.user_id, workspaceId: workspaceId || null, type, title, body: body || null, link: link || null, category: 'LEARNING' });
   }
   return rows.length;
 }

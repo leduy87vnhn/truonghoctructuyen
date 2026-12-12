@@ -11,6 +11,7 @@ import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet,
 import { enrollmentAverages, ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
 import { findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
+import { createNotification } from '../lib/notifyChannels.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 
 const router = Router();
@@ -588,10 +589,10 @@ router.post('/:id/guardians/:relationId/decision', requirePerm('student.manage')
     )).rows[0];
     if (approve) await syncClassChat(c, cls.id);
     if (r.requested_by) {
-      await c.query(
-        `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,'guardian',$3,$4,'/s','LEARNING')`,
-        [r.requested_by, req.ws.id, approve ? `Đã được duyệt làm phụ huynh của ${r.student_name}` : `Yêu cầu làm phụ huynh của ${r.student_name} bị từ chối`, `Lớp ${cls.name}`],
-      );
+      await createNotification(c, {
+        userId: r.requested_by, workspaceId: req.ws.id, type: 'guardian', link: '/s', category: 'LEARNING',
+        title: approve ? `Đã được duyệt làm phụ huynh của ${r.student_name}` : `Yêu cầu làm phụ huynh của ${r.student_name} bị từ chối`, body: `Lớp ${cls.name}`,
+      });
     }
     return out;
   });
@@ -618,10 +619,11 @@ router.post('/:id/guardians/:relationId/link-account', requirePerm('student.mana
       [account.id, r.guardian_id, req.ws.id, req.user.id],
     )).rows[0];
     const guardian = (await c.query(`SELECT full_name FROM persons WHERE id = $1`, [r.guardian_id])).rows[0];
-    await c.query(
-      `INSERT INTO notifications(user_id, workspace_id, type, title, body, link, category) VALUES ($1,$2,'guardian_link',$3,$4,'/s/classes','LEARNING')`,
-      [account.id, req.ws.id, `Xác nhận liên kết phụ huynh của ${r.student_name}`, `Giáo viên lớp ${cls.name} muốn liên kết tài khoản của bạn với hồ sơ phụ huynh "${guardian?.full_name}". Mở "Lớp của con" để xác nhận.`],
-    );
+    await createNotification(c, {
+      userId: account.id, workspaceId: req.ws.id, type: 'guardian_link', link: '/s/classes', category: 'LEARNING',
+      title: `Xác nhận liên kết phụ huynh của ${r.student_name}`,
+      body: `Giáo viên lớp ${cls.name} muốn liên kết tài khoản của bạn với hồ sơ phụ huynh "${guardian?.full_name}". Mở "Lớp của con" để xác nhận.`,
+    });
     return { id: lr.id, status: lr.status, account: { id: account.id, full_name: account.full_name } };
   });
   res.status(201).json(out);
