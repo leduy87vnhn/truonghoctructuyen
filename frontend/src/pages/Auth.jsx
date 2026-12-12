@@ -6,6 +6,7 @@ import { useAuth } from '../auth.jsx';
 import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
 import { Field, Spinner, useErrorText, useToast } from '../ui.jsx';
+import SiteFooter from '../components/SiteFooter.jsx';
 
 export function LangSwitch() {
   const { i18n } = useTranslation();
@@ -34,6 +35,7 @@ function AuthShell({ title, sub, children, footer }) {
         {footer && <div className="center small">{footer}</div>}
         <LangSwitch />
       </div>
+      <SiteFooter floating />
     </div>
   );
 }

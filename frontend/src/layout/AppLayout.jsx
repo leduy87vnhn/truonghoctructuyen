@@ -10,6 +10,7 @@ import { api } from '../api.js';
 import { Avatar, colorFor, initials } from '../ui.jsx';
 import WebAssistantWidget from '../pages/WebAssistant.jsx';
 import { PlanBadge, PlanRemaining, expiringSoon } from '../components/PlanBadge.jsx';
+import SiteFooter from '../components/SiteFooter.jsx';
 
 function Brand() {
   return (
@@ -319,6 +320,7 @@ export default function AppLayout({ student }) {
         </header>
         <main className="content">
           <Outlet key={workspace?.id || 'none'} />
+          <SiteFooter />
         </main>
         <WebAssistantWidget />
       </div>

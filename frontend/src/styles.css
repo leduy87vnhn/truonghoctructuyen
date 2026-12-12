@@ -732,3 +732,14 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .ai-steps li.active .ai-step-mark { border: 2px solid var(--primary); border-top-color: transparent; border-radius: 50%; animation: welcome-spin .8s linear infinite; }
 @keyframes ai-blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ai-working *, .ai-working { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
+
+/* Thông tin tác giả: dòng nhỏ góc dưới bên phải */
+.content { display: flex; flex-direction: column; min-height: calc(100vh - 64px); }
+.content > .site-footer { margin-top: auto; padding-top: 28px; }
+@media (max-width: 1023px) { .content > .site-footer { padding-right: 78px; } } /* chừa chỗ nút trợ lý "?" */
+.site-footer { margin-top: 28px; text-align: right; font-size: .72rem; color: var(--muted); opacity: .85; line-height: 1.6; }
+.site-footer a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.site-footer a:hover { color: var(--primary); text-decoration: underline; }
+.site-footer.floating { position: absolute; right: 14px; bottom: 10px; margin: 0; left: 14px; }
+.auth-page { position: relative; }
+@media print { .site-footer { display: none; } }
