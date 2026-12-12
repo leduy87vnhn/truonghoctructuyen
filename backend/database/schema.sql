@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -1877,6 +1877,41 @@ UPDATE subject_classes sc SET subject_id = c.subject_id, updated_at = now()
 
 DROP TABLE subject_match;
 INSERT INTO schema_migrations(name) VALUES ('031_subject_catalog.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 032_subject_with_grade.sql
+-- ---------------------------------------------------------------------
+-- 032: Ghép tiếp dữ liệu môn cũ dạng "Toán 8", "toán lớp 9": tách số khối ra cột grade_level
+-- (nếu đang trống) và gắn môn vào danh mục.
+CREATE TEMP TABLE subject_match AS
+SELECT DISTINCT ON (k.key) k.key, s.id, s.name
+  FROM subjects s
+  CROSS JOIN LATERAL (SELECT lower(s.name) AS key UNION SELECT lower(s.code) UNION SELECT lower(a) FROM unnest(s.aliases) a) k
+ WHERE s.status = 'ACTIVE'
+ ORDER BY k.key, s.sort_order;
+
+-- phần tên môn và số khối của một giá trị dạng "<môn> [lớp|khối] <số>"
+CREATE TEMP TABLE subject_split AS
+SELECT v, lower(trim(m[1])) AS base, m[2]::int AS grade
+  FROM (SELECT DISTINCT subject AS v FROM classes WHERE subject_id IS NULL
+        UNION SELECT DISTINCT subject FROM exams WHERE subject_id IS NULL
+        UNION SELECT DISTINCT subject FROM questions WHERE subject_id IS NULL) x
+  CROSS JOIN LATERAL regexp_match(trim(v), '^(.*?)\s*(?:lớp|khối|lop|khoi)?\s*(\d{1,2})$', 'i') AS m
+ WHERE v IS NOT NULL AND m IS NOT NULL AND m[2]::int BETWEEN 1 AND 12;
+
+UPDATE classes t SET subject_id = m.id, subject = m.name, grade_level = COALESCE(NULLIF(t.grade_level, ''), sp.grade::text)
+  FROM subject_split sp JOIN subject_match m ON m.key = sp.base
+ WHERE t.subject_id IS NULL AND t.subject = sp.v;
+UPDATE exams t SET subject_id = m.id, subject = m.name, grade_level = COALESCE(NULLIF(t.grade_level, ''), sp.grade::text)
+  FROM subject_split sp JOIN subject_match m ON m.key = sp.base
+ WHERE t.subject_id IS NULL AND t.subject = sp.v;
+UPDATE questions t SET subject_id = m.id, subject = m.name, grade_level = COALESCE(NULLIF(t.grade_level, ''), sp.grade::text)
+  FROM subject_split sp JOIN subject_match m ON m.key = sp.base
+ WHERE t.subject_id IS NULL AND t.subject = sp.v;
+
+DROP TABLE subject_split;
+DROP TABLE subject_match;
+INSERT INTO schema_migrations(name) VALUES ('032_subject_with_grade.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)
