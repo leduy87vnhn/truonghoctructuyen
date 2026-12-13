@@ -23,7 +23,7 @@ pptx.defineSlideMaster({
   objects: [
     { rect: { x: 0, y: 0, w: 13.333, h: 0.09, fill: { color: '635BFF' }, line: { color: '635BFF' } } },
     { text: { text: 'LOPHOCTRUCTUYEN.COM.VN', options: { x: 0.45, y: 7.12, w: 4.5, h: 0.18, fontFace: 'Aptos', fontSize: 7.5, color: '7C8499', margin: 0 } } },
-    { text: { text: 'Hướng dẫn dành cho giáo viên · 09/12/2026', options: { x: 8.1, y: 7.12, w: 4.75, h: 0.18, fontFace: 'Aptos', fontSize: 7.5, color: '7C8499', align: 'right', margin: 0 } } },
+    { text: { text: 'Hướng dẫn sử dụng · Cập nhật 13/12/2026', options: { x: 8.1, y: 7.12, w: 4.75, h: 0.18, fontFace: 'Aptos', fontSize: 7.5, color: '7C8499', align: 'right', margin: 0 } } },
   ],
   slideNumber: { x: 12.88, y: 7.12, w: 0.2, h: 0.18, fontSize: 7.5, color: '7C8499', align: 'right', margin: 0 },
 });
@@ -73,14 +73,14 @@ const howTo = {
   '/teaching': ['Nhấn thêm học liệu và chọn ghi chú, liên kết, tệp hoặc giáo án.', 'Có thể gắn học liệu với một lớp cụ thể.', 'Dùng chức năng sao chép để tái sử dụng nội dung ở không gian khác.'],
   '/calendar': ['Tab Lịch quản lý sự kiện và xuất tệp ICS.', 'Tab Giáo án lưu kế hoạch theo tuần, lớp bộ môn và học kỳ.', 'Sự kiện/giáo án được lưu nháp trước khi công bố.'],
   '/questions': ['Tạo câu hỏi thủ công hoặc dùng “Sinh câu hỏi bằng AI”.', 'Khai báo loại câu, đáp án, môn, khối, chủ đề và mức độ nhận thức.', 'Duyệt kỹ nội dung AI trước khi lưu vào ngân hàng.'],
-  '/exams': ['Tạo đề mới hoặc mở đề đã có.', 'Thêm câu từ ngân hàng, đặt điểm và cấu hình trộn câu.', 'Xuất bản đề trước khi giao cho lớp.'],
+  '/exams': ['Mở Kho đề thi để xem đề của mình và các đề đã lưu.', 'Dùng Tìm đề để lọc theo lớp, môn, loại kiểm tra và thời gian xuất bản.', 'Đề đã xuất bản có thể giao cho nhiều lớp; nhân bản nếu cần chỉnh nội dung.'],
   examDetail: ['Chỉnh tên đề, mô tả, thời gian và cách trộn câu.', 'Kiểm tra đáp án và tổng điểm của toàn bộ câu hỏi.', 'Khi đã có bài nộp, nên nhân bản đề thay vì sửa trực tiếp.'],
-  '/exams/ai': ['Nhập chủ đề hoặc nội dung bài học để AI bám sát kiến thức.', 'Chọn riêng số câu Nhận biết, Thông hiểu, Vận dụng thấp và Vận dụng cao.', 'Kiểm tra ma trận, tổng số câu/tổng điểm rồi mới tạo và lưu đề.'],
+  '/exams/ai': ['Bước 1 nhập thông tin hoặc tải DOCX, PDF, nhiều ảnh để AI đọc đề có sẵn.', 'Bước 2 nhập kiến thức và chọn tạo bằng AI hay thủ công; bước 3 nhập/tải ma trận hoặc chọn câu hỏi.', 'Kiểm tra đề, cấu hình xáo trộn, ô Điểm và Nhận xét rồi xuất bản/tải file.'],
   '/assignments': ['Tạo bản nháp bài giao cho lớp bộ môn và học kỳ.', 'Chọn đúng phiên bản, người nhận, hạn nộp và chính sách nộp muộn.', 'Theo dõi số người đã nộp ngay trên danh sách.'],
   '/grading': ['Chọn một bài nộp đang chờ chấm.', 'Nhập điểm, nhận xét hoặc xem gợi ý chấm AI nếu được bật.', 'Giáo viên luôn là người xác nhận điểm chính thức.'],
   '/reports': ['Chọn phạm vi lớp hoặc bài tập cần phân tích.', 'Theo dõi tỷ lệ hoàn thành, điểm trung bình và phân bố kết quả.', 'Chỉ sử dụng dữ liệu đã công bố khi lập báo cáo chính thức.'],
-  '/chat': ['Chọn phòng chat tương ứng với lớp.', 'Gửi tin nhắn và theo dõi trạng thái kết nối.', 'Không chia sẻ mật khẩu hoặc thông tin nhạy cảm trong phòng lớp.'],
-  '/ai': ['Nhập câu hỏi về cách sử dụng website bằng tiếng Việt.', 'Trợ lý trả lời dựa trên kho tài liệu hướng dẫn nội bộ.', 'Với quyết định nghiệp vụ quan trọng, kiểm tra lại trên màn hình chức năng.'],
+  '/chat': ['Chọn phòng lớp, chat riêng hoặc phòng cộng đồng đúng vai trò.', 'Giáo viên, phụ huynh và học sinh có phòng cộng đồng riêng; giới hạn 100 tin/60 phút trên mọi kênh.', 'Không chia sẻ mật khẩu, dữ liệu nhạy cảm, nội dung xúc phạm hoặc bắt nạt.'],
+  '/ai': ['Hỏi cách sử dụng website để nhận hướng dẫn kèm tài liệu tham khảo.', 'Có thể tra cứu tài liệu giáo dục, văn bản pháp luật do quản trị viên công bố.', 'Trợ lý cũng trả lời chào hỏi và câu hỏi tổng quát; luôn kiểm tra lại nội dung quan trọng.'],
   '/notifications': ['Tab hộp thư hiển thị thông báo cá nhân.', 'Người có quyền có thể tạo chiến dịch cho một lớp và xem trước người nhận.', 'Giới hạn email/SMS hằng ngày được quản trị viên cấu hình để kiểm soát chi phí.'],
   '/workspaces': ['Chọn không gian cá nhân hoặc tổ chức cần làm việc.', 'Dữ liệu giữa các không gian được tách biệt.', 'Giáo viên có thể tạo tổ chức mới hoặc nhận lời mời tham gia.'],
   '/subscription': ['Xem gói hiện tại, quyền lợi và hạn mức sử dụng.', 'So sánh các gói trước khi gửi yêu cầu nâng cấp.', 'Hạn mức hệ thống và AI có thể phụ thuộc cấu hình quản trị.'],
@@ -109,8 +109,8 @@ function stepsFor(item) {
   slide.addText('Hướng dẫn sử dụng\nLớp Học Trực Tuyến', { x: 0.72, y: 1.55, w: 7.8, h: 1.65, fontSize: 37, bold: true, color: C.white, margin: 0, breakLine: false, fit: 'shrink' });
   slide.addText('Tài liệu dành cho giáo viên · Giao diện tiếng Việt', { x: 0.75, y: 3.5, w: 6.6, h: 0.35, fontSize: 17, color: 'C7CCDD', margin: 0 });
   slide.addShape(pptx.ShapeType.roundRect, { x: 0.75, y: 4.3, w: 3.95, h: 0.58, rectRadius: 0.08, fill: { color: 'FFFFFF', transparency: 90 }, line: { color: 'FFFFFF', transparency: 100 } });
-  slide.addText('http://lophoctructuyen.com.vn:8602', { x: 0.95, y: 4.49, w: 3.55, h: 0.2, fontSize: 11, color: C.white, margin: 0, align: 'center' });
-  slide.addText('Cập nhật ngày 09/12/2026', { x: 0.75, y: 6.55, w: 4, h: 0.25, fontSize: 10, color: '979FB7', margin: 0 });
+  slide.addText('https://lophoctructuyen.com.vn', { x: 0.95, y: 4.49, w: 3.55, h: 0.2, fontSize: 11, color: C.white, margin: 0, align: 'center' });
+  slide.addText('Cập nhật ngày 13/12/2026', { x: 0.75, y: 6.55, w: 4, h: 0.25, fontSize: 10, color: '979FB7', margin: 0 });
 }
 
 // Bắt đầu nhanh
@@ -164,7 +164,7 @@ for (let index = 0; index < manifest.slides.length; index += 1) {
     slide.addText(title, { x: 1.0, y: y + 0.28, w: 2.4, h: 0.28, fontSize: 16, bold: true, color: index === 2 ? C.red : C.navy, margin: 0 });
     addBulletList(slide, bullets, 3.65, y + 0.18, 8.35, 0.98, 11.5);
   });
-  slide.addText('Ghi nhận khi tạo tài liệu: API tab “Lịch” đang trả lỗi máy chủ trên production; tab “Giáo án” vẫn truy cập được. Cần kiểm tra backend trước khi phát hành tài liệu ra bên ngoài.', { x: 0.9, y: 6.65, w: 11.5, h: 0.28, fontSize: 9.5, color: C.red, italic: true, align: 'center', margin: 0, fit: 'shrink' });
+  slide.addText('Tuân thủ Điều khoản sử dụng, bảo vệ dữ liệu cá nhân và báo cho quản trị viên khi phát hiện nội dung hoặc hành vi không phù hợp.', { x: 0.9, y: 6.65, w: 11.5, h: 0.28, fontSize: 9.5, color: C.red, italic: true, align: 'center', margin: 0, fit: 'shrink' });
 }
 
 await pptx.writeFile({ fileName: output });

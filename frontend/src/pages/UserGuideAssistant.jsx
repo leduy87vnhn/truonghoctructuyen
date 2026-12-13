@@ -56,8 +56,8 @@ function GuideChat() {
   return <div className="stack">
     <section className="card stack" style={{ maxWidth: 900, width: '100%', margin: '0 auto', minHeight: 520 }}>
       {!turns.length && <div className="stack" style={{ textAlign: 'center', padding: '28px 12px' }}>
-        <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn sử dụng và tra cứu thư viện tài liệu</b>
-        <div className="muted small">Câu trả lời chỉ dựa trên tài liệu đã xuất bản và luôn kèm nguồn tham khảo.</div>
+        <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn sử dụng, tra cứu tài liệu và trả lời các câu hỏi khác</b>
+        <div className="muted small">Câu hỏi về cách dùng website được trả lời theo tài liệu hướng dẫn, kèm nguồn tham khảo.</div>
         <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>{SUGGESTIONS.map((item) => <button key={item} className="btn btn-soft btn-sm" disabled={!sessionId || loading} onClick={(e) => send(e, item)}>{item}</button>)}</div>
       </div>}
       {turns.map((turn) => <div className="stack-sm" key={turn.id}>

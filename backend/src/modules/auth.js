@@ -118,6 +118,8 @@ const registerSchema = z.object({
   fullName: z.string().trim().min(1).max(120),
   accountType: z.enum(['teacher', 'student', 'parent']).default('teacher'),
   locale: z.enum(['vi', 'en']).default('vi'),
+  acceptTerms: z.literal(true),
+  termsVersion: z.literal('2026-12-13'),
 });
 
 router.post('/register', async (req, res) => {
@@ -135,9 +137,9 @@ router.post('/register', async (req, res) => {
   const user = await tx(async (c) => {
     const person = await c.query(`INSERT INTO persons(full_name) VALUES ($1) RETURNING id`, [data.fullName]);
     const { rows } = await c.query(
-      `INSERT INTO users(person_id,email,phone,password_hash,full_name,account_type,locale,status,email_verified_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [person.rows[0].id, email, phone, hash, data.fullName, data.accountType, data.locale, verify ? 'pending' : 'active', verify ? null : new Date()],
+      `INSERT INTO users(person_id,email,phone,password_hash,full_name,account_type,locale,status,email_verified_at,terms_accepted_at,terms_version,terms_accepted_ip)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10,$11) RETURNING *`,
+      [person.rows[0].id, email, phone, hash, data.fullName, data.accountType, data.locale, verify ? 'pending' : 'active', verify ? null : new Date(), data.termsVersion, req.ip || null],
     );
     await c.query(
       `INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source)

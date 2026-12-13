@@ -144,7 +144,7 @@ function roleLabel(roleScope) {
 
 function buildMessages(question, roleScope, kbDocs) {
   const system = kbDocs.length
-    ? `Bạn là AI Chat của Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}, có nhiệm vụ hướng dẫn sử dụng và tra cứu tài liệu giáo dục, văn bản pháp luật. Chỉ trả lời bằng tiếng Việt và chỉ dùng thông tin trong các nguồn được cung cấp. Mỗi nhận định phải dẫn nguồn dạng [1], [2] ngay sau nội dung tương ứng. Không bịa nội dung, hiệu lực hoặc thao tác. Với văn bản pháp luật, nêu rõ số/ký hiệu và ngày hiệu lực nếu nguồn có cung cấp; đây là thông tin tra cứu, không thay thế tư vấn pháp lý. Nếu nguồn không đủ, nói rõ giới hạn đó. Không nhắc lại dữ liệu cá nhân hoặc thông tin nhạy cảm.`
+    ? `Bạn là AI Chat thân thiện của Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}. Hãy trả lời bằng tiếng Việt. Nếu câu hỏi liên quan đến cách sử dụng website, giáo dục hoặc văn bản trong nguồn, hãy ưu tiên nguồn được cung cấp và dẫn [1], [2] ngay sau nhận định tương ứng; không bịa thao tác, nội dung hay hiệu lực. Nếu câu hỏi không liên quan đến nguồn (ví dụ chào hỏi, kiến thức phổ thông, lên ý tưởng hoặc trò chuyện thông thường), vẫn trả lời hữu ích như một trợ lý AI tổng quát và không gắn nguồn khi nguồn không hỗ trợ câu trả lời. Với vấn đề pháp lý, y tế, tài chính hoặc an toàn có tính rủi ro cao, nêu giới hạn và khuyến nghị kiểm tra nguồn/chuyên gia phù hợp. Không hỗ trợ hành vi gây hại và không yêu cầu hoặc nhắc lại dữ liệu cá nhân, mật khẩu hay thông tin nhạy cảm.`
     : `Bạn là AI Chat thân thiện của Lớp Học Trực Tuyến dành cho ${roleLabel(roleScope)}. Hãy trò chuyện và trả lời hữu ích như một trợ lý AI tổng quát, bằng tiếng Việt. Có thể chào hỏi, giải thích kiến thức, hỗ trợ ý tưởng và công việc giáo dục. Không tuyên bố rằng câu trả lời dựa trên thư viện tài liệu khi không có nguồn được cung cấp. Không bịa quy định pháp luật hiện hành; với câu hỏi pháp lý cần nguồn chính thức, nói rõ chưa tìm thấy tài liệu trong thư viện và đề nghị người dùng kiểm tra văn bản có hiệu lực. Không yêu cầu hoặc nhắc lại dữ liệu cá nhân, mật khẩu hay thông tin nhạy cảm.`;
   const msgs = [{ role: 'system', content: system }];
   if (kbDocs.length) {
@@ -247,8 +247,16 @@ export async function routeQuestion({ question, roleScope, routeKey = '', accoun
     if (policy) await refundAiQuota({ query }, policy);
     throw err;
   }
+  const aiAnswered = result.runs.some((run) => run.status === 'OK');
   // Không có lượt gọi AI nào thành công (lỗi / câu hỏi rỗng) → hoàn lại lượt.
-  if (policy && !result.runs.some((run) => run.status === 'OK')) await refundAiQuota({ query }, policy);
+  if (policy && !aiAnswered) await refundAiQuota({ query }, policy);
+  // Câu hỏi ngoài tài liệu (chào hỏi, kiến thức chung): AI không trích [n] → không gắn nguồn không liên quan.
+  if (aiAnswered && result.references?.length) {
+    const cited = new Set([...String(result.answer || '').matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+    result.references = result.references.filter((r) => cited.has(r.index));
+    const keep = new Set(result.references.map((r) => r.articleVersionId));
+    result.articleVersionIds = result.articleVersionIds.filter((id) => keep.has(id));
+  }
   return result;
 }
 

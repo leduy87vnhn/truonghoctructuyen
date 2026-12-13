@@ -41,7 +41,7 @@ async function main() {
     // ---- Tài khoản ----
     // Đăng ký qua API, rồi đánh dấu đã xác minh email (dữ liệu demo) và đăng nhập
     const reg = async (email, fullName, accountType) => {
-      await call('POST', '/auth/register', { body: { email, password: PASSWORD, fullName, accountType } });
+      await call('POST', '/auth/register', { body: { email, password: PASSWORD, fullName, accountType, acceptTerms: true, termsVersion: '2026-12-13' } });
       await query(`UPDATE users SET status = 'active', email_verified_at = now() WHERE email = $1`, [email]);
       return call('POST', '/auth/login', { body: { email, password: PASSWORD } });
     };

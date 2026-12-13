@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql, 039_ui_screen_visibility.sql, 040_exam_library_ai_origin_illustrations.sql, 041_exam_score_comment_box.sql, 042_chat_community_rooms_and_hourly_limit.sql, 043_registration_terms_and_guide_refresh.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -2092,6 +2092,144 @@ ALTER TABLE chat_rooms ADD CONSTRAINT chat_rooms_kind_check CHECK (kind IN ('SCH
 CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_single_community ON chat_rooms(kind) WHERE kind = 'COMMUNITY';
 INSERT INTO chat_rooms(kind) SELECT 'COMMUNITY' WHERE NOT EXISTS (SELECT 1 FROM chat_rooms WHERE kind = 'COMMUNITY');
 INSERT INTO schema_migrations(name) VALUES ('038_friends_community.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 039_ui_screen_visibility.sql
+-- ---------------------------------------------------------------------
+-- Global screen visibility for non-system-admin accounts.
+-- Missing rows are treated as visible, preserving the current UI by default.
+CREATE TABLE ui_screen_settings (
+  screen_key text PRIMARY KEY,
+  visible_to_users boolean NOT NULL DEFAULT true,
+  updated_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO ui_screen_settings(screen_key, visible_to_users) VALUES
+  ('dashboard', true), ('classes', true), ('students', true), ('schools', true),
+  ('identity', true), ('teaching', true), ('calendar', true),
+  ('question_bank', true), ('exam_bank', true), ('ai_exam', true),
+  ('assignments', true), ('grading', true), ('reports', true),
+  ('notifications', true), ('chat', true), ('ai_assistant', true),
+  ('organization', true), ('workspaces', true), ('subscription', true),
+  ('settings', true), ('student_home', true), ('student_classes', true),
+  ('student_grades', true), ('student_assignments', true)
+ON CONFLICT (screen_key) DO NOTHING;
+INSERT INTO schema_migrations(name) VALUES ('039_ui_screen_visibility.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 040_exam_library_ai_origin_illustrations.sql
+-- ---------------------------------------------------------------------
+-- Searchable public exam library, AI provenance and safe structured illustrations.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS content_origin text NOT NULL DEFAULT 'MANUAL'
+  CHECK (content_origin IN ('MANUAL','AI'));
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS content_origin text NOT NULL DEFAULT 'MANUAL'
+  CHECK (content_origin IN ('MANUAL','AI'));
+ALTER TABLE assignments ADD COLUMN IF NOT EXISTS content_origin text NOT NULL DEFAULT 'MANUAL'
+  CHECK (content_origin IN ('MANUAL','AI'));
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS assessment_type text NOT NULL DEFAULT 'OTHER'
+  CHECK (assessment_type IN ('PRACTICE','FIFTEEN_MINUTE','FORTY_FIVE_MINUTE','MIDTERM_1','FINAL_1','MIDTERM_2','FINAL_2','OTHER'));
+ALTER TABLE question_versions ADD COLUMN IF NOT EXISTS illustration jsonb;
+
+-- The project owner confirmed that all content existing before this release was AI-generated.
+UPDATE exams SET content_origin = 'AI';
+UPDATE questions SET content_origin = 'AI';
+UPDATE assignments SET content_origin = 'AI';
+
+UPDATE exams SET assessment_type = CASE
+  WHEN lower(title) ~ '(15[ ]*phút|15[ ]*phut)' OR duration_minutes = 15 THEN 'FIFTEEN_MINUTE'
+  WHEN lower(title) ~ '(45[ ]*phút|45[ ]*phut)' OR duration_minutes = 45 THEN 'FORTY_FIVE_MINUTE'
+  WHEN lower(title) ~ '(giữa.*(kỳ|kì)[ ]*1|giua.*ki[ ]*1)' THEN 'MIDTERM_1'
+  WHEN lower(title) ~ '((học|hoc).*(kỳ|kì)[ ]*1|cuối.*(kỳ|kì)[ ]*1)' THEN 'FINAL_1'
+  WHEN lower(title) ~ '(giữa.*(kỳ|kì)[ ]*2|giua.*ki[ ]*2)' THEN 'MIDTERM_2'
+  WHEN lower(title) ~ '((học|hoc).*(kỳ|kì)[ ]*2|cuối.*(kỳ|kì)[ ]*2)' THEN 'FINAL_2'
+  WHEN kind = 'exercise' THEN 'PRACTICE'
+  ELSE 'OTHER'
+END;
+
+CREATE INDEX IF NOT EXISTS exams_library_search
+  ON exams(status, grade_level, subject_id, assessment_type, published_at DESC)
+  WHERE status = 'published';
+CREATE INDEX IF NOT EXISTS questions_source_workspace
+  ON questions(workspace_id, source_question_id)
+  WHERE source_question_id IS NOT NULL;
+INSERT INTO schema_migrations(name) VALUES ('040_exam_library_ai_origin_illustrations.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 041_exam_score_comment_box.sql
+-- ---------------------------------------------------------------------
+-- Tùy chọn hiển thị vùng giáo viên ghi điểm và lời phê trên tờ đề xuất ra file.
+ALTER TABLE exams
+  ADD COLUMN IF NOT EXISTS show_score_comment_box boolean NOT NULL DEFAULT false;
+INSERT INTO schema_migrations(name) VALUES ('041_exam_score_comment_box.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 042_chat_community_rooms_and_hourly_limit.sql
+-- ---------------------------------------------------------------------
+ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS community_code text;
+ALTER TABLE chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_community_code_check;
+ALTER TABLE chat_rooms ADD CONSTRAINT chat_rooms_community_code_check
+  CHECK (community_code IS NULL OR community_code IN ('GENERAL','TEACHERS','PARENTS','STUDENTS'));
+
+DROP INDEX IF EXISTS chat_rooms_single_community;
+UPDATE chat_rooms SET community_code='GENERAL' WHERE kind='COMMUNITY' AND community_code IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_community_code_unique
+  ON chat_rooms(community_code) WHERE kind='COMMUNITY';
+
+INSERT INTO chat_rooms(kind, community_code) VALUES
+  ('COMMUNITY','TEACHERS'), ('COMMUNITY','PARENTS'), ('COMMUNITY','STUDENTS')
+ON CONFLICT (community_code) WHERE kind='COMMUNITY' DO NOTHING;
+
+INSERT INTO chat_members(room_id, account_id, joined_seq)
+SELECT r.id, u.id, GREATEST(r.next_seq - 50, 1)
+FROM chat_rooms r JOIN users u ON
+  (r.community_code='TEACHERS' AND u.account_type='teacher') OR
+  (r.community_code='PARENTS' AND u.account_type='parent') OR
+  (r.community_code='STUDENTS' AND u.account_type='student')
+WHERE r.kind='COMMUNITY' AND u.status='active'
+ON CONFLICT (room_id, account_id) DO UPDATE SET left_at=NULL;
+
+CREATE INDEX IF NOT EXISTS chat_messages_sender_created_idx
+  ON chat_messages(sender_id, created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('042_chat_community_rooms_and_hourly_limit.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 043_registration_terms_and_guide_refresh.sql
+-- ---------------------------------------------------------------------
+-- Ghi nhận sự đồng ý Điều khoản sử dụng khi người dùng tự đăng ký.
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz,
+  ADD COLUMN IF NOT EXISTS terms_version text,
+  ADD COLUMN IF NOT EXISTS terms_accepted_ip inet;
+
+-- Làm mới các mục RAG bị thay đổi lớn trong tài liệu hướng dẫn hiện hành.
+CREATE TEMP TABLE wa_guide_refresh(slug text, title text, route_key text, keywords text[], body text, slide_number integer) ON COMMIT DROP;
+INSERT INTO wa_guide_refresh VALUES
+('guide-dashboard','Tổng quan và thao tác nhanh','/',ARRAY['trang chủ','ra đề','kho đề thi','chấm bài','điểm danh'],
+ 'Trang Tổng quan có các thao tác nhanh Ra đề, Kho đề thi, Chấm bài và Điểm danh. Ra đề mở quy trình thống nhất; Kho đề thi dùng để quản lý, tìm kiếm, lưu và tái sử dụng đề.',3),
+('guide-exams','Kho đề thi và tái sử dụng đề','/exams',ARRAY['kho đề','tìm đề','lưu đề','nhân bản','giao nhiều lớp'],
+ 'Mở Kho đề thi để xem đề của mình và đề đã lưu. Dùng Tìm đề để lọc theo lớp, môn, loại kiểm tra và thời gian xuất bản. Đề đã xuất bản có thể giao cho nhiều lớp; nếu cần sửa nội dung, hãy nhân bản đề rồi chỉnh bản sao.',17),
+('guide-ai-exam','Quy trình Ra đề thống nhất','/exams/ai',ARRAY['ra đề','tạo đề ai','tạo đề thủ công','tải đề','ma trận','docx','pdf','ảnh'],
+ 'Mở Ra đề và thực hiện từng bước. Bước 1 nhập thông tin hoặc tải đề DOCX, PDF, nhiều ảnh để AI phân tích. Bước 2 nhập nội dung kiến thức và chọn tạo bằng AI hay thủ công. Bước 3: với AI, nhập hoặc tải ma trận gồm chương, nội dung, dạng câu, mức độ, số câu và điểm; với thủ công, chọn hoặc tạo câu hỏi trong ngân hàng. Sau khi kiểm tra, cấu hình xáo trộn, tùy chọn ô Điểm và Nhận xét của giáo viên, rồi xuất bản hoặc tải DOCX/PDF.',19),
+('guide-chat','Phòng chat và quy tắc sử dụng','/chat',ARRAY['chat','cộng đồng giáo viên','cộng đồng phụ huynh','nhóm bạn cùng tiến','100 tin'],
+ 'Màn hình Chat có phòng lớp, trường, chat riêng và các phòng cộng đồng theo vai trò: Cộng Đồng Giáo Viên, Cộng Đồng Phụ Huynh, Nhóm Bạn Cùng Tiến dành riêng cho học sinh. Mỗi tài khoản được gửi tối đa 100 tin trong 60 phút cộng gộp trên mọi kênh. Không chia sẻ mật khẩu, dữ liệu nhạy cảm, nội dung xúc phạm hoặc bắt nạt.',23),
+('guide-registration-terms','Đăng ký và Điều khoản sử dụng','/register',ARRAY['đăng ký','điều khoản','quy định','đồng ý','nội dung cấm'],
+ 'Khi đăng ký, người dùng phải đọc và đồng ý Điều khoản sử dụng. Người dùng chịu trách nhiệm về nội dung đăng tải; không đăng nội dung chính trị, dung tục, trái thuần phong mỹ tục, thù ghét, quấy rối, tấn công hoặc bắt nạt; không gây hại, xâm nhập, phát tán mã độc; không khai thác thông tin cá nhân cho mục đích ngoài phạm vi được phép. Đề thi do người dùng tạo có thể được Lớp Học Trực Tuyến lưu trữ, biên tập, chia sẻ, cấp phép hoặc khai thác, kể cả cho mục đích thương mại theo Điều khoản.',32);
+
+INSERT INTO wa_articles(slug,role_scope,route_key,status,keywords)
+SELECT slug,'ALL',route_key,'PUBLISHED',keywords FROM wa_guide_refresh
+ON CONFLICT(slug) DO UPDATE SET route_key=excluded.route_key,status='PUBLISHED',keywords=excluded.keywords,updated_at=now();
+
+INSERT INTO wa_article_versions(article_id,version,body,locale,published_at,title,reference_label,source_document,source_url,slide_number)
+SELECT a.id,COALESCE((SELECT max(v.version) FROM wa_article_versions v WHERE v.article_id=a.id),0)+1,
+ r.body,'vi',now(),r.title,'Trang '||r.slide_number||' · '||r.title,
+ 'Hướng dẫn sử dụng Lớp Học Trực Tuyến','/docs/Huong-dan-su-dung-LopHocTrucTuyen.pdf#page='||r.slide_number,r.slide_number
+FROM wa_guide_refresh r JOIN wa_articles a ON a.slug=r.slug;
+
+UPDATE wa_articles a SET current_version_id=v.id,updated_at=now()
+FROM (SELECT DISTINCT ON(article_id) id,article_id FROM wa_article_versions ORDER BY article_id,version DESC)v
+WHERE a.id=v.article_id AND a.slug IN(SELECT slug FROM wa_guide_refresh);
+INSERT INTO schema_migrations(name) VALUES ('043_registration_terms_and_guide_refresh.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

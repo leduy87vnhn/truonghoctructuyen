@@ -181,7 +181,7 @@ export function Register() {
   const { register } = useAuth();
   const errText = useErrorText();
   const nav = useNavigate();
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', accountType: 'teacher' });
+  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', accountType: 'teacher', acceptTerms: false, termsVersion: '2026-12-13' });
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
@@ -248,8 +248,23 @@ export function Register() {
         <Field label={t('auth.password')} hint={t('auth.passwordHint')}>
           <PwInput value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
         </Field>
+        <details className="card-flat" style={{ padding: 12 }}>
+          <summary className="bold clickable">Điều khoản sử dụng và Quy tắc cộng đồng</summary>
+          <div className="small stack-sm" style={{ marginTop: 12, maxHeight: 260, overflow: 'auto', paddingRight: 6 }}>
+            <p><b>1. Quyền sử dụng nội dung:</b> Khi tạo hoặc đăng tải đề thi, câu hỏi và học liệu, bạn xác nhận mình có quyền sử dụng nội dung đó. Bạn đồng ý cho Lớp Học Trực Tuyến quyền lưu trữ, sao chép, biên tập định dạng, phân phối, chia sẻ, cấp phép và khai thác nội dung này cho cá nhân hoặc tổ chức khác, kể cả cho mục đích thương mại, phù hợp pháp luật và chính sách bảo vệ dữ liệu.</p>
+            <p><b>2. Chuẩn mực nội dung:</b> Không đăng tải hoặc trao đổi nội dung tuyên truyền, vận động hay tranh luận chính trị; nội dung dung tục, khiêu dâm, bạo lực, thù ghét, phân biệt đối xử hoặc trái thuần phong mỹ tục Việt Nam; không xúc phạm, đe dọa, quấy rối, tấn công hoặc bắt nạt người khác.</p>
+            <p><b>3. An toàn hệ thống:</b> Không sử dụng website để gây hại cho bất kỳ cá nhân hoặc tổ chức nào; không lừa đảo, mạo danh, phát tán mã độc, thư rác, nội dung bất hợp pháp; không dò quét, xâm nhập, phá hoại, làm gián đoạn hoặc vượt qua biện pháp bảo vệ và hạn mức của hệ thống.</p>
+            <p><b>4. Quyền riêng tư:</b> Không thu thập, sao chép, công bố, mua bán hoặc sử dụng thông tin cá nhân, dữ liệu học sinh hay thông tin của tổ chức lấy từ website cho mục đích khác với hoạt động giáo dục và phạm vi được chủ thể có thẩm quyền cho phép.</p>
+            <p><b>5. Trách nhiệm tài khoản:</b> Bạn chịu trách nhiệm bảo mật tài khoản, tính chính xác của nội dung và việc tuân thủ quyền sở hữu trí tuệ, quyền trẻ em và pháp luật. Không chia sẻ mật khẩu, khóa truy cập hoặc cho người khác sử dụng tài khoản trái phép.</p>
+            <p><b>6. Xử lý vi phạm:</b> Hệ thống có quyền ẩn hoặc gỡ nội dung, giới hạn tính năng, tạm khóa hoặc chấm dứt tài khoản và phối hợp với cơ quan có thẩm quyền khi cần thiết. Điều khoản có thể được cập nhật; phiên bản mới sẽ được thông báo hoặc yêu cầu chấp thuận lại khi phù hợp.</p>
+          </div>
+        </details>
+        <label className="check" style={{ alignItems: 'flex-start' }}>
+          <input type="checkbox" required checked={form.acceptTerms} onChange={(e) => setForm({ ...form, acceptTerms: e.target.checked })} />
+          <span>Tôi đã đọc, hiểu và đồng ý với toàn bộ Điều khoản sử dụng và Quy tắc cộng đồng nêu trên.</span>
+        </label>
         {err && <div className="form-error">{errText(err)}</div>}
-        <button className="btn btn-gradient btn-lg btn-block" disabled={busy}>{busy ? <Spinner small /> : t('auth.createAccount')}</button>
+        <button className="btn btn-gradient btn-lg btn-block" disabled={busy || !form.acceptTerms}>{busy ? <Spinner small /> : t('auth.createAccount')}</button>
       </form>
     </AuthShell>
   );
