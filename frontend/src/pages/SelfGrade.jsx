@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Camera, CheckCircle2, CircleAlert, History, Lightbulb, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, Field, fmtDateTime, fmtScore, Modal, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
+import AiScanning from '../components/AiScanning.jsx';
 
 const VERDICT = {
   correct: { tone: 'green', text: 'Đúng', icon: CheckCircle2 },
@@ -67,8 +68,9 @@ export default function SelfGrade() {
   const history = useApi('/self-grade');
   const toast = useToast();
   const errText = useErrorText();
-  const previews = files.map((x) => URL.createObjectURL(x));
-  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [files]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previews = useMemo(() => files.map((x) => URL.createObjectURL(x)), [files]);
+  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
+  const [scanImages, setScanImages] = useState([]); // giữ ảnh cho hoạt cảnh quét trong lúc AI chấm
 
   const grade = async () => {
     const fd = new FormData();
@@ -76,11 +78,12 @@ export default function SelfGrade() {
     if (f.subject) fd.append('subject', f.subject);
     if (f.gradeLevel) fd.append('gradeLevel', f.gradeLevel);
     if (f.note.trim()) fd.append('note', f.note.trim());
+    setScanImages(files.map((x) => URL.createObjectURL(x)));
     setBusy(true);
     try {
       const r = await api.upload('/self-grade', fd);
       setResult(r); setFiles([]); history.reload();
-    } catch (e) { toast.error(errText(e)); } finally { setBusy(false); }
+    } catch (e) { toast.error(errText(e)); } finally { setBusy(false); setScanImages((u) => { u.forEach((x) => URL.revokeObjectURL(x)); return []; }); }
   };
   const open = async (id) => { try { setViewing(await api.get(`/self-grade/${id}`)); } catch (e) { toast.error(errText(e)); } };
   const remove = async (id) => { await api.del(`/self-grade/${id}`); history.reload(); };
@@ -103,6 +106,7 @@ export default function SelfGrade() {
           {busy ? <><Spinner small /> AI đang đọc và chấm bài… (khoảng 30–60 giây)</> : <><Sparkles size={18} /> Chấm bài</>}
         </button>
       </div>
+      <AiScanning open={busy} images={scanImages} />
       {result && <SelfGradeResult r={result} />}
       <div className="card stack-sm">
         <b className="row"><History size={16} /> Các lần chấm trước</b>

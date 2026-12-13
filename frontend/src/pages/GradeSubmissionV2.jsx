@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, fmtScore, Lightbox, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { SUBMISSION_STATUS } from './AssignmentDetail.jsx';
+import AiScanning from '../components/AiScanning.jsx';
 
 const keyText = (k) => {
   if (k == null) return null;
@@ -30,6 +31,7 @@ export default function GradeSubmissionV2() {
   const [scores, setScores] = useState({});
   const [comment, setComment] = useState('');
   const [zoom, setZoom] = useState(null);
+  const [aiBusy, setAiBusy] = useState(false);
   const toast = useToast();
   const errText = useErrorText();
   const d = data.data;
@@ -55,8 +57,9 @@ export default function GradeSubmissionV2() {
   const over = d.questions.find((q) => Number(scores[q.id]?.score) > Number(q.max_points));
 
   const aiGrade = async () => {
+    setAiBusy(true);
     try { const r = await api.post(`/v1/submissions/${id}/ai-grade`); toast.success(r.photos ? `AI đã đọc ${r.photos} ảnh và đề xuất điểm.` : 'AI đã đề xuất điểm.'); data.reload(); }
-    catch (e) { toast.error(errText(e)); }
+    catch (e) { toast.error(errText(e)); } finally { setAiBusy(false); }
   };
   const save = async () => {
     try {
@@ -96,6 +99,7 @@ export default function GradeSubmissionV2() {
           <button className="btn btn-ghost btn-icon" disabled={!d.next_id} onClick={() => nav(`/grading/submissions/${d.next_id}`)}><ChevronRight size={18} /></button>
         </div>}
       />
+      <AiScanning open={aiBusy} images={(d.version?.files || []).map((f) => f.url)} />
       {s.ai_error && <div className="form-error">Lần chấm AI trước bị lỗi: {s.ai_error}</div>}
       {d.version?.files?.length > 0 && (
         <div className="card stack-sm">

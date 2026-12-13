@@ -743,6 +743,28 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .ai-steps li.active .ai-step-mark { border: 2px solid var(--primary); border-top-color: transparent; border-radius: 50%; animation: welcome-spin .8s linear infinite; }
 @keyframes ai-blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ai-working *, .ai-working { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
+/* AI chấm bài: quét từng trang bài làm */
+.ai-scan-card { width: min(460px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.scan-stage { position: relative; width: 100%; display: grid; place-items: center; padding: 10px; border-radius: 16px; background: linear-gradient(160deg, #eef0ff, #e6f7fb); }
+.scan-page { position: relative; width: min(250px, 70%); aspect-ratio: 3 / 4; border-radius: 8px; overflow: hidden; background: #fff; box-shadow: 0 10px 28px rgba(18, 38, 84, .18); animation: scan-page-in .45s ease-out both; }
+.scan-page img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
+.scan-paper { position: absolute; inset: 0; padding: 14% 10%; display: flex; flex-direction: column; gap: 5.2%; }
+.scan-paper i { display: block; height: 3%; border-radius: 4px; background: #d9dcea; }
+.scan-paper i:first-child { width: 40% !important; background: #b9bfdc; }
+.scan-read { position: absolute; left: 0; right: 0; top: 0; height: 0; background: linear-gradient(180deg, rgba(99, 91, 255, .06), rgba(99, 91, 255, .14)); animation: scan-read 3.6s linear forwards; pointer-events: none; }
+.scan-line { position: absolute; left: -4%; right: -4%; top: 0; height: 3px; background: linear-gradient(90deg, transparent, var(--primary) 18%, #22d3ee 50%, var(--primary) 82%, transparent); box-shadow: 0 0 14px 3px rgba(99, 91, 255, .55); animation: scan-line 3.6s linear forwards; pointer-events: none; }
+.scan-mark { position: absolute; border: 2px solid rgba(236, 72, 153, .85); border-radius: 5px; background: rgba(236, 72, 153, .08); opacity: 0; animation: scan-mark 3.6s ease-out forwards; pointer-events: none; }
+.scan-chip { position: absolute; top: 14px; right: 14px; font-size: .72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; color: #fff; background: rgba(18, 38, 84, .72); }
+.scan-thumbs { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.scan-thumbs span { position: relative; width: 38px; height: 50px; border-radius: 6px; overflow: hidden; border: 2px solid var(--border); opacity: .55; transition: all .3s; }
+.scan-thumbs span img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-thumbs span.active { border-color: var(--primary); opacity: 1; transform: translateY(-3px); box-shadow: 0 4px 10px rgba(99, 91, 255, .35); }
+.scan-thumbs span.done { opacity: 1; border-color: var(--green); }
+.scan-thumbs span.done::after { content: '✓'; position: absolute; right: 1px; bottom: 0; font-size: .7rem; font-weight: 800; color: #fff; background: var(--green); border-radius: 4px; padding: 0 3px; }
+@keyframes scan-line { from { top: 0; } to { top: calc(100% - 3px); } }
+@keyframes scan-read { from { height: 0; } to { height: 100%; } }
+@keyframes scan-mark { 0% { opacity: 0; transform: scale(.9); } 4% { opacity: 1; transform: scale(1); } 70% { opacity: 1; } 100% { opacity: .55; } }
+@keyframes scan-page-in { from { opacity: 0; transform: translateX(18px) rotate(1.5deg); } to { opacity: 1; transform: none; } }
 
 /* Thông tin tác giả: dòng nhỏ góc dưới bên phải */
 .content { display: flex; flex-direction: column; min-height: calc(100vh - 64px); }
