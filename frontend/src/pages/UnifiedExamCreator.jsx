@@ -26,7 +26,8 @@ export default function UnifiedExamCreator() {
   const [rows, setRows] = useState([blankRow()]);
   const [manualItems, setManualItems] = useState([]);
   const [drafts, setDrafts] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(null);
+  const busy = !!working;
   const [matrixName, setMatrixName] = useState('');
   const documentInput = useRef(null);
   const matrixInput = useRef(null);
@@ -43,14 +44,18 @@ export default function UnifiedExamCreator() {
     if (!files.length) return;
     const form = new FormData();
     files.forEach((file) => form.append('files', file));
-    setBusy(true);
+    setWorking({
+      title: 'AI đang đọc đề có sẵn',
+      hint: 'Tệp nhiều trang hoặc ảnh chụp có thể mất 1–2 phút. Vui lòng không đóng trang.',
+      steps: ['Đang tải và kiểm tra các tệp…', 'Đang nhận dạng chữ, công thức và hình ảnh…', 'Đang tách từng câu hỏi và phương án…', 'Đang xác định đáp án và barem điểm…', 'Đang hoàn thiện bản đề để bạn kiểm tra…'],
+    });
     try {
       const result = await api.upload('/ai/import-exam', form);
       setDrafts(result.questions || []);
       setInfo((old) => ({ ...old, title: result.title || old.title, subject: result.subject || old.subject, gradeLevel: result.gradeLevel || old.gradeLevel, durationMinutes: result.durationMinutes || old.durationMinutes, assessmentType: result.assessmentType || old.assessmentType }));
       setStep(4);
       toast.success(`Đã phân tích ${files.length} tệp. Hãy kiểm tra đề trước khi lưu.`);
-    } catch (error) { toast.error(errorText(error)); } finally { setBusy(false); }
+    } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
   };
 
   const uploadMatrix = async (event) => {
@@ -58,7 +63,11 @@ export default function UnifiedExamCreator() {
     event.target.value = '';
     if (!file) return;
     const form = new FormData(); form.append('file', file);
-    setBusy(true);
+    setWorking({
+      title: 'Đang đọc ma trận đề',
+      hint: 'Hệ thống đang phân tích các ô và đối chiếu tổng số câu, tổng điểm.',
+      steps: ['Đang mở bảng tính…', 'Đang nhận diện chương và nội dung kiến thức…', 'Đang đọc loại câu hỏi và mức độ…', 'Đang tính số câu và barem điểm…', 'Đang điền dữ liệu vào biểu mẫu…'],
+    });
     try {
       const parsed = await api.upload('/ai/parse-matrix', form);
       setRows((parsed.requirements || []).map((r) => ({ ...r, totalPoints: Number(r.totalPoints) || 0 })));
@@ -68,12 +77,16 @@ export default function UnifiedExamCreator() {
       setMatrixName(file.name);
       (parsed.warnings || []).forEach((warning) => toast.info(warning));
       toast.success('Đã đọc ma trận và tự điền nội dung, loại câu, độ khó, số câu và điểm.');
-    } catch (error) { toast.error(errorText(error)); } finally { setBusy(false); }
+    } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
   };
 
   const generate = async () => {
     if (!rows.length || totalQuestions < 1) return toast.error('Ma trận phải có ít nhất một câu hỏi.');
-    setBusy(true);
+    setWorking({
+      title: `AI đang soạn đề ${totalQuestions} câu`,
+      hint: 'Đề càng nhiều câu và có tự luận càng cần thêm thời gian. Vui lòng không đóng trang.',
+      steps: ['Đang phân tích ma trận và nội dung kiến thức…', 'Đang soạn câu hỏi theo từng mức độ…', 'Đang giải từng câu để xác định đáp án…', 'Đang viết lời giải và chia barem điểm…', 'Đang kiểm tra trùng lặp và hoàn thiện đề…'],
+    });
     try {
       const difficultyCounts = Object.fromEntries(LEVELS.map((level) => [level, rows.filter((r) => r.difficulty === level).reduce((n, r) => n + Number(r.count || 0), 0)]));
       const grouped = new Map();
@@ -81,7 +94,7 @@ export default function UnifiedExamCreator() {
       const sections = [...grouped.values()].map((r) => ({ type: r.type, count: r.count, points: r.count ? r.score / r.count : 1 }));
       const result = await api.post('/ai/generate-exam', { title: info.title || null, subject: info.subject, gradeLevel: info.gradeLevel, topic, sourceText: sourceText || null, notes: notes || null, matrixRequirements: rows, difficultyCounts, sections });
       setDrafts(result.questions || []); setStep(4);
-    } catch (error) { toast.error(errorText(error)); } finally { setBusy(false); }
+    } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
   };
 
   const finish = async () => {
@@ -149,7 +162,7 @@ export default function UnifiedExamCreator() {
       {(drafts || []).map((q, index) => <div className="card stack-sm" key={index}><QuestionView q={q} index={index + 1} points={q.points} /><button className="btn btn-ghost btn-sm" onClick={() => setDrafts(drafts.filter((_, i) => i !== index))}><Trash2 size={15} /> Xóa</button></div>)}
     </div>}
 
-    <AiWorking open={busy} title="AI đang phân tích và xử lý đề" />
+    <AiWorking open={busy} title={working?.title} hint={working?.hint} steps={working?.steps} />
     <div className="sticky-bottom row between">
       <button className="btn" disabled={step === 1 || busy} onClick={() => setStep(step - 1)}><ChevronLeft size={17} /> Quay lại</button>
       {step === 1 && <button className="btn btn-primary" disabled={!canLeaveInfo || busy} onClick={() => setStep(2)}>Tiếp tục <ChevronRight size={17} /></button>}

@@ -729,6 +729,10 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .ai-orbit-dot.d3 { animation-duration: 4.6s; }
 .ai-orbit-dot.d3::after { background: #5b5bf6; width: 7px; height: 7px; top: auto; bottom: -2px; }
 .ai-working-title { font-size: 1.05rem; }
+.ai-progress { width: 100%; height: 8px; overflow: hidden; border-radius: 999px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.ai-progress > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--primary), var(--pink)); transition: width .8s ease; position: relative; overflow: hidden; }
+.ai-progress > span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 20%, rgba(255,255,255,.65) 45%, transparent 70%); animation: ai-progress-shine 1.5s linear infinite; }
+@keyframes ai-progress-shine { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .ai-dots i { font-style: normal; animation: ai-blink 1.2s infinite; }
 .ai-dots i:nth-child(2) { animation-delay: .2s; } .ai-dots i:nth-child(3) { animation-delay: .4s; }
 .ai-steps { list-style: none; margin: 0; padding: 0; width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; }

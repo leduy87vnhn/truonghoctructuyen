@@ -22,6 +22,7 @@ export default function AiWorking({ open, title = 'AI đang soạn đề', steps
   }, [open]);
   if (!open) return null;
   const step = Math.min(steps.length - 1, Math.floor(sec / 9));
+  const progress = Math.min(94, 8 + Math.floor(sec * 1.35));
   return (
     <div className="ai-working" role="status" aria-live="polite">
       <div className="ai-working-card">
@@ -31,6 +32,10 @@ export default function AiWorking({ open, title = 'AI đang soạn đề', steps
           <img src="/icon-192.png" alt="" className="ai-orbit-logo" />
         </div>
         <b className="ai-working-title">{title}<span className="ai-dots"><i>.</i><i>.</i><i>.</i></span></b>
+        <div className="ai-progress" aria-label={`Đã xử lý khoảng ${progress}%`}>
+          <span style={{ width: `${progress}%` }} />
+        </div>
+        <div className="xs muted">Đang xử lý khoảng {progress}%</div>
         <ul className="ai-steps">
           {steps.map((s, i) => (
             <li key={s} className={i < step ? 'done' : i === step ? 'active' : ''}>
@@ -38,7 +43,7 @@ export default function AiWorking({ open, title = 'AI đang soạn đề', steps
             </li>
           ))}
         </ul>
-        <div className="xs muted">{hint} · {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}</div>
+        <div className="xs muted">{hint} · Đã chờ {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, '0')}</div>
       </div>
     </div>
   );
