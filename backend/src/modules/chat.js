@@ -32,10 +32,13 @@ function checkRate(accountId) {
 
 async function requireMember(roomId, accountId, { moderator = false } = {}) {
   const { rows } = await query(
-    `SELECT role, joined_seq FROM chat_members WHERE room_id=$1 AND account_id=$2 AND left_at IS NULL`,
+    `SELECT cm.role, cm.joined_seq, cr.kind, cr.community_code, u.account_type
+       FROM chat_members cm JOIN chat_rooms cr ON cr.id=cm.room_id JOIN users u ON u.id=cm.account_id
+      WHERE cm.room_id=$1 AND cm.account_id=$2 AND cm.left_at IS NULL`,
     [roomId, accountId],
   );
   if (!rows[0]) throw forbidden('CHAT_NOT_MEMBER');
+  if (rows[0].kind === 'COMMUNITY' && !communityAllows(rows[0].community_code, rows[0].account_type)) throw forbidden('CHAT_COMMUNITY_FORBIDDEN');
   if (moderator && rows[0].role !== 'MODERATOR') throw forbidden('CHAT_MODERATOR_REQUIRED');
   return rows[0];
 }
@@ -55,17 +58,23 @@ async function requireSender(messageId, accountId) {
 }
 
 
-// ── Kênh cộng đồng: giáo viên + phụ huynh (không có học sinh). Tự vào khi mở chat. ──
-const COMMUNITY_TYPES = ['teacher', 'parent'];
+// ── Các kênh cộng đồng theo loại tài khoản. Tự tham gia khi mở chat. ──
+const COMMUNITY_CODES = {
+  teacher: ['GENERAL', 'TEACHERS'],
+  parent: ['GENERAL', 'PARENTS'],
+  student: ['STUDENTS'],
+};
+const communityAllows = (code, accountType) => COMMUNITY_CODES[accountType]?.includes(code) ?? false;
 async function ensureCommunityMember(userId, accountType) {
-  if (!COMMUNITY_TYPES.includes(accountType)) return;
-  const room = (await query(`SELECT id, next_seq FROM chat_rooms WHERE kind='COMMUNITY' LIMIT 1`)).rows[0];
-  if (!room) return;
+  const codes = COMMUNITY_CODES[accountType] || [];
+  if (!codes.length) return;
   // Người mới vào chỉ thấy tin từ lúc tham gia (joined_seq), không đọc lại lịch sử cũ.
   await query(
-    `INSERT INTO chat_members(room_id, account_id, joined_seq) VALUES ($1,$2,GREATEST($3::bigint - 50, 1))
-     ON CONFLICT (room_id, account_id) DO NOTHING`,
-    [room.id, userId, room.next_seq],
+    `INSERT INTO chat_members(room_id, account_id, joined_seq)
+     SELECT id,$1,GREATEST(next_seq - 50, 1) FROM chat_rooms
+      WHERE kind='COMMUNITY' AND community_code=ANY($2::text[])
+     ON CONFLICT (room_id, account_id) DO UPDATE SET left_at=NULL`,
+    [userId, codes],
   );
 }
 
@@ -86,10 +95,13 @@ r.get('/rooms', async (req, res) => {
   let cursorClause = '';
   if (cursor) { params.push(cursor); cursorClause = `AND cr.created_at < $${params.length}`; }
   const { rows } = await query(
-    `SELECT cr.id, cr.kind, cr.scope_id, cr.status,
+    `SELECT cr.id, cr.kind, cr.scope_id, cr.status, cr.community_code,
             CASE
               WHEN cr.kind='CLASS' THEN cls.name
               WHEN cr.kind='SCHOOL' THEN sch.name
+              WHEN cr.kind='COMMUNITY' AND cr.community_code='TEACHERS' THEN 'Cộng Đồng Giáo Viên'
+              WHEN cr.kind='COMMUNITY' AND cr.community_code='PARENTS' THEN 'Cộng Đồng Phụ Huynh'
+              WHEN cr.kind='COMMUNITY' AND cr.community_code='STUDENTS' THEN 'Nhóm Bạn Cùng Tiến'
               WHEN cr.kind='COMMUNITY' THEN 'Cộng đồng giáo viên & phụ huynh'
               WHEN cr.kind='DM' THEN (SELECT ou.full_name FROM chat_dm_pairs dp JOIN users ou ON ou.id = CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END WHERE dp.room_id=cr.id)
               ELSE NULL
@@ -171,6 +183,12 @@ r.post('/rooms/:id/messages', async (req, res) => {
   if (existing) return res.json(existing);
 
   const msg = await tx(async (c) => {
+    await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [req.user.id]);
+    const sent = Number((await c.query(
+      `SELECT count(*)::int AS count FROM chat_messages WHERE sender_id=$1 AND created_at > now() - interval '1 hour'`,
+      [req.user.id],
+    )).rows[0].count);
+    if (sent >= 100) throw new HttpError(429, 'CHAT_HOURLY_LIMIT', 'Bạn chỉ được gửi tối đa 100 tin nhắn trong 1 giờ trên tất cả các kênh.');
     // Allocate seq atomically
     const { rows: seqRows } = await c.query(
       `UPDATE chat_rooms SET next_seq=next_seq+1 WHERE id=$1 RETURNING next_seq-1 AS seq`,
@@ -437,6 +455,10 @@ chatAdminRouter.post('/rooms/:id/members', async (req, res) => {
   );
   const room = (await query(`SELECT * FROM chat_rooms WHERE id=$1`, [req.params.id])).rows[0];
   if (!room) throw notFound('CHAT_ROOM_NOT_FOUND');
+  if (room.kind === 'COMMUNITY') {
+    const account = (await query(`SELECT account_type FROM users WHERE id=$1`, [d.account_id])).rows[0];
+    if (!account || !communityAllows(room.community_code, account.account_type)) throw badRequest('CHAT_COMMUNITY_AUDIENCE_MISMATCH');
+  }
   const joinedSeq = room.next_seq;
   await query(
     `INSERT INTO chat_members(room_id, account_id, role, joined_seq) VALUES ($1,$2,$3,$4)
