@@ -4,7 +4,7 @@ import { Copy, FileQuestion, MoreVertical, Pencil, Plus, Search, Sparkles, Trash
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
-import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
+import { AsyncButton, Badge, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 import { emptyQuestion, fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
 import AiWorking from '../components/AiWorking.jsx';
 
