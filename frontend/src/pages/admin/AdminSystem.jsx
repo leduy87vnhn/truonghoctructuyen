@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Building2, CalendarRange, Cpu, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -482,6 +482,50 @@ function NotificationChannelsPanel({ onDirtyChange }) {
   );
 }
 
+function ScreenVisibilityPanel() {
+  const data = useApi('/admin/screen-visibility');
+  const { refresh } = useAuth();
+  const toast = useToast(), errText = useErrorText();
+  const [drafts, setDrafts] = useState({});
+  const screens = data.data?.screens || [];
+  const configurable = screens.filter((screen) => screen.configurable);
+  const changed = configurable.filter((screen) => screen.key in drafts && drafts[screen.key] !== screen.visible);
+  const groups = [...new Set(screens.map((screen) => screen.group))];
+  const save = async () => {
+    try {
+      await api.put('/admin/screen-visibility', { screens: changed.map((screen) => ({ key: screen.key, visible: drafts[screen.key] })) });
+      toast.success(`Đã lưu ${changed.length} thay đổi hiển thị.`);
+      setDrafts({});
+      data.reload();
+      await refresh();
+    } catch (e) { toast.error(errText(e)); }
+  };
+  if (data.loading) return <Spinner />;
+  if (data.error) return <ErrorBox error={data.error} onRetry={data.reload} />;
+  return <div className="stack">
+    <div className="card stack-sm">
+      <h3 className="row"><Eye size={18} /> Màn hình người dùng</h3>
+      <p className="small muted">Ẩn hoặc hiện các màn hình đối với tài khoản thông thường. Quản trị viên hệ thống luôn nhìn thấy mọi màn hình để có thể cấu hình lại. Các màn hình quản trị là màn hình hệ thống cố định và chỉ dành cho quản trị viên.</p>
+    </div>
+    <SaveAllBar count={changed.length} onSave={save} onReset={() => setDrafts({})} />
+    {groups.map((group) => <div className="card table-wrap" key={group}>
+      <h3 className="mb-2">{group}</h3>
+      <table><thead><tr><th>Màn hình</th><th>Đường dẫn</th><th style={{ textAlign: 'center' }}>Hiển thị</th></tr></thead><tbody>
+        {screens.filter((screen) => screen.group === group).map((screen) => {
+          const visible = screen.key in drafts ? drafts[screen.key] : screen.visible;
+          return <tr key={screen.key} style={screen.key in drafts && drafts[screen.key] !== screen.visible ? DIRTY_ROW : undefined}>
+            <td><b>{screen.label}</b><div className="xs muted">{screen.key}</div></td>
+            <td className="small">{screen.paths.join(', ')}</td>
+            <td style={{ textAlign: 'center' }}>{screen.configurable
+              ? <input type="checkbox" checked={visible} onChange={(e) => setDrafts({ ...drafts, [screen.key]: e.target.checked })} style={{ width: 18, height: 18, accentColor: 'var(--primary)' }} />
+              : <Badge tone="gray">Chỉ admin</Badge>}</td>
+          </tr>;
+        })}
+      </tbody></table>
+    </div>)}
+  </div>;
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -510,6 +554,7 @@ export default function AdminSystem() {
         { key: 'mail', label: 'Email', icon: Mail },
         { key: 'sms', label: 'SMS', icon: Smartphone },
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
+        { key: 'screens', label: 'Màn hình', icon: Eye },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
@@ -522,6 +567,7 @@ export default function AdminSystem() {
       {tab === 'mail' && <MailPanel stats={data} />}
       {tab === 'sms' && <SmsPanel />}
       {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
+      {tab === 'screens' && <ScreenVisibilityPanel />}
       {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}

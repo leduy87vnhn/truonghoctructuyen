@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { BookOpen, Building2, ChartColumn, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../ui.jsx';
+import { screenKeyForPath } from '../screenVisibility.js';
 
 // Màn hình "Tiện ích" trên mobile: gom các chức năng ít dùng hơn
 export default function More() {
   const { t } = useTranslation();
-  const { can, workspace, isAdmin } = useAuth();
+  const { can, workspace, isAdmin, screenEnabled } = useAuth();
   const items = [
     workspace && { to: '/exams/ai', icon: Wand2, label: t('nav.aiExam'), tone: 'pink' },
     workspace && { to: '/ai', icon: Sparkles, label: t('nav.ai'), tone: 'primary' },
@@ -20,7 +21,7 @@ export default function More() {
     isAdmin && { to: '/admin/system', icon: ShieldCheck, label: t('nav.system'), tone: 'gray' },
     { to: '/workspaces', icon: Library, label: t('nav.workspaces'), tone: 'primary' },
     { to: '/settings', icon: Settings, label: t('nav.settings'), tone: 'gray' },
-  ].filter(Boolean);
+  ].filter((item) => item && screenEnabled(screenKeyForPath(item.to)));
   return (
     <div className="stack">
       <PageHead title={t('nav.more')} />

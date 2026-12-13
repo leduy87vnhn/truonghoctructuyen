@@ -14,8 +14,32 @@ import { AUTH_POLICY_MODES, normalizePhone } from '../lib/identity.js';
 import { effectiveLimit, listDailyLimits, normalizeCategory } from '../lib/dailyLimits.js';
 import { sendSms, smsRuntimeState } from '../lib/sms.js';
 import { loadExamQuestions } from '../lib/grading.js';
+import { CONFIGURABLE_SCREEN_KEYS, screenVisibility, UI_SCREENS } from '../lib/uiScreens.js';
 
 const router = Router();
+
+router.get('/screen-visibility', async (_req, res) => {
+  const visibility = await screenVisibility({ query });
+  res.json({ screens: UI_SCREENS.map((screen) => ({ ...screen, visible: screen.systemOnly ? false : visibility[screen.key] !== false, configurable: !screen.systemOnly })) });
+});
+
+router.put('/screen-visibility', async (req, res) => {
+  const d = validate(z.object({ screens: z.array(z.object({ key: z.string().trim().min(1).max(100), visible: z.boolean() })).max(100) }), req.body);
+  const invalid = d.screens.find((screen) => !CONFIGURABLE_SCREEN_KEYS.has(screen.key));
+  if (invalid) throw badRequest('SCREEN_NOT_CONFIGURABLE', `Màn hình ${invalid.key} không được phép thay đổi`);
+  const unique = new Map(d.screens.map((screen) => [screen.key, screen.visible]));
+  await tx(async (c) => {
+    for (const [key, visible] of unique) {
+      await c.query(
+        `INSERT INTO ui_screen_settings(screen_key,visible_to_users,updated_by,updated_at) VALUES($1,$2,$3,now())
+         ON CONFLICT(screen_key) DO UPDATE SET visible_to_users=excluded.visible_to_users,updated_by=excluded.updated_by,updated_at=now()`,
+        [key, visible, req.user.id],
+      );
+    }
+    await audit(c, { userId: req.user.id, action: 'admin.screen_visibility.update', entity: 'ui_screen_settings', data: { screens: Object.fromEntries(unique) } });
+  });
+  res.json({ saved: unique.size, visibility: await screenVisibility({ query }) });
+});
 
 router.get('/stats', async (_req, res) => {
   const { rows } = await query(

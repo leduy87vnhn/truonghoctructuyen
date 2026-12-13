@@ -9,6 +9,7 @@ import { badRequest, conflict, unauthorized, validate } from '../lib/http.js';
 import { consumeEmailToken, issueEmailToken, throttle } from '../lib/emailTokens.js';
 import { sendMail, sendRawMail } from '../lib/mailer.js';
 import { normalizeEmail, normalizePhone, policySatisfied } from '../lib/identity.js';
+import { screenVisibility } from '../lib/uiScreens.js';
 
 const router = Router();
 
@@ -253,6 +254,7 @@ router.get('/me', authRequired, async (req, res) => {
     plan: await currentPlan(req.user.id),
     workspaces: await listMyWorkspaces(req.user.id, rows[0].is_system_admin),
     invites: await pendingInvites(rows[0].email),
+    screen_visibility: await screenVisibility({ query }),
   });
 });
 

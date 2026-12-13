@@ -19,7 +19,7 @@ export function AuthProvider({ children }) {
       store.setWs(current);
     }
     setWsId(current);
-    setState({ loading: false, user: data.user, plan: data.plan || null, workspaces: list, invites: data.invites || [] });
+    setState({ loading: false, user: data.user, plan: data.plan || null, workspaces: list, invites: data.invites || [], screenVisibility: data.screen_visibility || {} });
     if (data.user?.locale && data.user.locale !== i18n.language) {
       i18n.changeLanguage(data.user.locale);
       store.setLang(data.user.locale);
@@ -115,6 +115,7 @@ export function AuthProvider({ children }) {
     isStudent: state.user?.account_type === 'student',
     isParent: state.user?.account_type === 'parent',
     isAdmin: Boolean(state.user?.is_system_admin),
+    screenEnabled: (key) => !key || Boolean(state.user?.is_system_admin) || state.screenVisibility?.[key] !== false,
     login,
     verifyMfa,
     register,

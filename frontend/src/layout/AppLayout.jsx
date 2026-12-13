@@ -11,6 +11,7 @@ import { Avatar, colorFor, initials } from '../ui.jsx';
 import WebAssistantWidget from '../pages/WebAssistant.jsx';
 import { PlanBadge, PlanRemaining, expiringSoon } from '../components/PlanBadge.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
+import { screenKeyForPath } from '../screenVisibility.js';
 
 function Brand() {
   return (
@@ -28,7 +29,7 @@ export function wsLabel(ws, t) {
 
 function WorkspaceSwitcher() {
   const { t } = useTranslation();
-  const { workspaces, workspace, switchWorkspace } = useAuth();
+  const { workspaces, workspace, switchWorkspace, screenEnabled } = useAuth();
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
   const ref = useRef(null);
@@ -77,11 +78,11 @@ function WorkspaceSwitcher() {
               {w.id === workspace.id && <Check size={18} color="var(--primary)" />}
             </button>
           ))}
-          <div className="divider" style={{ margin: '6px 0' }} />
+          {screenEnabled('workspaces') && <><div className="divider" style={{ margin: '6px 0' }} />
           <button className="ws-item" onClick={() => { setOpen(false); nav('/workspaces'); }}>
             <div className="ws-dot tone-primary"><Plus size={16} /></div>
             <span className="small bold">{t('workspace.manage')}</span>
-          </button>
+          </button></>}
         </div>
       )}
     </div>
@@ -106,7 +107,7 @@ function useUnread() {
 
 function UserMenu() {
   const { t } = useTranslation();
-  const { user, plan, logout } = useAuth();
+  const { user, plan, logout, screenEnabled } = useAuth();
   const [open, setOpen] = useState(false);
   const nav = useNavigate();
   const ref = useRef(null);
@@ -130,7 +131,7 @@ function UserMenu() {
             </button>
           </div>
           <div className="divider" style={{ margin: '4px 0' }} />
-          <button onClick={() => { setOpen(false); nav('/settings'); }}><SettingsIcon size={17} /> {t('nav.settings')}</button>
+          {screenEnabled('settings') && <button onClick={() => { setOpen(false); nav('/settings'); }}><SettingsIcon size={17} /> {t('nav.settings')}</button>}
           <button onClick={logout}><LogOut size={17} /> {t('auth.logout')}</button>
         </div>
       )}
@@ -140,7 +141,8 @@ function UserMenu() {
 
 /** Mục "Gói tài khoản" ở thanh bên: kèm hạng gói và số ngày còn lại. */
 function PlanLink() {
-  const { plan } = useAuth();
+  const { plan, screenEnabled } = useAuth();
+  if (!screenEnabled('subscription')) return null;
   return (
     <NavLink to="/subscription" className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`} title={plan?.ends_at ? undefined : 'Gói Standard không giới hạn thời gian'}>
       <Star size={19} />
@@ -154,14 +156,14 @@ function PlanLink() {
 
 function TeacherSidebar() {
   const { t } = useTranslation();
-  const { can, workspace, isAdmin } = useAuth();
+  const { can, workspace, isAdmin, screenEnabled } = useAuth();
   const showOrg = workspace?.type === 'organization' && (can('member.manage') || can('report.view_org') || can('class.manage_all'));
-  const L = ({ to, icon: Icon, label, end }) => (
+  const L = ({ to, icon: Icon, label, end }) => !screenEnabled(screenKeyForPath(to)) ? null : (
     <NavLink to={to} end={end} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}>
       <Icon size={19} /> {label}
     </NavLink>
   );
-  const Sub = ({ to, label }) => (
+  const Sub = ({ to, label }) => !screenEnabled(screenKeyForPath(to)) ? null : (
     <NavLink to={to} className={({ isActive }) => (isActive ? 'active' : '')}>{label}</NavLink>
   );
   return (
@@ -216,8 +218,8 @@ function TeacherSidebar() {
 
 function StudentSidebar() {
   const { t } = useTranslation();
-  const { isParent, workspace, can } = useAuth();
-  const L = ({ to, icon: Icon, label, end }) => (
+  const { isParent, workspace, can, screenEnabled } = useAuth();
+  const L = ({ to, icon: Icon, label, end }) => !screenEnabled(screenKeyForPath(to)) ? null : (
     <NavLink to={to} end={end} className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}>
       <Icon size={19} /> {label}
     </NavLink>
@@ -264,7 +266,7 @@ function BottomNav({ items }) {
 
 export default function AppLayout({ student }) {
   const { t } = useTranslation();
-  const { workspace, isAdmin, isParent } = useAuth();
+  const { workspace, isAdmin, isParent, screenEnabled } = useAuth();
   const unread = useUnread();
   const nav = useNavigate();
   const loc = useLocation();
@@ -301,6 +303,9 @@ export default function AppLayout({ student }) {
     { to: '/ai', icon: Sparkles, label: 'Trợ lý' },
     { to: '/chat', icon: MessageCircle, label: 'Tin nhắn' },
   ];
+  const visibleTeacherItems = teacherItems.filter((item) => item.to === '/more' || screenEnabled(screenKeyForPath(item.to)));
+  const visibleStudentItems = studentItems.filter((item) => screenEnabled(screenKeyForPath(item.to)));
+  const currentScreen = screenKeyForPath(loc.pathname);
 
   return (
     <div className="app">
@@ -312,19 +317,19 @@ export default function AppLayout({ student }) {
           ) : (
             <WorkspaceSwitcher />
           )}
-          <button className="btn btn-ghost btn-icon" style={{ position: 'relative' }} onClick={() => nav('/notifications')} aria-label="notifications">
+          {screenEnabled('notifications') && <button className="btn btn-ghost btn-icon" style={{ position: 'relative' }} onClick={() => nav('/notifications')} aria-label="notifications">
             <Bell size={21} />
             {unread > 0 && <span className="nav-badge" style={{ top: 2, left: 24 }}>{unread > 99 ? '99+' : unread}</span>}
-          </button>
+          </button>}
           <UserMenu />
         </header>
         <main className="content">
-          <Outlet key={workspace?.id || 'none'} />
+          {screenEnabled(currentScreen) ? <Outlet key={workspace?.id || 'none'} /> : <div className="card stack"><h2>Màn hình đang được ẩn</h2><p className="muted">Quản trị viên hệ thống hiện không cho phép tài khoản thông thường truy cập màn hình này.</p></div>}
           <SiteFooter />
         </main>
-        <WebAssistantWidget />
+        {screenEnabled('ai_assistant') && <WebAssistantWidget />}
       </div>
-      <BottomNav items={student ? studentItems : teacherItems} />
+      <BottomNav items={student ? visibleStudentItems : visibleTeacherItems} />
     </div>
   );
 }

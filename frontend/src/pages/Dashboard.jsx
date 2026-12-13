@@ -10,17 +10,17 @@ import { wsLabel } from '../layout/AppLayout.jsx';
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
-  const { user, workspace, can } = useAuth();
+  const { user, workspace, can, screenEnabled } = useAuth();
   const { data, loading, error, reload } = useApi('/dashboard');
   const nav = useNavigate();
   const today = new Date().toLocaleDateString(i18n.language === 'en' ? 'en-GB' : 'vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   const firstName = user.full_name.trim().split(/\s+/).pop();
 
   const quick = [
-    can('exam.manage') && { icon: FilePlus2, label: t('dashboard.createExam'), to: '/exams?new=1', tone: 'primary' },
-    can('exam.manage') && can('ai.use') && { icon: Wand2, label: t('dashboard.aiExam'), to: '/exams/ai', tone: 'pink' },
-    can('grade.update') && { icon: PenLine, label: t('dashboard.grade'), to: '/grading', tone: 'orange' },
-    can('attendance.manage') && { icon: UserCheck, label: t('dashboard.attendance'), to: '/classes?pick=attendance', tone: 'green' },
+    can('exam.manage') && screenEnabled('exam_bank') && { icon: FilePlus2, label: t('dashboard.createExam'), to: '/exams?new=1', tone: 'primary' },
+    can('exam.manage') && can('ai.use') && screenEnabled('ai_exam') && { icon: Wand2, label: t('dashboard.aiExam'), to: '/exams/ai', tone: 'pink' },
+    can('grade.update') && screenEnabled('grading') && { icon: PenLine, label: t('dashboard.grade'), to: '/grading', tone: 'orange' },
+    can('attendance.manage') && screenEnabled('classes') && { icon: UserCheck, label: t('dashboard.attendance'), to: '/classes?pick=attendance', tone: 'green' },
   ].filter(Boolean);
 
   return (
@@ -34,10 +34,10 @@ export default function Dashboard() {
       {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : (
         <>
           <div className="grid-2 grid-4">
-            <StatCard icon={GraduationCap} value={data.stats.class_count} label={t('dashboard.classes')} tone="primary" onClick={() => nav('/classes')} />
-            <StatCard icon={Users} value={data.stats.student_count} label={t('dashboard.students')} tone="sky" onClick={() => nav('/students')} />
-            <StatCard icon={ClipboardCheck} value={data.stats.pending_grading} label={t('dashboard.pendingGrading')} tone="orange" onClick={() => nav('/grading')} />
-            <StatCard icon={Send} value={data.stats.active_assignments} label={t('dashboard.activeAssignments')} tone="green" onClick={() => nav('/assignments')} />
+            {screenEnabled('classes') && <StatCard icon={GraduationCap} value={data.stats.class_count} label={t('dashboard.classes')} tone="primary" onClick={() => nav('/classes')} />}
+            {screenEnabled('students') && <StatCard icon={Users} value={data.stats.student_count} label={t('dashboard.students')} tone="sky" onClick={() => nav('/students')} />}
+            {screenEnabled('grading') && <StatCard icon={ClipboardCheck} value={data.stats.pending_grading} label={t('dashboard.pendingGrading')} tone="orange" onClick={() => nav('/grading')} />}
+            {screenEnabled('assignments') && <StatCard icon={Send} value={data.stats.active_assignments} label={t('dashboard.activeAssignments')} tone="green" onClick={() => nav('/assignments')} />}
           </div>
 
           {quick.length > 0 && (
@@ -54,7 +54,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {data.org && (
+          {data.org && screenEnabled('organization') && (
             <div className="card">
               <div className="card-head">
                 <h3 className="row"><Building2 size={18} /> {t('dashboard.orgOverview')}</h3>
