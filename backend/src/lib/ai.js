@@ -172,7 +172,8 @@ export async function generateQuestions({ subject, gradeLevel, topic, type, diff
 Write all question content, options, explanation and rubric in ${langName(locale)}. Use plain text; for math you may use simple notation like x^2, sqrt(x), a/b.
 Use these cognitive levels consistently: recognition = recall or identify directly; comprehension = explain, classify or compare; application_low = apply a familiar rule in a simple situation; application_high = combine knowledge and reason through a novel or complex situation.
 For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
-Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
+For geometry, physics, chemistry or any question that is hard to understand without a figure, include a simple structured illustration. Use coordinates inside width/height and only lines, circles and text labels. Otherwise use null.
+Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"illustration":{"width":480,"height":280,"lines":[{"x1":10,"y1":10,"x2":100,"y2":100,"label":""}],"circles":[{"cx":100,"cy":100,"r":30,"label":"O"}],"labels":[{"x":20,"y":20,"text":"A"}]}|null,"difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
   const user = `Create ${count} questions.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
@@ -216,9 +217,22 @@ function normalizeQuestion(q, type, difficulty, points) {
     correct_answer: correct,
     explanation: q.explanation || '',
     rubric: q.rubric || '',
+    illustration: normalizeIllustration(q.illustration),
     difficulty: ['recognition', 'comprehension', 'application_low', 'application_high'].includes(q.difficulty) ? q.difficulty : ['recognition', 'comprehension', 'application_low', 'application_high'].includes(difficulty) ? difficulty : 'comprehension',
     points: qPoints,
   };
+}
+
+function normalizeIllustration(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const width = Math.min(800, Math.max(200, Number(raw.width) || 480));
+  const height = Math.min(600, Math.max(120, Number(raw.height) || 280));
+  const n = (value, max) => Math.min(max, Math.max(0, Number(value) || 0));
+  const text = (value, max = 80) => String(value || '').slice(0, max);
+  const lines = (Array.isArray(raw.lines) ? raw.lines : []).slice(0, 30).map((x) => ({ x1: n(x.x1, width), y1: n(x.y1, height), x2: n(x.x2, width), y2: n(x.y2, height), label: text(x.label, 30) }));
+  const circles = (Array.isArray(raw.circles) ? raw.circles : []).slice(0, 15).map((x) => ({ cx: n(x.cx, width), cy: n(x.cy, height), r: Math.min(Math.max(1, Number(x.r) || 1), Math.min(width, height) / 2), label: text(x.label, 30) }));
+  const labels = (Array.isArray(raw.labels) ? raw.labels : []).slice(0, 30).map((x) => ({ x: n(x.x, width), y: n(x.y, height), text: text(x.text) }));
+  return lines.length || circles.length || labels.length ? { width, height, lines, circles, labels } : null;
 }
 
 /** Bước lời giải AI sinh: bỏ điểm ghi lẫn trong chữ, làm tròn 0,25, tổng = điểm câu. */
@@ -281,7 +295,8 @@ Write everything (content, options, explanation, rubric) in ${langName(locale)}.
 For each question also give a short "explanation" of the correct answer. For essay questions give a "rubric" with a point breakdown that sums to the question's points.
 Difficulty definitions: recognition = recall or directly identify learned knowledge; comprehension = explain, classify, compare, or show understanding; application_low = apply one familiar rule or procedure in a simple situation; application_high = combine knowledge, reason through a novel or complex situation.
 For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
-Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
+For geometry, physics, chemistry or any question that is hard to understand without a figure, include a simple structured illustration using width, height, lines, circles and labels. Otherwise use null. Coordinates must stay inside the given width and height.
+Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"illustration":{"width":480,"height":280,"lines":[],"circles":[],"labels":[]}|null,"difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
   const user = `Create a ${total}-question ${title ? `exam titled "${title}"` : 'exam'}.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}

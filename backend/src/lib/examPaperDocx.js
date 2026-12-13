@@ -89,6 +89,20 @@ function optionsXml(options) {
   return out.join('');
 }
 
+/** Hình minh họa đơn giản bằng VML để Word vẫn hiển thị mà không cần tải ảnh ngoài. */
+function illustrationXml(value) {
+  if (!value) return '';
+  const width = Number(value.width) || 480, height = Number(value.height) || 280;
+  const label = (x, y, text) => `<v:shape style="position:absolute;left:${Number(x) || 0};top:${Number(y) || 0};width:100;height:22" stroked="f" filled="f"><v:textbox inset="0,0,0,0"><w:txbxContent>${para(run(String(text || ''), { size: 20 }), { compact: true })}</w:txbxContent></v:textbox></v:shape>`;
+  const shapes = [
+    ...(value.lines || []).map((line) => `<v:line from="${line.x1},${line.y1}" to="${line.x2},${line.y2}" strokecolor="202638" strokeweight="1.2pt"/>${line.label ? label((line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2 - 18, line.label) : ''}`),
+    ...(value.circles || []).map((circle) => `<v:oval style="position:absolute;left:${circle.cx - circle.r};top:${circle.cy - circle.r};width:${circle.r * 2};height:${circle.r * 2}" filled="f" strokecolor="202638" strokeweight="1.2pt"/>${circle.label ? label(circle.cx - 10, circle.cy - 10, circle.label) : ''}`),
+    ...(value.labels || []).map((item) => label(item.x, item.y - 12, item.text)),
+  ].join('');
+  if (!shapes) return '';
+  return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:pict><v:group style="position:relative;width:360pt;height:${Math.max(120, Math.round(360 * height / width))}pt" coordorigin="0,0" coordsize="${width},${height}"><v:rect style="position:absolute;left:0;top:0;width:${width};height:${height}" filled="f" strokecolor="D8DCE8"/>${shapes}</v:group></w:pict></w:r></w:p>`;
+}
+
 function headerXml(templateXml, header) {
   const start = templateXml.indexOf('<w:tbl>');
   const end = templateXml.indexOf('</w:tbl>', start) + '</w:tbl>'.length;
@@ -167,11 +181,12 @@ export async function buildExamPaperDocx(paper) {
       if (sec.instruction) x.push(para(run(sec.instruction, { i: true })));
       for (const it of sec.items) {
         x.push(contentXml(it.label, it.lines, it.note));
+        x.push(illustrationXml(it.illustration));
         x.push(optionsXml(it.options));
       }
       x.push(para(''));
     }
-    for (const it of part.essays || []) x.push(contentXml(it.label, it.lines));
+    for (const it of part.essays || []) { x.push(contentXml(it.label, it.lines)); x.push(illustrationXml(it.illustration)); }
   }
   x.push(para(''), para(run('—— HẾT ——', { i: true }), { align: 'center' }));
 

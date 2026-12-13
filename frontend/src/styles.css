@@ -355,6 +355,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ============ Misc ============ */
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .page-head .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+@media (max-width: 600px) {
+  .page-head { display: block; }
+  .page-head > .row-wrap { margin-top: 12px; width: 100%; align-items: stretch; }
+  .page-head > .row-wrap > .btn { flex: 1 1 auto; white-space: nowrap; }
+}
+.question-illustration { display: block; width: min(100%, 520px); max-height: 360px; margin: 12px auto 4px; }
+.question-illustration text { font: 15px system-ui, sans-serif; fill: #202638; }
 .back { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; font-size: 0.88rem; margin-bottom: 8px; cursor: pointer; background: none; border: 0; padding: 0; }
 .empty { text-align: center; padding: 36px 16px; color: var(--muted); }
 .empty-ic { width: 64px; height: 64px; border-radius: 20px; margin: 0 auto 12px; display: grid; place-items: center; background: var(--primary-50); color: var(--primary); }

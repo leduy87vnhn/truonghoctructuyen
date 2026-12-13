@@ -263,7 +263,7 @@ export async function syncChatForStudents(db, studentIds) {
 /** Câu hỏi đề thi → nội dung câu hỏi của bài giao (giữ loại câu, phương án; đáp án để riêng). */
 export function examQuestionToAssignment(q) {
   return {
-    content: { text: q.content, type: q.type, options: Array.isArray(q.options) ? q.options : [], explanation: q.explanation || null },
+    content: { text: q.content, type: q.type, options: Array.isArray(q.options) ? q.options : [], explanation: q.explanation || null, illustration: q.illustration || null },
     maxPoints: Number(q.points) || 0,
     answerKey: q.correct_answer === undefined ? null : q.correct_answer,
     rubric: q.rubric || null,

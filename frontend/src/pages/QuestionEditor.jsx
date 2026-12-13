@@ -37,6 +37,7 @@ export function fromApi(q) {
     gradeLevel: q.grade_level ?? q.gradeLevel ?? '',
     topic: q.topic || '',
     answerSteps: Array.isArray(q.answer_steps) ? q.answer_steps : [],
+    illustration: q.illustration || null,
   };
 }
 
@@ -54,6 +55,7 @@ export function toPayload(f) {
     subject: f.subject || null,
     gradeLevel: f.gradeLevel || null,
     topic: f.topic || null,
+    illustration: f.illustration || null,
     ...(f.type === 'essay' && f.answerSteps?.length ? { answerSteps: f.answerSteps.map((x) => ({ content: String(x.content), points: Number(x.points) || 0 })) } : {}),
   };
 }
@@ -173,6 +175,7 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
         {index != null && <div className="q-num">{index}</div>}
         <div className="grow">
           <div className="pre-wrap">{q.content}</div>
+          {q.illustration && <QuestionIllustration value={q.illustration} />}
           <div className="row-wrap mt-1">
             <Badge tone="primary">{t(`qtype.${q.type}`)}</Badge>
             {q.difficulty && <Badge tone={{ easy: 'green', medium: 'yellow', hard: 'red' }[q.difficulty]}>{t(`difficulty.${q.difficulty}`)}</Badge>}
@@ -200,4 +203,15 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
       )}
     </div>
   );
+}
+
+export function QuestionIllustration({ value }) {
+  if (!value) return null;
+  const width = Number(value.width) || 480, height = Number(value.height) || 280;
+  return <svg className="question-illustration" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hình minh họa câu hỏi">
+    <rect x="1" y="1" width={width - 2} height={height - 2} rx="8" fill="white" stroke="#d8dce8" />
+    {(value.lines || []).map((line, i) => <g key={`l${i}`}><line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#202638" strokeWidth="2" />{line.label && <text x={(line.x1 + line.x2) / 2} y={(line.y1 + line.y2) / 2 - 5} textAnchor="middle">{line.label}</text>}</g>)}
+    {(value.circles || []).map((circle, i) => <g key={`c${i}`}><circle cx={circle.cx} cy={circle.cy} r={circle.r} fill="none" stroke="#202638" strokeWidth="2" />{circle.label && <text x={circle.cx} y={circle.cy + 4} textAnchor="middle">{circle.label}</text>}</g>)}
+    {(value.labels || []).map((label, i) => <text key={`t${i}`} x={label.x} y={label.y}>{label.text}</text>)}
+  </svg>;
 }

@@ -103,6 +103,7 @@ export default function ExamBuilder() {
       durationMinutes: exam.duration_minutes || '',
       description: exam.description || '',
       shuffleQuestions: exam.shuffle_questions,
+      assessmentType: exam.assessment_type || 'OTHER',
     });
     setItems(exam.questions.map((q) => ({ questionId: q.question_id, questionVersionId: q.question_version_id, points: Number(q.points), q })));
     setDirty(false);

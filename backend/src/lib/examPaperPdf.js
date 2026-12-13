@@ -147,6 +147,26 @@ function writeContent(w, label, textLines, note) {
   if (first && label) w.rich([{ text: label, b: true }, ...(note ? [{ text: ` ${note}`, i: true }] : [])]);
 }
 
+function writeIllustration(w, illustration) {
+  if (!illustration) return;
+  const sourceW = Number(illustration.width) || 480, sourceH = Number(illustration.height) || 280;
+  const width = Math.min(w.width * 0.72, 360), height = width * sourceH / sourceW;
+  w.ensure(height + 12);
+  const x = MARGIN + (w.width - width) / 2, y = w.doc.y + 4, sx = width / sourceW, sy = height / sourceH;
+  const doc = w.doc.save().lineWidth(1).strokeColor('#202638').fillColor('#202638').font('R').fontSize(9);
+  doc.roundedRect(x, y, width, height, 5).stroke('#d8dce8');
+  for (const line of illustration.lines || []) {
+    doc.moveTo(x + line.x1 * sx, y + line.y1 * sy).lineTo(x + line.x2 * sx, y + line.y2 * sy).stroke('#202638');
+    if (line.label) doc.text(String(line.label), x + ((line.x1 + line.x2) / 2) * sx - 20, y + ((line.y1 + line.y2) / 2) * sy - 10, { width: 40, align: 'center' });
+  }
+  for (const circle of illustration.circles || []) {
+    doc.ellipse(x + circle.cx * sx, y + circle.cy * sy, circle.r * sx, circle.r * sy).stroke('#202638');
+    if (circle.label) doc.text(String(circle.label), x + circle.cx * sx - 15, y + circle.cy * sy - 5, { width: 30, align: 'center' });
+  }
+  for (const label of illustration.labels || []) doc.text(String(label.text), x + label.x * sx, y + label.y * sy - 8, { width: 80 });
+  doc.restore(); w.doc.x = MARGIN; w.doc.y = y + height + 8;
+}
+
 function writeOptions(w, options) {
   if (!options.length) return;
   const longest = Math.max(...options.map((o) => o.text.length));
@@ -194,11 +214,12 @@ export async function buildExamPaperPdf(paper) {
       if (sec.instruction) w.rich([{ text: sec.instruction, i: true }]);
       for (const it of sec.items) {
         writeContent(w, it.label, it.lines, it.note);
+        writeIllustration(w, it.illustration);
         writeOptions(w, it.options);
       }
       doc.y += BODY / 2;
     }
-    for (const it of part.essays || []) writeContent(w, it.label, it.lines);
+    for (const it of part.essays || []) { writeContent(w, it.label, it.lines); writeIllustration(w, it.illustration); }
   }
   doc.y += BODY;
   w.rich([{ text: '—— HẾT ——', i: true }], { align: 'center' });

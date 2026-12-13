@@ -9,6 +9,12 @@ import { scaleSteps } from '../lib/ai.js';
 const router = Router();
 
 const optionSchema = z.object({ id: z.string().min(1).max(5), text: z.string().max(2000) });
+const illustrationSchema = z.object({
+  width: z.number().min(200).max(800).default(480), height: z.number().min(120).max(600).default(280),
+  lines: z.array(z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(), label: z.string().max(30).optional() })).max(30).default([]),
+  circles: z.array(z.object({ cx: z.number(), cy: z.number(), r: z.number().positive(), label: z.string().max(30).optional() })).max(15).default([]),
+  labels: z.array(z.object({ x: z.number(), y: z.number(), text: z.string().max(80) })).max(30).default([]),
+}).nullish();
 
 export const questionSchema = z
   .object({
@@ -27,6 +33,7 @@ export const questionSchema = z
     tags: z.array(z.string().max(50)).max(20).default([]),
     // Lời giải từng bước (câu tự luận) do AI sinh lúc tạo câu hỏi/đề — dùng làm đáp án khi xuất PDF/DOCX
     answerSteps: z.array(z.object({ content: z.string().max(3000), points: z.number().min(0).max(100) })).max(40).optional(),
+    illustration: illustrationSchema,
   })
   .superRefine((q, ctx) => {
     const ids = q.options.map((o) => o.id);
@@ -72,25 +79,25 @@ export async function questionSubject(db, d, { lenient = false } = {}) {
   return { subject: s?.name ?? null, subjectId: s?.id ?? null, gradeLevel };
 }
 
-export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null) {
+export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null, contentOrigin = 'MANUAL') {
   const d = normalizeForSave(raw);
   const sub = await questionSubject(db, d, { lenient: !!sourceQuestionId });
   const { rows } = await db.query(
-    `INSERT INTO questions(workspace_id, type, subject, grade_level, topic, difficulty, tags, source_question_id, created_by, subject_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [wsId, d.type, sub.subject, sub.gradeLevel, d.topic ?? null, d.difficulty, d.tags || [], sourceQuestionId, userId, sub.subjectId],
+    `INSERT INTO questions(workspace_id, type, subject, grade_level, topic, difficulty, tags, source_question_id, created_by, subject_id, content_origin)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+    [wsId, d.type, sub.subject, sub.gradeLevel, d.topic ?? null, d.difficulty, d.tags || [], sourceQuestionId, userId, sub.subjectId, contentOrigin],
   );
   const v = await db.query(
-    `INSERT INTO question_versions(question_id, version, content, options, correct_answer, explanation, rubric, default_points, created_by)
-     VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [rows[0].id, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, userId],
+    `INSERT INTO question_versions(question_id, version, content, options, correct_answer, explanation, rubric, default_points, created_by, illustration)
+     VALUES ($1,1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+    [rows[0].id, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, userId, d.illustration ? JSON.stringify(d.illustration) : null],
   );
   await saveAnswerSteps(db, v.rows[0].id, d, userId);
   return { ...rows[0], version: v.rows[0] };
 }
 
 const SELECT_Q = `
-  SELECT q.*, qv.id AS version_id, qv.content, qv.options, qv.correct_answer, qv.explanation, qv.rubric, qv.default_points,
+  SELECT q.*, qv.id AS version_id, qv.content, qv.options, qv.correct_answer, qv.explanation, qv.rubric, qv.default_points, qv.illustration,
          u.full_name AS created_by_name,
          (SELECT count(DISTINCT eq.exam_id) FROM exam_questions eq JOIN question_versions v2 ON v2.id = eq.question_version_id
            WHERE v2.question_id = q.id) AS used_in_exams
@@ -134,11 +141,12 @@ router.post('/', requirePerm('question.manage'), async (req, res) => {
 });
 
 router.post('/bulk', requirePerm('question.manage'), async (req, res) => {
-  const list = validate(z.object({ questions: z.array(z.any()).min(1).max(50) }), req.body).questions;
+  const body = validate(z.object({ questions: z.array(z.any()).min(1).max(50), generatedByAi: z.boolean().default(false) }), req.body);
+  const list = body.questions;
   const parsed = list.map((x) => validate(questionSchema, x));
   const created = await tx(async (c) => {
     const out = [];
-    for (const d of parsed) out.push(await createQuestion(c, req.ws.id, req.user.id, d));
+    for (const d of parsed) out.push(await createQuestion(c, req.ws.id, req.user.id, d, null, body.generatedByAi ? 'AI' : 'MANUAL'));
     return out;
   });
   res.status(201).json({ created: created.length, ids: created.map((q) => q.id) });
@@ -169,9 +177,9 @@ router.put('/:id', requirePerm('question.manage'), async (req, res) => {
   const result = await tx(async (c) => {
     const next = old.current_version + 1;
     const v = await c.query(
-      `INSERT INTO question_versions(question_id, version, content, options, correct_answer, explanation, rubric, default_points, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [old.id, next, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, req.user.id],
+      `INSERT INTO question_versions(question_id, version, content, options, correct_answer, explanation, rubric, default_points, created_by, illustration)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [old.id, next, d.content, JSON.stringify(d.options), JSON.stringify(d.correctAnswer), d.explanation ?? null, d.rubric ?? null, d.points, req.user.id, d.illustration ? JSON.stringify(d.illustration) : null],
     );
     await c.query(
       `UPDATE questions SET current_version = $2, subject = $3, grade_level = $4, topic = $5, difficulty = $6, tags = $7, subject_id = $8, updated_at = now() WHERE id = $1`,
@@ -216,10 +224,12 @@ export function versionToInput(row) {
     rubric: row.rubric,
     points: Number(row.default_points),
     subject: row.subject,
+    subjectId: row.subject_id || null,
     gradeLevel: row.grade_level,
     topic: row.topic,
     difficulty: row.difficulty,
     tags: row.tags,
+    illustration: row.illustration || null,
   };
 }
 

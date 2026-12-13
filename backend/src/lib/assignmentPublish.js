@@ -32,9 +32,9 @@ export async function publishExamToClass(db, { exam, classId, user, workspaceId,
   const enrollments = (await db.query(`SELECT id FROM class_enrollments WHERE class_id = $1 AND status = 'active'`, [classId])).rows;
   const questions = await loadExamQuestions(db, exam.id);
   const assignment = (await db.query(
-    `INSERT INTO assignments(workspace_id, exam_id, class_id, subject_class_id, term_id, title, instructions, mode, due_at, allow_late, late_policy, status, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,'online',$8,$9,$10,'DRAFT',$11) RETURNING *`,
-    [workspaceId, exam.id, classId, context.subjectClass.id, context.term.id, title || exam.title, instructions ?? null, dueAt ?? null, allowLate, allowLate ? 'ALLOW_MARK_LATE' : 'BLOCK', user.id],
+    `INSERT INTO assignments(workspace_id, exam_id, class_id, subject_class_id, term_id, title, instructions, mode, due_at, allow_late, late_policy, status, created_by, content_origin)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'online',$8,$9,$10,'DRAFT',$11,$12) RETURNING *`,
+    [workspaceId, exam.id, classId, context.subjectClass.id, context.term.id, title || exam.title, instructions ?? null, dueAt ?? null, allowLate, allowLate ? 'ALLOW_MARK_LATE' : 'BLOCK', user.id, exam.content_origin || 'MANUAL'],
   )).rows[0];
   const content = {
     blocks: [],

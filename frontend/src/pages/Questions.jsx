@@ -64,7 +64,7 @@ export function AIQuestionsModal({ open, onClose, onSaved }) {
   const save = async () => {
     const qs = drafts.filter((_, i) => selected[i]).map((q) => toPayload(fromApi(q)));
     try {
-      const r = await api.post('/questions/bulk', { questions: qs });
+      const r = await api.post('/questions/bulk', { questions: qs, generatedByAi: true });
       toast.success(t('questions.savedN', { n: r.created }));
       setDrafts(null);
       onSaved();
@@ -192,6 +192,7 @@ export default function Questions() {
             <div key={q.id} className="card row" style={{ alignItems: 'flex-start' }}>
               <div className="grow">
                 <QuestionView q={q} points={q.default_points} />
+                {q.content_origin === 'AI' && <Badge tone="pink"><Sparkles size={12} /> Tạo bởi AI</Badge>}
                 <div className="xs muted mt-2">v{q.current_version} · {q.created_by_name}{q.used_in_exams > 0 ? ` · ${t('questions.usedIn', { n: q.used_in_exams })}` : ''}</div>
               </div>
               {canEdit && (

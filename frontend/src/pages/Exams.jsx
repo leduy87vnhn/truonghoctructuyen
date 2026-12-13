@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bookmark, BookmarkX, ClipboardList, Copy, Download, FileStack, Hash, MoreVertical, Plus, Search, Send, Share2, Trash2, Wand2 } from 'lucide-react';
+import { Bookmark, BookmarkX, ClipboardList, Copy, Download, FileStack, Hash, MoreVertical, Plus, Search, Send, Share2, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
 import AssignModal from './AssignModal.jsx';
 import { CopyToModal } from './Questions.jsx';
+import { useSubjects } from '../components/SubjectGradeFields.jsx';
+
+export const ASSESSMENT_TYPES = [
+  ['PRACTICE', 'Luyện tập'], ['FIFTEEN_MINUTE', 'Kiểm tra 15 phút'], ['FORTY_FIVE_MINUTE', 'Kiểm tra 45 phút'],
+  ['MIDTERM_1', 'Giữa học kỳ 1'], ['FINAL_1', 'Học kỳ 1'], ['MIDTERM_2', 'Giữa học kỳ 2'], ['FINAL_2', 'Học kỳ 2'], ['OTHER', 'Khác'],
+];
+const assessmentLabel = (value) => ASSESSMENT_TYPES.find(([key]) => key === value)?.[1] || 'Khác';
 
 export function ExamInfoForm({ value: f, onChange, titleRequired = true, titleHint }) {
   const { t } = useTranslation();
@@ -23,12 +30,13 @@ export function ExamInfoForm({ value: f, onChange, titleRequired = true, titleHi
       <Field label={t('exams.duration')} hint={t('exams.durationHint')}>
         <input className="input" type="number" min="1" value={f.durationMinutes} onChange={set('durationMinutes')} />
       </Field>
+      <Field label="Loại kiểm tra"><select className="select" value={f.assessmentType || 'OTHER'} onChange={set('assessmentType')}>{ASSESSMENT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
       <Field label={t('common.description')}><textarea className="textarea" style={{ minHeight: 70 }} value={f.description} onChange={set('description')} /></Field>
     </div>
   );
 }
 
-export const emptyExamInfo = () => ({ title: '', kind: 'exercise', subject: '', gradeLevel: '', durationMinutes: '', description: '' });
+export const emptyExamInfo = () => ({ title: '', kind: 'exercise', subject: '', gradeLevel: '', durationMinutes: '', description: '', assessmentType: 'OTHER' });
 export const examInfoPayload = (f) => ({
   title: f.title,
   kind: f.kind,
@@ -36,7 +44,28 @@ export const examInfoPayload = (f) => ({
   gradeLevel: f.gradeLevel || null,
   durationMinutes: f.durationMinutes ? Number(f.durationMinutes) : null,
   description: f.description || null,
+  assessmentType: f.assessmentType || 'OTHER',
 });
+
+function ExamLibrarySearch({ open, onClose, onSaved }) {
+  const subjects = useSubjects();
+  const [filters, setFilters] = useState({ gradeLevel: '', subjectId: '', assessmentType: '', publishedFrom: '', publishedTo: '' });
+  const [results, setResults] = useState(null), [busy, setBusy] = useState(false);
+  const toast = useToast(), errText = useErrorText();
+  const search = async () => { setBusy(true); try { const qs = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => value))).toString(); setResults(await api.get(`/exams/library/search${qs ? `?${qs}` : ''}`)); } catch (error) { toast.error(errText(error)); } finally { setBusy(false); } };
+  const save = async (exam) => { try { await api.post(`/exams/library/${exam.id}/save`); setResults((items) => items.map((item) => item.id === exam.id ? { ...item, saved: true } : item)); toast.success('Đã lưu đề và các câu hỏi vào kho của bạn.'); onSaved(); } catch (error) { toast.error(errText(error)); } };
+  return <Modal open={open} onClose={onClose} title="Tìm đề trong thư viện" size="lg"><div className="stack">
+    <p className="small muted">Mỗi lần tìm, hệ thống chọn ngẫu nhiên tối đa 10 đề đã xuất bản phù hợp điều kiện.</p>
+    <div className="grid-2">
+      <Field label="Khối lớp"><select className="select" value={filters.gradeLevel} onChange={(e) => setFilters({ ...filters, gradeLevel: e.target.value })}><option value="">Tất cả</option>{Array.from({ length: 12 }, (_, i) => i + 1).map((grade) => <option key={grade} value={grade}>Lớp {grade}</option>)}</select></Field>
+      <Field label="Bộ môn"><select className="select" value={filters.subjectId} onChange={(e) => setFilters({ ...filters, subjectId: e.target.value })}><option value="">Tất cả</option>{subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}</select></Field>
+      <Field label="Loại kiểm tra"><select className="select" value={filters.assessmentType} onChange={(e) => setFilters({ ...filters, assessmentType: e.target.value })}><option value="">Tất cả</option>{ASSESSMENT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>
+      <div className="grid-2"><Field label="Xuất bản từ"><input className="input" type="date" value={filters.publishedFrom} onChange={(e) => setFilters({ ...filters, publishedFrom: e.target.value })} /></Field><Field label="Đến"><input className="input" type="date" value={filters.publishedTo} onChange={(e) => setFilters({ ...filters, publishedTo: e.target.value })} /></Field></div>
+    </div>
+    <button className="btn btn-primary" onClick={search} disabled={busy}>{busy ? <Spinner small /> : <Search size={17} />} Tìm ngẫu nhiên 10 đề</button>
+    {results && (results.length === 0 ? <Empty icon={Search} title="Không tìm thấy đề phù hợp" /> : <div className="stack-sm">{results.map((exam) => <div className="card-flat row" key={exam.id} style={{ alignItems: 'flex-start' }}><div className="grow"><b>{exam.title}</b><div className="small muted">{exam.subject} · Lớp {exam.grade_level} · {assessmentLabel(exam.assessment_type)}</div><div className="row-wrap mt-1">{exam.content_origin === 'AI' && <Badge tone="pink"><Sparkles size={12} /> AI</Badge>}<Badge>{exam.question_count} câu</Badge><Badge tone="orange">{exam.total_points} điểm</Badge></div></div><AsyncButton className="btn btn-primary btn-sm" disabled={exam.saved} onClick={() => save(exam)}><Bookmark size={15} /> {exam.saved ? 'Đã lưu' : 'Lưu đề'}</AsyncButton></div>)}</div>)}
+  </div></Modal>;
+}
 
 const STATUSES = ['', 'draft', 'pending_review', 'published'];
 
@@ -127,6 +156,7 @@ export default function Exams() {
   const [assigning, setAssigning] = useState(null);
   const [copying, setCopying] = useState(null);
   const [menu, setMenu] = useState(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const nav = useNavigate();
   const toast = useToast();
   const errText = useErrorText();
@@ -164,6 +194,7 @@ export default function Exams() {
         sub={t('exams.sub')}
         actions={can('exam.manage') && (
           <>
+            <button className="btn btn-soft" onClick={() => setLibraryOpen(true)}><Search size={18} /> Tìm đề</button>
             {can('ai.use') && <button className="btn btn-gradient" onClick={() => nav('/exams/ai')}><Wand2 size={18} /> {t('exams.createWithAI')}</button>}
             <button className="btn btn-primary" onClick={() => { setInfo(emptyExamInfo()); setParams({ new: '1' }); }}><Plus size={18} /> {t('exams.create')}</button>
           </>
@@ -212,6 +243,8 @@ export default function Exams() {
               <div className="row-wrap">
                 {e.saved ? <Badge tone="sky"><Bookmark size={12} /> Đã lưu</Badge> : <ExamStatusBadge status={e.status} />}
                 <Badge tone="primary">{t(`exams.kind.${e.kind}`)}</Badge>
+                {e.content_origin === 'AI' && <Badge tone="pink"><Sparkles size={12} /> Tạo bởi AI</Badge>}
+                <Badge>{assessmentLabel(e.assessment_type)}</Badge>
                 <Badge>{t('exams.nQuestions', { n: e.question_count })}</Badge>
                 <Badge tone="orange">{t('questions.nPoints', { n: e.total_points })}</Badge>
                 {e.assignment_count > 0 && <Badge tone="green">{t('exams.assignedN', { n: e.assignment_count })}</Badge>}
@@ -233,6 +266,7 @@ export default function Exams() {
           <AsyncButton className="btn btn-primary" onClick={create} disabled={!info.title.trim() || !info.subject}>{t('common.continue')}</AsyncButton>
         </div>
       </Modal>
+      <ExamLibrarySearch open={libraryOpen} onClose={() => setLibraryOpen(false)} onSaved={reload} />
       <AssignModal open={!!assigning} examId={assigning?.id} onClose={() => setAssigning(null)} onDone={() => { setAssigning(null); reload(); nav('/assignments'); }} />
       <CopyToModal
         open={!!copying}

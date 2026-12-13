@@ -7,7 +7,7 @@ export async function loadExamQuestions(db, examId, { includeAnswers = true } = 
   const { rows } = await db.query(
     `SELECT eq.id, eq.position, eq.points, q.id AS question_id, q.type, q.topic, q.difficulty,
             qv.id AS question_version_id, qv.version, qv.content, qv.options,
-            qv.correct_answer, qv.explanation, qv.rubric
+            qv.correct_answer, qv.explanation, qv.rubric, qv.illustration, q.content_origin
        FROM exam_questions eq
        JOIN question_versions qv ON qv.id = eq.question_version_id
        JOIN questions q ON q.id = qv.question_id

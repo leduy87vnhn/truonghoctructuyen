@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, ImagePlus, Send, Trash2 } from 'lucide-react';
 import { api } from '../../api.js';
+import { QuestionIllustration } from '../QuestionEditor.jsx';
 import { AsyncButton, Badge, ErrorBox, fmtDateTime, fmtScore, Lightbox, PageHead, Spinner, useConfirm, useErrorText, useToast } from '../../ui.jsx';
 
 const TYPE_LABEL = { single_choice: 'Trắc nghiệm', multiple_choice: 'Nhiều đáp án', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn', essay: 'Tự luận' };
@@ -135,6 +136,7 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
               {r && <Badge tone={Number(r.score) >= Number(q.max_points) ? 'green' : Number(r.score) > 0 ? 'yellow' : 'red'}>{fmtScore(r.score)}/{fmtScore(q.max_points)}</Badge>}
             </div>
             <div className="pre-wrap">{q.content.text}</div>
+            {q.content.illustration && <QuestionIllustration value={q.content.illustration} />}
             <AnswerInput q={q} value={answers[q.id]} disabled={locked} onChange={(v) => setAnswers((s) => ({ ...s, [q.id]: v }))} />
             {r?.feedback && <div className="xs muted pre-wrap">💬 {r.feedback}</div>}
           </div>

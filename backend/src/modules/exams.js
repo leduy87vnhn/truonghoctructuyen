@@ -22,6 +22,51 @@ const examInfoSchema = z.object({
   description: z.string().max(5000).nullish(),
   durationMinutes: z.number().int().min(1).max(600).nullish(),
   shuffleQuestions: z.boolean().optional(),
+  assessmentType: z.enum(['PRACTICE', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).default('OTHER'),
+});
+
+const librarySearchSchema = z.object({
+  gradeLevel: z.string().trim().max(50).nullish(), subjectId: z.string().uuid().nullish(),
+  assessmentType: z.enum(['PRACTICE', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).nullish(),
+  publishedFrom: z.string().date().nullish(), publishedTo: z.string().date().nullish(),
+});
+
+router.get('/library/search', requirePerm('exam.manage'), async (req, res) => {
+  const d = validate(librarySearchSchema, req.query);
+  const params = [req.ws.id];
+  const where = [`e.status = 'published'`, `e.workspace_id <> $1`, `e.source_exam_id IS NULL`];
+  const add = (sql, value) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+  if (d.gradeLevel) add('e.grade_level = ?', normalizeGrade(d.gradeLevel));
+  if (d.subjectId) add('e.subject_id = ?', d.subjectId);
+  if (d.assessmentType) add('e.assessment_type = ?', d.assessmentType);
+  if (d.publishedFrom) add('e.published_at >= ?::date', d.publishedFrom);
+  if (d.publishedTo) add(`e.published_at < (?::date + interval '1 day')`, d.publishedTo);
+  params.push(req.user.id);
+  const userParam = `$${params.length}`;
+  const { rows } = await query(
+    `SELECT e.id,e.share_code,e.title,e.subject,e.subject_id,e.grade_level,e.kind,e.assessment_type,e.duration_minutes,
+            e.published_at,e.content_origin,u.full_name AS created_by_name,
+            (SELECT count(*)::int FROM exam_questions eq WHERE eq.exam_id=e.id) question_count,
+            (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id=e.id) total_points,
+            EXISTS(SELECT 1 FROM exams mine WHERE mine.workspace_id=$1 AND mine.source_exam_id=e.id AND mine.created_by=${userParam}) saved
+       FROM exams e LEFT JOIN users u ON u.id=e.created_by
+      WHERE ${where.join(' AND ')} ORDER BY random() LIMIT 10`, params);
+  res.json(rows);
+});
+
+async function publicExamById(req, id) {
+  const { rows } = await query(`SELECT * FROM exams WHERE id=$1 AND status='published' AND workspace_id<>$2`, [id, req.ws.id]);
+  if (!rows[0]) throw notFound('PUBLIC_EXAM_NOT_FOUND', 'Không tìm thấy đề công khai');
+  return rows[0];
+}
+
+router.post('/library/:id/save', requirePerm('exam.manage', 'question.manage'), async (req, res) => {
+  const source = await publicExamById(req, req.params.id);
+  const existing = await query(`SELECT * FROM exams WHERE workspace_id=$1 AND source_exam_id=$2 AND created_by=$3 ORDER BY created_at LIMIT 1`, [req.ws.id, source.id, req.user.id]);
+  if (existing.rows[0]) return res.json({ ...existing.rows[0], alreadySaved: true });
+  const saved = await tx((c) => copyExam(c, source, req.ws.id, req.user.id, { copyQuestions: true, reuseQuestions: true, status: 'published' }));
+  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'exam.library_save', entity: 'exam', entityId: source.id, data: { savedExamId: saved.id } });
+  res.status(201).json(saved);
 });
 
 router.get('/', async (req, res) => {
@@ -112,8 +157,10 @@ router.get('/shared/:code', requirePerm('exam.manage'), async (req, res) => {
 router.post('/shared/:code/save', requirePerm('exam.manage'), async (req, res) => {
   const exam = await sharedExamByCode(req, req.params.code);
   if (exam.workspace_id === req.ws.id) throw badRequest('EXAM_ALREADY_MINE', 'Đề này đã có trong kho của bạn');
-  await query(`INSERT INTO exam_bookmarks(user_id, exam_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [req.user.id, exam.id]);
-  res.status(201).json({ saved: true, exam_id: exam.id });
+  const existing = await query(`SELECT * FROM exams WHERE workspace_id=$1 AND source_exam_id=$2 AND created_by=$3 ORDER BY created_at LIMIT 1`, [req.ws.id, exam.id, req.user.id]);
+  if (existing.rows[0]) return res.json({ saved: true, exam_id: existing.rows[0].id, alreadySaved: true });
+  const saved = await tx((c) => copyExam(c, exam, req.ws.id, req.user.id, { copyQuestions: true, reuseQuestions: true, status: 'published' }));
+  res.status(201).json({ saved: true, exam_id: saved.id });
 });
 
 router.delete('/saved/:examId', async (req, res) => {
@@ -134,9 +181,9 @@ router.post('/', requirePerm('exam.manage'), async (req, res) => {
   const gradeLevel = normalizeGrade(d.gradeLevel);
   const subject = await resolveSubject({ query }, { subjectId: d.subjectId, subject: d.subject, gradeLevel, required: true });
   const { rows } = await query(
-    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-    [req.ws.id, d.title, subject.name, gradeLevel, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id, subject.id],
+    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id, assessment_type, content_origin)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'MANUAL') RETURNING *`,
+    [req.ws.id, d.title, subject.name, gradeLevel, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id, subject.id, d.assessmentType],
   );
   res.status(201).json(rows[0]);
 });
@@ -153,13 +200,13 @@ router.post('/from-questions', requirePerm('exam.manage', 'question.manage'), as
     const gradeLevel = normalizeGrade(info.gradeLevel);
     const subject = await resolveSubject(c, { subjectId: info.subjectId, subject: info.subject, gradeLevel, required: true });
     const { rows } = await c.query(
-      `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [req.ws.id, info.title, subject.name, gradeLevel, info.kind, info.description ?? null, info.durationMinutes ?? null, info.shuffleQuestions ?? false, req.user.id, subject.id],
+      `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id, assessment_type, content_origin)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'AI') RETURNING *`,
+      [req.ws.id, info.title, subject.name, gradeLevel, info.kind, info.description ?? null, info.durationMinutes ?? null, info.shuffleQuestions ?? false, req.user.id, subject.id, info.assessmentType],
     );
     let pos = 1;
     for (const q of parsed) {
-      const created = await createQuestion(c, req.ws.id, req.user.id, { ...q, subject: subject.name, gradeLevel });
+      const created = await createQuestion(c, req.ws.id, req.user.id, { ...q, subject: subject.name, gradeLevel }, null, 'AI');
       await c.query(`INSERT INTO exam_questions(exam_id, question_version_id, position, points) VALUES ($1,$2,$3,$4)`, [rows[0].id, created.version.id, pos++, q.points]);
     }
     await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: 'exam.create_from_questions', entity: 'exam', entityId: rows[0].id, data: { count: parsed.length } });
@@ -208,9 +255,9 @@ router.patch('/:id', async (req, res) => {
   const { rows } = await query(
     `UPDATE exams SET title = COALESCE($2,title), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
             kind = COALESCE($5,kind), description = COALESCE($6,description), duration_minutes = COALESCE($7,duration_minutes),
-            shuffle_questions = COALESCE($8,shuffle_questions), subject_id = COALESCE($9,subject_id), updated_at = now()
+            shuffle_questions = COALESCE($8,shuffle_questions), subject_id = COALESCE($9,subject_id), assessment_type = COALESCE($10,assessment_type), updated_at = now()
       WHERE id = $1 RETURNING *`,
-    [exam.id, d.title ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null, subject?.id ?? null],
+    [exam.id, d.title ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null, subject?.id ?? null, d.assessmentType ?? null],
   );
   res.json(rows[0]);
 });
@@ -303,14 +350,14 @@ router.post('/:id/unpublish', async (req, res) => {
 });
 
 /** Nhân bản đề (trong cùng hoặc sang workspace khác). */
-async function copyExam(c, exam, targetWsId, userId, { copyQuestions }) {
+async function copyExam(c, exam, targetWsId, userId, { copyQuestions, reuseQuestions = false, status = 'draft' }) {
   const { rows } = await c.query(
-    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null],
+    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id, assessment_type, content_origin, status, published_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $14='published' THEN now() END) RETURNING *`,
+    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null, exam.assessment_type || 'OTHER', exam.content_origin || 'MANUAL', status],
   );
   const qs = await c.query(
-    `SELECT eq.points, eq.position, qv.id AS version_id, qv.*, q.type, q.subject, q.grade_level, q.topic, q.difficulty, q.tags, q.id AS qid
+    `SELECT eq.points, eq.position, qv.id AS version_id, qv.*, q.type, q.subject, q.subject_id, q.grade_level, q.topic, q.difficulty, q.tags, q.content_origin, q.source_question_id, q.id AS qid
        FROM exam_questions eq JOIN question_versions qv ON qv.id = eq.question_version_id JOIN questions q ON q.id = qv.question_id
       WHERE eq.exam_id = $1 ORDER BY eq.position`,
     [exam.id],
@@ -318,8 +365,15 @@ async function copyExam(c, exam, targetWsId, userId, { copyQuestions }) {
   for (const q of qs.rows) {
     let versionId = q.version_id;
     if (copyQuestions) {
-      const created = await createQuestion(c, targetWsId, userId, versionToInput(q), q.qid);
-      versionId = created.version.id;
+      const sourceId = q.source_question_id || q.qid;
+      const reused = reuseQuestions ? (await c.query(
+        `SELECT qv.id FROM questions mine JOIN question_versions qv ON qv.question_id=mine.id AND qv.version=mine.current_version
+          WHERE mine.workspace_id=$1 AND mine.source_question_id=$2 AND NOT mine.archived ORDER BY mine.created_at LIMIT 1`, [targetWsId, sourceId])).rows[0] : null;
+      if (reused) versionId = reused.id;
+      else {
+        const created = await createQuestion(c, targetWsId, userId, versionToInput(q), sourceId, q.content_origin || exam.content_origin || 'MANUAL');
+        versionId = created.version.id;
+      }
     }
     await c.query(`INSERT INTO exam_questions(exam_id, question_version_id, position, points) VALUES ($1,$2,$3,$4)`, [rows[0].id, versionId, q.position, q.points]);
   }

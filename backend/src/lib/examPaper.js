@@ -170,6 +170,7 @@ export async function buildExamPaper({ exam }) {
           lines: lines(q.content),
           note: q.type === 'multiple_choice' ? '(Có thể chọn nhiều phương án)' : '',
           options: def.key === 'choice' ? (Array.isArray(q.options) ? q.options : []).map((o) => ({ id: String(o.id), text: mathText(o.text) })) : [],
+          illustration: q.illustration || null,
           answer: correctText(q) ?? mathText(key.answers?.[q.id] ?? ''),
         };
       });
@@ -193,6 +194,7 @@ export async function buildExamPaper({ exam }) {
     answerLabel: `Bài ${i + 1}`,
     answerPoints: `(${fmtPoints(q.points)} đ)`,
     lines: lines(q.content),
+    illustration: q.illustration || null,
     steps: (key.essays?.[q.id] || []).map((s) => ({ content: mathText(stripStepPoints(s.content)), points: fmtPoints(s.points) })),
   }));
   if (essays.length) {
