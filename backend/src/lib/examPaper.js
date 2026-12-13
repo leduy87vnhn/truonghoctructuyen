@@ -146,6 +146,7 @@ export async function buildExamPaper({ exam }) {
     subject: subject || grade ? `MÔN: ${[upper(subject), grade].filter(Boolean).join(' ')}` : '',
     duration: exam.duration_minutes ? `Thời gian làm bài: ${exam.duration_minutes} phút ` : '',
     durationNote: exam.duration_minutes ? '(không kể thời gian giao đề)' : '',
+    showScoreCommentBox: !!exam.show_score_comment_box,
   };
 
   // Phần I — trắc nghiệm, đánh số "Câu" liên tục; Phần II — tự luận, đánh số "Bài".

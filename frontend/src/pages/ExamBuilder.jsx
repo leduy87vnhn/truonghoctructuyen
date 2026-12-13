@@ -103,6 +103,7 @@ export default function ExamBuilder() {
       durationMinutes: exam.duration_minutes || '',
       description: exam.description || '',
       shuffleQuestions: exam.shuffle_questions,
+      showScoreCommentBox: exam.show_score_comment_box,
       assessmentType: exam.assessment_type || 'OTHER',
     });
     setItems(exam.questions.map((q) => ({ questionId: q.question_id, questionVersionId: q.question_version_id, points: Number(q.points), q })));
@@ -116,7 +117,7 @@ export default function ExamBuilder() {
   const saveAll = async () => {
     if (readOnly) return true;
     try {
-      await api.patch(`/exams/${id}`, { ...examInfoPayload(info), shuffleQuestions: !!info.shuffleQuestions });
+      await api.patch(`/exams/${id}`, { ...examInfoPayload(info), shuffleQuestions: !!info.shuffleQuestions, showScoreCommentBox: !!info.showScoreCommentBox });
       if (dirty) {
         await api.put(`/exams/${id}/questions`, { items: items.map((i) => ({ questionId: i.questionId, questionVersionId: i.questionVersionId, points: Number(i.points) || 0 })) });
         setDirty(false);
@@ -251,6 +252,13 @@ export default function ExamBuilder() {
             <div><div className="stat-val">{total}</div><div className="stat-label">{t('exams.totalPoints')}</div></div>
           </div>
           {total !== 10 && items.length > 0 && <div className="small" style={{ color: 'var(--orange)' }}>{t('exams.not10', { n: total })}</div>}
+          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0 }}>
+            <label className="check">
+              <input type="checkbox" checked={!!info.showScoreCommentBox} onChange={(e) => setInfo({ ...info, showScoreCommentBox: e.target.checked })} />
+              Hiển thị ô điểm và lời phê
+            </label>
+            <div className="xs muted" style={{ marginTop: 6 }}>Khi xuất DOCX/PDF, đầu đề sẽ có ô “Điểm” và “Nhận xét của giáo viên” để ghi tay.</div>
+          </fieldset>
           {exam.status === 'draft' && !readOnly && (
             <AsyncButton className="btn btn-gradient btn-lg" onClick={publish} disabled={!items.length}><CheckCircle2 size={18} /> {t('exams.publish')}</AsyncButton>
           )}

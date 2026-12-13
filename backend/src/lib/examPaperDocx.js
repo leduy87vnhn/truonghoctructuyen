@@ -119,6 +119,20 @@ function headerXml(templateXml, header) {
   return tbl;
 }
 
+function scoreCommentBoxXml() {
+  const widths = [2300, PAGE_W - 2300];
+  const heading = row(
+    cell(widths[0], para(run('Điểm', { b: true }), { align: 'center', compact: false }), { borders: [] })
+    + cell(widths[1], para(run('Nhận xét của giáo viên', { b: true }), { align: 'center', compact: false }), { borders: [] }),
+  );
+  const dotted = ['................................................................................', '................................................................................', '................................................................................'].map((line) => para(run(line), { compact: false, after: 0 })).join('');
+  const body = row(
+    cell(widths[0], para('', { compact: false }), { margin: 90 })
+    + cell(widths[1], dotted, { margin: 90 }),
+  );
+  return table(widths, heading + body) + para('');
+}
+
 /** Bảng đáp án trắc nghiệm, tối đa 10 câu mỗi bảng. */
 function answerGrid(section) {
   const out = [];
@@ -174,6 +188,7 @@ export async function buildExamPaperDocx(paper) {
   const sectPr = templateXml.slice(templateXml.lastIndexOf('<w:sectPr'), templateXml.lastIndexOf('</w:body>'));
 
   const x = [headerXml(templateXml, paper.header), para('')];
+  if (paper.header.showScoreCommentBox) x.push(scoreCommentBoxXml());
   for (const part of paper.parts) {
     x.push(para(run(part.title, { b: true }), { before: 120 }));
     for (const sec of part.sections || []) {

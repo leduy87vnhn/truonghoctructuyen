@@ -206,6 +206,14 @@ export async function buildExamPaperPdf(paper) {
   const done = new Promise((resolve, reject) => { doc.on('end', resolve); doc.on('error', reject); });
 
   writeHeader(w, paper.header);
+  if (paper.header.showScoreCommentBox) {
+    const scoreWidth = 115;
+    w.table([
+      [{ text: 'Điểm', b: true, align: 'center' }, { text: 'Nhận xét của giáo viên', b: true, align: 'center' }],
+      [{ text: '\n\n\n' }, { text: '................................................................................\n................................................................................\n................................................................................' }],
+    ], [scoreWidth, w.width - scoreWidth], { size: BODY, center: false, pad: 6 });
+    doc.y += 8;
+  }
   for (const part of paper.parts) {
     doc.y += 4;
     w.rich([{ text: part.title, b: true }]);

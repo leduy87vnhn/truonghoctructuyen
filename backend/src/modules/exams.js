@@ -22,6 +22,7 @@ const examInfoSchema = z.object({
   description: z.string().max(5000).nullish(),
   durationMinutes: z.number().int().min(1).max(600).nullish(),
   shuffleQuestions: z.boolean().optional(),
+  showScoreCommentBox: z.boolean().optional(),
   assessmentType: z.enum(['PRACTICE', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).default('OTHER'),
 });
 
@@ -255,9 +256,10 @@ router.patch('/:id', async (req, res) => {
   const { rows } = await query(
     `UPDATE exams SET title = COALESCE($2,title), subject = COALESCE($3,subject), grade_level = COALESCE($4,grade_level),
             kind = COALESCE($5,kind), description = COALESCE($6,description), duration_minutes = COALESCE($7,duration_minutes),
-            shuffle_questions = COALESCE($8,shuffle_questions), subject_id = COALESCE($9,subject_id), assessment_type = COALESCE($10,assessment_type), updated_at = now()
+            shuffle_questions = COALESCE($8,shuffle_questions), subject_id = COALESCE($9,subject_id), assessment_type = COALESCE($10,assessment_type),
+            show_score_comment_box = COALESCE($11,show_score_comment_box), updated_at = now()
       WHERE id = $1 RETURNING *`,
-    [exam.id, d.title ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null, subject?.id ?? null, d.assessmentType ?? null],
+    [exam.id, d.title ?? null, subject?.name ?? null, d.gradeLevel !== undefined ? gradeLevel : null, d.kind ?? null, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? null, subject?.id ?? null, d.assessmentType ?? null, d.showScoreCommentBox ?? null],
   );
   res.json(rows[0]);
 });
@@ -352,9 +354,9 @@ router.post('/:id/unpublish', async (req, res) => {
 /** Nhân bản đề (trong cùng hoặc sang workspace khác). */
 async function copyExam(c, exam, targetWsId, userId, { copyQuestions, reuseQuestions = false, status = 'draft' }) {
   const { rows } = await c.query(
-    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id, assessment_type, content_origin, status, published_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $14='published' THEN now() END) RETURNING *`,
-    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null, exam.assessment_type || 'OTHER', exam.content_origin || 'MANUAL', status],
+    `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id, assessment_type, content_origin, status, published_at, show_score_comment_box)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $14='published' THEN now() END,$15) RETURNING *`,
+    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null, exam.assessment_type || 'OTHER', exam.content_origin || 'MANUAL', status, !!exam.show_score_comment_box],
   );
   const qs = await c.query(
     `SELECT eq.points, eq.position, qv.id AS version_id, qv.*, q.type, q.subject, q.subject_id, q.grade_level, q.topic, q.difficulty, q.tags, q.content_origin, q.source_question_id, q.id AS qid

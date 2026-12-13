@@ -47,6 +47,14 @@ test('DOCX keeps the template header and escapes content', async () => {
   assert.ok(zip.file('word/styles.xml'));
 });
 
+test('DOCX optionally renders score and teacher comment box', async () => {
+  const withBox = { ...paper, header: { ...paper.header, showScoreCommentBox: true } };
+  const zip = await JSZip.loadAsync(await buildExamPaperDocx(withBox));
+  const xml = await zip.file('word/document.xml').async('string');
+  assert.match(xml, />Điểm</);
+  assert.match(xml, />Nhận xét của giáo viên</);
+});
+
 test('PDF renders', async () => {
   const buf = await buildExamPaperPdf(paper);
   assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
