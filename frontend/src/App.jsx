@@ -12,7 +12,7 @@ import Materials from './pages/Materials.jsx';
 import Questions from './pages/Questions.jsx';
 import Exams from './pages/Exams.jsx';
 import ExamBuilder from './pages/ExamBuilder.jsx';
-import AIExamGenerator from './pages/AIExamGenerator.jsx';
+import AIExamGenerator from './pages/UnifiedExamCreator.jsx';
 import Assignments from './pages/Assignments.jsx';
 import AssignmentDetail from './pages/AssignmentDetail.jsx';
 import Grading from './pages/Grading.jsx';

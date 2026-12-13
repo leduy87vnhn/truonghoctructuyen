@@ -6,7 +6,7 @@ import multer from 'multer';
 import { query } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
 import { badRequest, validate } from '../lib/http.js';
-import { aiEnabled, generateExam, generateQuestions, teacherAssistant } from '../lib/ai.js';
+import { aiEnabled, generateExam, generateQuestions, importExamDocument, teacherAssistant } from '../lib/ai.js';
 import { getAccessibleAssignment } from '../lib/access.js';
 import { config } from '../config.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
@@ -18,6 +18,10 @@ const matrixUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (_req, file, cb) => cb(null, /\.xlsx$/i.test(file.originalname)),
+});
+const examDocumentUpload = multer({
+  storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 10 },
+  fileFilter: (_req, file, cb) => cb(null, ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
 });
 
 const cellText = (cell) => String(cell?.text ?? cell?.value ?? '').trim();
@@ -262,6 +266,27 @@ router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.
     console.warn('[matrix] preview failed:', err?.message); // bản xem trước chỉ để hiển thị, không chặn việc áp dụng ma trận
   }
   res.json({ ...parsed, preview });
+});
+
+router.post('/import-exam', requirePerm('ai.use', 'exam.manage'), examDocumentUpload.array('files', 10), async (req, res) => {
+  if (!req.files?.length) throw badRequest('EXAM_FILE_REQUIRED', 'Vui lòng chọn DOCX, PDF hoặc ảnh đề thi');
+  const texts = [], images = [];
+  for (const file of req.files) {
+    if (file.mimetype.startsWith('image/')) images.push(`data:${file.mimetype};base64,${file.buffer.toString('base64')}`);
+    else if (file.mimetype.includes('wordprocessingml')) {
+      const mammoth = await import('mammoth');
+      texts.push((await mammoth.extractRawText({ buffer: file.buffer })).value);
+    } else if (file.mimetype === 'application/pdf') {
+      const { default: pdf } = await import('pdf-parse');
+      const parsed = await pdf(file.buffer);
+      if (parsed.text?.trim()) texts.push(parsed.text);
+    }
+  }
+  if (!texts.some((value) => value.trim()) && !images.length) throw badRequest('EXAM_FILE_EMPTY', 'Không đọc được nội dung đề; PDF scan vui lòng tải các trang dưới dạng ảnh');
+  const result = await withAiQuota({ query }, { accountId: req.user.id, capability: 'EXAM_GENERATION' },
+    (route) => importExamDocument({ text: texts.join('\n\n'), images, locale: localeOf(req), route }));
+  if (!result.questions.length) throw badRequest('EXAM_IMPORT_NO_QUESTIONS', 'AI không nhận diện được câu hỏi trong đề');
+  res.json(result);
 });
 
 const genSchema = z.object({

@@ -8,7 +8,7 @@ export const UI_SCREENS = Object.freeze([
   { key: 'calendar', label: 'Lịch và giáo án', group: 'Giáo viên', paths: ['/calendar'] },
   { key: 'question_bank', label: 'Ngân hàng câu hỏi', group: 'Bài tập và kiểm tra', paths: ['/questions'] },
   { key: 'exam_bank', label: 'Kho đề', group: 'Bài tập và kiểm tra', paths: ['/exams'] },
-  { key: 'ai_exam', label: 'Sinh đề bằng AI', group: 'Bài tập và kiểm tra', paths: ['/exams/ai'] },
+  { key: 'ai_exam', label: 'Ra đề (AI, thủ công, tải đề)', group: 'Bài tập và kiểm tra', paths: ['/exams/ai'] },
   { key: 'assignments', label: 'Giao bài', group: 'Bài tập và kiểm tra', paths: ['/assignments'] },
   { key: 'grading', label: 'Chấm bài', group: 'Bài tập và kiểm tra', paths: ['/grading'] },
   { key: 'reports', label: 'Báo cáo', group: 'Giáo viên', paths: ['/reports'] },

@@ -19,7 +19,7 @@ export default function ClassAssignments({ cls, reloadClass }) {
         <div className="row-wrap">
           {/* Tạo bài mới ngay trong lớp: lớp được chọn sẵn */}
           <button className="btn btn-primary" onClick={() => setOpen(true)}><Plus size={18} /> {t('assignments.assign')}</button>
-          {can('exam.manage') && <button className="btn" onClick={() => nav('/exams?new=1')}>{t('exams.create')}</button>}
+          {can('exam.manage') && <button className="btn" onClick={() => nav('/exams/ai')}>Ra đề</button>}
         </div>
       )}
       {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 ? (

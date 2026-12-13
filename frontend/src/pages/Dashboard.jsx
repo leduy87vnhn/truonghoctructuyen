@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   AlarmClock, Building2, CalendarCheck, ChevronRight, ClipboardCheck, ClipboardList, FilePlus2, GraduationCap,
-  PenLine, Send, UserCheck, Users, Wand2,
+  Library, PenLine, Send, UserCheck, Users,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { ClassChip, Empty, ErrorBox, fmtDateTime, Spinner, StatCard, useApi } from '../ui.jsx';
@@ -17,8 +17,8 @@ export default function Dashboard() {
   const firstName = user.full_name.trim().split(/\s+/).pop();
 
   const quick = [
-    can('exam.manage') && screenEnabled('exam_bank') && { icon: FilePlus2, label: t('dashboard.createExam'), to: '/exams?new=1', tone: 'primary' },
-    can('exam.manage') && can('ai.use') && screenEnabled('ai_exam') && { icon: Wand2, label: t('dashboard.aiExam'), to: '/exams/ai', tone: 'pink' },
+    can('exam.manage') && screenEnabled('ai_exam') && { icon: FilePlus2, label: 'Ra đề', to: '/exams/ai', tone: 'primary' },
+    can('exam.manage') && screenEnabled('exam_bank') && { icon: Library, label: 'Kho đề thi', to: '/exams', tone: 'sky' },
     can('grade.update') && screenEnabled('grading') && { icon: PenLine, label: t('dashboard.grade'), to: '/grading', tone: 'orange' },
     can('attendance.manage') && screenEnabled('classes') && { icon: UserCheck, label: t('dashboard.attendance'), to: '/classes?pick=attendance', tone: 'green' },
   ].filter(Boolean);

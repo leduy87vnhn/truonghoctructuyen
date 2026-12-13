@@ -195,8 +195,7 @@ export default function Exams() {
         actions={can('exam.manage') && (
           <>
             <button className="btn btn-soft" onClick={() => setLibraryOpen(true)}><Search size={18} /> Tìm đề</button>
-            {can('ai.use') && <button className="btn btn-gradient" onClick={() => nav('/exams/ai')}><Wand2 size={18} /> {t('exams.createWithAI')}</button>}
-            <button className="btn btn-primary" onClick={() => { setInfo(emptyExamInfo()); setParams({ new: '1' }); }}><Plus size={18} /> {t('exams.create')}</button>
+            <button className="btn btn-primary" onClick={() => nav('/exams/ai')}><Wand2 size={18} /> Ra đề</button>
           </>
         )}
       />

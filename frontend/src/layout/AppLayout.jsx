@@ -187,6 +187,7 @@ function TeacherSidebar() {
             <L to="/exams" icon={ClipboardList} label={t('nav.exercises')} />
             <div className="side-sub">
               <Sub to="/questions" label={t('nav.questionBank')} />
+              <Sub to="/exams/ai" label="Ra đề" />
               <Sub to="/exams" label={t('nav.examBank')} />
               <Sub to="/assignments" label={t('nav.assigned')} />
               <Sub to="/grading" label={t('nav.toGrade')} />

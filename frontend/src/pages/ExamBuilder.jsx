@@ -12,7 +12,7 @@ import AssignModal from './AssignModal.jsx';
 
 const STEPS = ['info', 'source', 'content', 'config', 'publish'];
 
-function BankPicker({ items, onAdd, onCreated }) {
+export function BankPicker({ items, onAdd, onCreated }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const [q, setQ] = useState('');

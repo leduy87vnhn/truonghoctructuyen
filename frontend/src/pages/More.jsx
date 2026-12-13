@@ -10,7 +10,7 @@ export default function More() {
   const { t } = useTranslation();
   const { can, workspace, isAdmin, screenEnabled } = useAuth();
   const items = [
-    workspace && { to: '/exams/ai', icon: Wand2, label: t('nav.aiExam'), tone: 'pink' },
+    workspace && { to: '/exams/ai', icon: Wand2, label: 'Ra đề', tone: 'pink' },
     workspace && { to: '/ai', icon: Sparkles, label: t('nav.ai'), tone: 'primary' },
     workspace && { to: '/questions', icon: FileQuestion, label: t('nav.questionBank'), tone: 'sky' },
     workspace && { to: '/teaching', icon: BookOpen, label: t('nav.teaching'), tone: 'green' },
