@@ -23,12 +23,12 @@ const examInfoSchema = z.object({
   durationMinutes: z.number().int().min(1).max(600).nullish(),
   shuffleQuestions: z.boolean().optional(),
   showScoreCommentBox: z.boolean().optional(),
-  assessmentType: z.enum(['PRACTICE', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).default('OTHER'),
+  assessmentType: z.enum(['PRACTICE', 'ORAL', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).default('OTHER'),
 });
 
 const librarySearchSchema = z.object({
   gradeLevel: z.string().trim().max(50).nullish(), subjectId: z.string().uuid().nullish(),
-  assessmentType: z.enum(['PRACTICE', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).nullish(),
+  assessmentType: z.enum(['PRACTICE', 'ORAL', 'FIFTEEN_MINUTE', 'FORTY_FIVE_MINUTE', 'MIDTERM_1', 'FINAL_1', 'MIDTERM_2', 'FINAL_2', 'OTHER']).nullish(),
   publishedFrom: z.string().date().nullish(), publishedTo: z.string().date().nullish(),
 });
 
@@ -195,8 +195,8 @@ router.post('/', requirePerm('exam.manage'), async (req, res) => {
   const subject = await resolveSubject({ query }, { subjectId: d.subjectId, subject: d.subject, gradeLevel, required: true });
   const { rows } = await query(
     `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, created_by, subject_id, assessment_type, content_origin)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'MANUAL') RETURNING *`,
-    [req.ws.id, d.title, subject.name, gradeLevel, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id, subject.id, d.assessmentType],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+    [req.ws.id, d.title, subject.name, gradeLevel, d.kind, d.description ?? null, d.durationMinutes ?? null, d.shuffleQuestions ?? false, req.user.id, subject.id, d.assessmentType, req.user.isSystemAdmin ? 'ADMIN' : 'USER'],
   );
   res.status(201).json(rows[0]);
 });
@@ -368,7 +368,7 @@ async function copyExam(c, exam, targetWsId, userId, { copyQuestions, reuseQuest
   const { rows } = await c.query(
     `INSERT INTO exams(workspace_id, title, subject, grade_level, kind, description, duration_minutes, shuffle_questions, source_exam_id, created_by, subject_id, assessment_type, content_origin, status, published_at, show_score_comment_box)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,CASE WHEN $14='published' THEN now() END,$15) RETURNING *`,
-    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null, exam.assessment_type || 'OTHER', exam.content_origin || 'MANUAL', status, !!exam.show_score_comment_box],
+    [targetWsId, exam.title, exam.subject, exam.grade_level, exam.kind, exam.description, exam.duration_minutes, exam.shuffle_questions, exam.id, userId, exam.subject_id ?? null, exam.assessment_type || 'OTHER', exam.content_origin || 'USER', status, !!exam.show_score_comment_box],
   );
   const qs = await c.query(
     `SELECT eq.points, eq.position, qv.id AS version_id, qv.*, q.type, q.subject, q.subject_id, q.grade_level, q.topic, q.difficulty, q.tags, q.content_origin, q.source_question_id, q.id AS qid
@@ -385,7 +385,7 @@ async function copyExam(c, exam, targetWsId, userId, { copyQuestions, reuseQuest
           WHERE mine.workspace_id=$1 AND mine.source_question_id=$2 AND NOT mine.archived ORDER BY mine.created_at LIMIT 1`, [targetWsId, sourceId])).rows[0] : null;
       if (reused) versionId = reused.id;
       else {
-        const created = await createQuestion(c, targetWsId, userId, versionToInput(q), sourceId, q.content_origin || exam.content_origin || 'MANUAL');
+        const created = await createQuestion(c, targetWsId, userId, versionToInput(q), sourceId, q.content_origin || exam.content_origin || 'USER');
         versionId = created.version.id;
       }
     }

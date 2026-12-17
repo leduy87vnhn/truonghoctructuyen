@@ -11,7 +11,7 @@ import { CopyToModal } from './Questions.jsx';
 import { useSubjects } from '../components/SubjectGradeFields.jsx';
 
 export const ASSESSMENT_TYPES = [
-  ['PRACTICE', 'Luyện tập'], ['FIFTEEN_MINUTE', 'Kiểm tra 15 phút'], ['FORTY_FIVE_MINUTE', 'Kiểm tra 45 phút'],
+  ['PRACTICE', 'Luyện tập'], ['ORAL', 'Kiểm tra miệng'], ['FIFTEEN_MINUTE', 'Kiểm tra 15 phút'], ['FORTY_FIVE_MINUTE', 'Kiểm tra 45 phút'],
   ['MIDTERM_1', 'Giữa học kỳ 1'], ['FINAL_1', 'Học kỳ 1'], ['MIDTERM_2', 'Giữa học kỳ 2'], ['FINAL_2', 'Học kỳ 2'], ['OTHER', 'Khác'],
 ];
 const assessmentLabel = (value) => ASSESSMENT_TYPES.find(([key]) => key === value)?.[1] || 'Khác';

@@ -105,12 +105,12 @@ async function seed() {
         const description = `${MARKER}\nĐề luyện tập nguyên bản do Lớp Học Trực Tuyến biên soạn theo cấu trúc chương trình Toán 8; không sao chép nguyên văn đề nguồn. Nguồn công khai dùng để tham khảo phạm vi và cấu trúc: ${SOURCES[type.code]}`;
         const exam = await db.query(
           `INSERT INTO exams(workspace_id,title,subject,subject_id,grade_level,kind,description,duration_minutes,shuffle_questions,status,published_at,assessment_type,content_origin,created_by)
-           VALUES ($1,$2,$3,$4,'8','test',$5,$6,true,'published',now(),$7,'MANUAL',$8) RETURNING id`,
+           VALUES ($1,$2,$3,$4,'8','test',$5,$6,true,'published',now(),$7,'WEB',$8) RETURNING id`,
           [workspaceId, `Đề tự ôn Toán 8 - ${type.label} - Mã ${String(variant).padStart(2, '0')}`, subject.rows[0].name, subjectId, description, type.duration, type.code, userId],
         );
         const questions = questionsFor(type.code, variant);
         for (let index = 0; index < questions.length; index += 1) {
-          const created = await createQuestion(db, workspaceId, userId, { ...questions[index], subjectId }, null, 'MANUAL');
+          const created = await createQuestion(db, workspaceId, userId, { ...questions[index], subjectId }, null, 'WEB');
           await db.query(`INSERT INTO exam_questions(exam_id,question_version_id,position,points) VALUES ($1,$2,$3,$4)`, [exam.rows[0].id, created.version.id, index + 1, questions[index].points]);
           questionCount += 1;
         }

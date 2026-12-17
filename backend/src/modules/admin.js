@@ -613,6 +613,7 @@ router.get('/exams', async (req, res) => {
   if (q.grade) add(`e.grade_level = ?`, String(q.grade));
   if (q.subjectId) add(`e.subject_id = ?::uuid`, q.subjectId);
   if (q.status) add(`e.status = ?`, q.status);
+  if (['AI','USER','WEB','ADMIN'].includes(q.origin)) add(`e.content_origin = ?`, q.origin);
   // Ngày lọc hiểu theo giờ Việt Nam
   if (q.from) add(`e.published_at >= (?::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'`, q.from);
   if (q.to) add(`e.published_at < (?::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'`, q.to);
@@ -621,7 +622,7 @@ router.get('/exams', async (req, res) => {
   const sql = `FROM exams e LEFT JOIN users u ON u.id = e.created_by LEFT JOIN workspaces w ON w.id = e.workspace_id WHERE ${where.join(' AND ')}`;
   const [rows, total] = await Promise.all([
     query(
-      `SELECT e.id, e.share_code, e.title, e.subject, e.grade_level, e.kind, e.status, e.published_at, e.created_at, e.updated_at,
+      `SELECT e.id, e.share_code, e.title, e.subject, e.grade_level, e.kind, e.status, e.content_origin, e.published_at, e.created_at, e.updated_at,
               u.full_name AS author_name, u.email AS author_email, u.account_type AS author_type, w.name AS workspace_name, w.type AS workspace_type,
               (SELECT count(*)::int FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
               (SELECT count(*)::int FROM assignments a WHERE a.exam_id = e.id) AS assignment_count,
@@ -643,6 +644,14 @@ router.get('/exams/:id', async (req, res) => {
   );
   if (!rows[0]) throw notFound('EXAM_NOT_FOUND');
   res.json({ exam: rows[0], questions: await loadExamQuestions({ query }, rows[0].id) });
+});
+
+router.patch('/exams/:id/origin', async (req, res) => {
+  const { origin } = validate(z.object({ origin: z.enum(['AI','USER','WEB','ADMIN']) }), req.body);
+  const { rows } = await query(`UPDATE exams SET content_origin=$2,updated_at=now() WHERE id=$1 RETURNING *`, [req.params.id, origin]);
+  if (!rows[0]) throw notFound('EXAM_NOT_FOUND');
+  await audit(null, { userId: req.user.id, action: 'admin.exam_origin.update', entity: 'exam', entityId: rows[0].id, data: { origin } });
+  res.json(rows[0]);
 });
 
 // ================= Kênh gửi thông báo =================

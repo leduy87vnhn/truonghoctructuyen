@@ -79,7 +79,7 @@ export async function questionSubject(db, d, { lenient = false } = {}) {
   return { subject: s?.name ?? null, subjectId: s?.id ?? null, gradeLevel };
 }
 
-export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null, contentOrigin = 'MANUAL') {
+export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null, contentOrigin = 'USER') {
   const d = normalizeForSave(raw);
   const sub = await questionSubject(db, d, { lenient: !!sourceQuestionId });
   const { rows } = await db.query(
@@ -136,7 +136,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', requirePerm('question.manage'), async (req, res) => {
   const d = validate(questionSchema, req.body);
-  const q = await tx((c) => createQuestion(c, req.ws.id, req.user.id, d));
+  const q = await tx((c) => createQuestion(c, req.ws.id, req.user.id, d, null, req.user.isSystemAdmin ? 'ADMIN' : 'USER'));
   res.status(201).json(q);
 });
 
@@ -146,7 +146,7 @@ router.post('/bulk', requirePerm('question.manage'), async (req, res) => {
   const parsed = list.map((x) => validate(questionSchema, x));
   const created = await tx(async (c) => {
     const out = [];
-    for (const d of parsed) out.push(await createQuestion(c, req.ws.id, req.user.id, d, null, body.generatedByAi ? 'AI' : 'MANUAL'));
+    for (const d of parsed) out.push(await createQuestion(c, req.ws.id, req.user.id, d, null, body.generatedByAi ? 'AI' : (req.user.isSystemAdmin ? 'ADMIN' : 'USER')));
     return out;
   });
   res.status(201).json({ created: created.length, ids: created.map((q) => q.id) });
@@ -239,7 +239,7 @@ router.post('/:id/copy-to', requirePerm('content.share'), async (req, res) => {
   if (workspaceId === req.ws.id) throw badRequest('SAME_WORKSPACE');
   await assertTargetWorkspace(req.user.id, workspaceId, 'question.manage');
   const q = await getQuestion(req, req.params.id);
-  const created = await tx((c) => createQuestion(c, workspaceId, req.user.id, versionToInput(q), q.id));
+  const created = await tx((c) => createQuestion(c, workspaceId, req.user.id, versionToInput(q), q.id, q.content_origin || 'USER'));
   res.status(201).json({ id: created.id });
 });
 
