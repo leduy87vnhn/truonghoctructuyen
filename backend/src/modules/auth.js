@@ -106,14 +106,14 @@ async function activeVerificationPolicy(db = { query }) {
 
 router.get('/verification-policy', async (_req, res) => {
   const policy = await activeVerificationPolicy();
-  res.json({ mode: policy.mode, email_required: true, phone_required: true, sms_ready: config.smsProviderReady });
+  res.json({ mode: policy.mode, email_required: true, phone_required: false, sms_ready: config.smsProviderReady });
 });
 
 // ================= Đăng ký / xác minh email =================
 
 const registerSchema = z.object({
   email: z.string().email().max(200),
-  phone: z.string().trim().min(9).max(20),
+  phone: z.string().trim().min(9).max(20).optional().or(z.literal('')),
   password: passwordSchema,
   fullName: z.string().trim().min(1).max(120),
   accountType: z.enum(['teacher', 'student', 'parent']).default('teacher'),
@@ -125,9 +125,9 @@ const registerSchema = z.object({
 router.post('/register', async (req, res) => {
   const data = validate(registerSchema, req.body);
   const email = normalizeEmail(data.email);
-  const phone = normalizePhone(data.phone);
-  if (!phone) throw badRequest('PHONE_INVALID');
-  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR phone = $2', [email, phone]);
+  const phone = data.phone ? normalizePhone(data.phone) : null;
+  if (data.phone && !phone) throw badRequest('PHONE_INVALID');
+  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR ($2::text IS NOT NULL AND phone = $2)', [email, phone]);
   // Public registration intentionally returns one generic conflict.
   if (exists.rows[0]) return res.status(202).json({ pending: true, email });
   const hash = await bcrypt.hash(data.password, 10);
@@ -141,11 +141,8 @@ router.post('/register', async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now(),$10,$11) RETURNING *`,
       [person.rows[0].id, email, phone, hash, data.fullName, data.accountType, data.locale, verify ? 'pending' : 'active', verify ? null : new Date(), data.termsVersion, req.ip || null],
     );
-    await c.query(
-      `INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source)
-       VALUES ($1,'email',$2,$2,$3,'account'),($1,'phone',$4,$4,NULL,'account')`,
-      [person.rows[0].id, email, verify ? null : new Date(), phone],
-    );
+    await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES ($1,'email',$2,$2,$3,'account')`, [person.rows[0].id, email, verify ? null : new Date()]);
+    if (phone) await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES ($1,'phone',$2,$2,NULL,'account')`, [person.rows[0].id, phone]);
     await ensurePersonalWorkspace(c, rows[0]);
     return rows[0];
   });
@@ -162,7 +159,9 @@ router.post('/verify-email', async (req, res) => {
   const { user } = await consumeEmailToken(token, ['verify_email']);
   if (user.status === 'disabled') throw unauthorized('ACCOUNT_DISABLED');
   const policy = await activeVerificationPolicy();
-  const canActivate = policySatisfied(policy.mode, { ...user, email_verified_at: new Date() });
+  // Phone is optional. Accounts without one complete registration by verifying email,
+  // even when the global policy also supports/requires phone verification.
+  const canActivate = policySatisfied(user.phone ? policy.mode : 'EMAIL_ONLY', { ...user, email_verified_at: new Date() });
   const { rows } = await query(
     `UPDATE users SET status = CASE WHEN $2 THEN 'active' ELSE status END, email_verified_at = COALESCE(email_verified_at, now()), last_login_at = CASE WHEN $2 THEN now() ELSE last_login_at END WHERE id = $1 RETURNING *`,
     [user.id, canActivate],

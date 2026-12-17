@@ -42,6 +42,7 @@ import Identity from './pages/Identity.jsx';
 import Subscription from './pages/Subscription.jsx';
 import SharedExamView from './pages/SharedExamView.jsx';
 import AdminExams from './pages/admin/AdminExams.jsx';
+import JoinClass from './pages/JoinClass.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -74,6 +75,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/join-class/:code" element={<JoinClass />} />
         {EMAIL_ROUTES}
         <Route path="*" element={<RequireLogin />} />
       </Routes>
@@ -84,6 +86,7 @@ export default function App() {
     return (
       <Routes>
         {EMAIL_ROUTES}
+        <Route path="/join-class/:code" element={<JoinClass />} />
         <Route path="*" element={<ForceChangePassword />} />
       </Routes>
     );
@@ -93,6 +96,7 @@ export default function App() {
     return (
       <Routes>
         {EMAIL_ROUTES}
+        <Route path="/join-class/:code" element={<JoinClass />} />
         <Route element={<AppLayout student />}>
           <Route path="/s" element={isParent ? <ParentHome /> : <StudentHome />} />
           <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
@@ -123,6 +127,7 @@ export default function App() {
   return (
     <Routes>
       {EMAIL_ROUTES}
+      <Route path="/join-class/:code" element={<JoinClass />} />
       <Route path="/login" element={<Navigate to={home} replace />} />
       <Route path="/register" element={<Navigate to={home} replace />} />
       <Route element={<AppLayout />}>

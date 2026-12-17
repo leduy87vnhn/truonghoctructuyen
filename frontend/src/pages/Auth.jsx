@@ -239,10 +239,10 @@ export function Register() {
             <input className="input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </div>
         </Field>
-        <Field label="Số điện thoại">
+        <Field label="Số điện thoại" hint="Không bắt buộc">
           <div className="input-icon">
             <Phone size={18} />
-            <input className="input" type="tel" autoComplete="tel" required placeholder="0901234567" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <input className="input" type="tel" autoComplete="tel" placeholder="0901234567 (không bắt buộc)" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </div>
         </Field>
         <Field label={t('auth.password')} hint={t('auth.passwordHint')}>

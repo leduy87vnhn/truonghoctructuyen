@@ -13,6 +13,7 @@ import ClassAttendance from './ClassAttendance.jsx';
 import ClassAssignments from './ClassAssignments.jsx';
 import ClassGradebook from './ClassGradebook.jsx';
 import ClassStats from './ClassStats.jsx';
+import ClassJoinQr from '../../components/ClassJoinQr.jsx';
 
 const TABS = ['overview', 'students', 'guardians', 'attendance', 'assignments', 'gradebook', 'stats'];
 const ICONS = { overview: LayoutDashboard, students: Users, guardians: UsersRound, attendance: UserCheck, assignments: ClipboardList, gradebook: BookOpenCheck, stats: BarChart3 };
@@ -53,6 +54,7 @@ export default function ClassDetail() {
           {t('classes.joinCode')}: <span className="kbd">{cls.join_code}</span>
         </div>
         <div className="row" style={{ gap: 4 }}>
+          <ClassJoinQr className={cls.name} joinCode={cls.join_code} />
           <button className="btn btn-ghost btn-icon btn-sm" onClick={copyCode} aria-label="copy"><Copy size={16} /></button>
           {cls.can_manage && (
             <button

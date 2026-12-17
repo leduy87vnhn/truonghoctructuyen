@@ -103,7 +103,7 @@ function UserForm({ open, onClose, user, onSaved }) {
         )}
         <div className="modal-foot">
           <button className="btn" onClick={onClose}>{t('common.cancel')}</button>
-          <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.fullName.trim() || !f.email.includes('@') || (!user && f.phone.trim().length < 9) || (!user && f.mode === 'password' && f.password.length < 12)}>{t('common.save')}</AsyncButton>
+          <AsyncButton className="btn btn-primary" onClick={save} disabled={!f.fullName.trim() || !f.email.includes('@') || (!user && f.phone && f.phone.trim().length < 9) || (!user && f.mode === 'password' && f.password.length < 12)}>{t('common.save')}</AsyncButton>
         </div>
       </div>
     </Modal>

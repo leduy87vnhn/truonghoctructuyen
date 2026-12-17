@@ -39,6 +39,7 @@ import studentPortalV2Routes from './modules/studentPortalV2.js';
 import webAssistantRoutes, { waAdminRouter } from './modules/webAssistant.js';
 import chatRoutes, { chatAdminRouter } from './modules/chat.js';
 import selfGradeRoutes from './modules/selfGrade.js';
+import classJoinRoutes from './modules/classJoin.js';
 
 export function createApp() {
   const app = express();
@@ -72,6 +73,7 @@ export function createApp() {
 
   // Không cần workspace
   app.use('/api/auth', authRoutes);
+  app.use('/api/class-join', classJoinRoutes);
   // Danh mục môn học chuẩn (GDPT 2018) cho các ô chọn môn
   app.get('/api/subjects', authRequired, async (_req, res) => res.json(await listSubjects({ query: dbQuery })));
   app.use('/api/workspaces', authRequired, workspaceRoutes);

@@ -36,6 +36,8 @@ export function errorHandler(err, req, res, _next) {
   if (err?.code === '23503') return res.status(409).json({ code: 'IN_USE', message: 'Referenced by other data' });
   if (err?.code === 'P0001' && err.message === 'AI_QUOTA_EXCEEDED') return res.status(429).json({ code: 'AI_QUOTA_EXCEEDED', message: err.message });
   if (err?.code === 'P0001' && err.message === 'FEATURE_NOT_INCLUDED') return res.status(403).json({ code: 'FEATURE_NOT_INCLUDED', message: err.message });
+  if (err?.code === 'P0001' && ['GUARDIAN_CLASS_STUDENT_LIMIT','STUDENT_CLASS_GUARDIAN_LIMIT'].includes(err.message)) return res.status(409).json({ code: err.message, message: err.message });
+  if (err?.status === 429 && err?.code === 'RATE_LIMITED') return res.status(429).json({ code: 'RATE_LIMITED', message: 'Too many requests' });
   if (err?.name === 'MulterError') {
     return res.status(400).json({ code: err.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR', message: err.message });
   }

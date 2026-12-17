@@ -144,7 +144,7 @@ router.put('/users/:id/plan', async (req, res) => {
 
 const createUserSchema = z.object({
   email: z.string().email().max(200),
-  phone: z.string().trim().min(9).max(20),
+  phone: z.string().trim().min(9).max(20).optional().or(z.literal('')),
   fullName: z.string().trim().min(1).max(120),
   accountType: z.enum(['teacher', 'student', 'parent']).default('teacher'),
   isSystemAdmin: z.boolean().default(false),
@@ -161,9 +161,9 @@ router.post('/users', async (req, res) => {
   const d = validate(createUserSchema, req.body);
   if (d.mode === 'password' && !d.password) throw badRequest('PASSWORD_REQUIRED');
   const email = d.email.toLowerCase();
-  const phone = normalizePhone(d.phone);
-  if (!phone) throw badRequest('PHONE_INVALID');
-  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR phone = $2', [email, phone]);
+  const phone = d.phone ? normalizePhone(d.phone) : null;
+  if (d.phone && !phone) throw badRequest('PHONE_INVALID');
+  const exists = await query('SELECT 1 FROM users WHERE email = $1 OR ($2::text IS NOT NULL AND phone = $2)', [email, phone]);
   if (exists.rows[0]) throw conflict('EMAIL_TAKEN');
   // Chế độ email: mật khẩu ngẫu nhiên không ai biết, người dùng tự đặt qua link
   const hash = await bcrypt.hash(d.mode === 'password' ? d.password : crypto.randomBytes(24).toString('hex'), 10);
@@ -182,7 +182,8 @@ router.post('/users', async (req, res) => {
         req.user.id,
       ],
     );
-    await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES ($1,'email',$2,$2,$3,'account'),($1,'phone',$4,$4,NULL,'account')`, [person.rows[0].id, email, d.mode === 'password' ? new Date() : null, phone]);
+    await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,verified_at,source) VALUES ($1,'email',$2,$2,$3,'account')`, [person.rows[0].id, email, d.mode === 'password' ? new Date() : null]);
+    if (phone) await c.query(`INSERT INTO person_contacts(person_id,kind,normalized_value,display_value,source) VALUES ($1,'phone',$2,$2,'account')`, [person.rows[0].id, phone]);
     const u = rows[0];
     if (u.is_system_admin) await c.query(`INSERT INTO user_role_assignments(user_id,role_code,scope_type,granted_by) VALUES ($1,'system_admin','system',$2) ON CONFLICT DO NOTHING`, [u.id, req.user.id]);
     await ensurePersonalWorkspace(c, u);
