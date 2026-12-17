@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, Save, Send, Sparkles, Upload } from 'lucide-react';
+import { BarChart3, Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, RefreshCw, Save, Send, Sparkles, Upload } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, fmtScore, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
@@ -116,6 +116,32 @@ function TeacherUploadModal({ row, onClose, onDone }) {
 const SUBMITTER = { teacher: 'GV nạp', parent: 'PH nộp', student: 'HS nộp' };
 const gradable = (x) => Number(x.current_revision) > 0 && ['submitted', 'ai_suggested'].includes(x.status);
 
+const BAND_COLORS = ['#ef4444','#f97316','#eab308','#84cc16','#22c55e','#0ea5e9'];
+function DistributionBars({ items, total }) {
+  const max=Math.max(1,...items.map(x=>Number(x.count)));
+  return <div className="row" style={{alignItems:'flex-end',height:150,gap:8,paddingTop:8}}>{items.map((x,i)=><div key={x.label} className="grow center" style={{height:'100%',display:'flex',flexDirection:'column',justifyContent:'flex-end',minWidth:0}}><b className="xs">{x.count}</b><div title={`${x.label}: ${x.count}/${total}`} style={{width:'100%',maxWidth:56,height:`${Math.max(x.count?6:1,(x.count/max)*105)}px`,background:BAND_COLORS[i%BAND_COLORS.length],borderRadius:'6px 6px 2px 2px'}}/><span className="xs muted truncate" style={{width:'100%',textAlign:'center'}}>{x.label}</span></div>)}</div>;
+}
+
+function ScoreAnalytics({ assignmentId, revision }) {
+  const report=useApi(`/v1/assignments/${assignmentId}/score-analytics`,[assignmentId,revision]);
+  const [running,setRunning]=useState(false);const toast=useToast();const errText=useErrorText();
+  const analyze=async(auto=false)=>{if(running)return;setRunning(true);try{await api.post(`/v1/assignments/${assignmentId}/score-analytics`);await report.reload();if(!auto)toast.success('Đã phân tích lại phổ điểm bằng Local AI.');}catch(e){if(!auto)toast.error(errText(e));}finally{setRunning(false);}};
+  useEffect(()=>{if(report.data?.shouldAutoAnalyze&&!running)analyze(true);},[report.data?.shouldAutoAnalyze]);
+  if(report.loading&&!report.data)return <div className="card"><Spinner/></div>;
+  if(report.error)return <ErrorBox error={report.error} onRetry={report.reload}/>;
+  const d=report.data,s=d.statistics,a=d.analysis?.ai_analysis;
+  return <div className="stack">
+    <div className="card stack-sm">
+      <div className="row between"><div><h3 className="row"><BarChart3 size={19}/> Phổ điểm toàn bài</h3><div className="xs muted">Đã chấm {s.graded}/{s.assigned} học sinh · điểm quy đổi thang 10</div></div><AsyncButton className="btn btn-soft btn-sm" onClick={()=>analyze(false)} disabled={!s.graded||!d.localAiEnabled||running}><RefreshCw size={15}/> {a?'Phân tích lại':'Phân tích'}</AsyncButton></div>
+      {s.graded?<><DistributionBars items={s.total.distribution} total={s.graded}/><div className="row-wrap small"><span>Trung bình: <b>{s.total.average}</b></span><span>Thấp nhất: <b>{s.total.min}</b></span><span>Cao nhất: <b>{s.total.max}</b></span></div></>:<p className="muted">Chưa có bài đã chấm.</p>}
+      {!d.localAiEnabled&&<p className="form-error">Local AI chưa được bật nên chưa thể tạo nhận xét.</p>}
+      {running&&<p className="small muted row"><Spinner small/> Local AI đang phân tích kết quả của lớp…</p>}
+    </div>
+    {s.questions.length>0&&<div className="card stack-sm"><h3>Phổ điểm từng câu</h3><div className="stack-sm">{s.questions.map(q=><div className="card-flat stack-sm" key={q.questionId}><div className="row between"><div className="grow truncate"><b>Câu {q.ordinal}</b>{q.text&&<span className="small muted"> · {q.text}</span>}</div><b>{q.averagePercent==null?'—':`${q.averagePercent}%`}</b></div><div className="row" style={{height:12,gap:2}}>{q.distribution.map((x,i)=><div key={x.label} title={`${x.label}: ${x.count} học sinh`} style={{height:'100%',borderRadius:3,background:BAND_COLORS[i%BAND_COLORS.length],flex:Math.max(x.count,0.15)}}/>)}</div><div className="row-wrap xs muted">{q.distribution.map((x,i)=><span key={x.label}><i style={{display:'inline-block',width:8,height:8,borderRadius:2,background:BAND_COLORS[i%BAND_COLORS.length]}}/> {x.label}: {x.count}</span>)}</div></div>)}</div></div>}
+    {a&&<div className="card stack-sm"><div className="row between"><h3>Nhận xét của Local AI</h3><span className="xs muted">{new Date(d.analysis.created_at).toLocaleString('vi-VN')}{d.stale?' · dữ liệu điểm đã thay đổi':''}</span></div><p>{a.classSummary}</p>{a.strengths?.length>0&&<div><b>Điểm mạnh</b><ul>{a.strengths.map((x,i)=><li key={i}>{x}</li>)}</ul></div>}{a.weaknesses?.length>0&&<div><b>Nội dung cần củng cố</b><ul>{a.weaknesses.map((x,i)=><li key={i}>{x}</li>)}</ul></div>}{a.recommendations?.length>0&&<div><b>Đề xuất giảng dạy</b><ul>{a.recommendations.map((x,i)=><li key={i}>{x}</li>)}</ul></div>}{a.typicalStudents?.length>0&&<div className="stack-sm"><b>Học sinh điển hình</b>{a.typicalStudents.map(x=><div className="card-flat" key={x.studentId}><b>{x.studentName}</b> <Badge>{x.category}</Badge><p className="small" style={{marginTop:6}}>{x.comment}</p></div>)}</div>}</div>}
+  </div>;
+}
+
 export function AssignmentSubmissions({ assignmentId }) {
   const list = useApi(`/v1/assignments/${assignmentId}/submissions`);
   const [filter, setFilter] = useState('todo');
@@ -175,6 +201,7 @@ export function AssignmentSubmissions({ assignmentId }) {
           <div className="card center" key={l} style={{ padding: '10px 4px' }}><div className="stat-val">{v}</div><div className="xs muted">{l}</div></div>
         ))}
       </div>
+      <ScoreAnalytics assignmentId={assignmentId} revision={count('graded')} />
       <div className="row-wrap">
         <AsyncButton className="btn btn-primary" onClick={gradeSelected} disabled={!selected.size}><CheckCheck size={16} /> Chấm điểm{selected.size ? ` (${selected.size})` : ''}</AsyncButton>
         <AsyncButton className="btn btn-soft" onClick={aiAll} disabled={!count('submitted')}><Sparkles size={16} /> AI chấm tất cả ({count('submitted')})</AsyncButton>

@@ -11,6 +11,9 @@ import { aiGradeSubmission, finalizeGrade, latestQuestionScores, latestVersion, 
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
 import { enrollmentAverages } from '../lib/learning.js';
 import { audit } from '../lib/util.js';
+import crypto from 'node:crypto';
+import { analyzeClassPerformance } from '../lib/ai.js';
+import { config } from '../config.js';
 
 const r = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -31,6 +34,46 @@ async function ownedSubmission(req, id, { manage = false } = {}) {
   await getAccessibleClass(req, sub.class_id, { manage });
   return sub;
 }
+
+const totalBands = [
+  { key: '0-<2', min: 0, max: 2 }, { key: '2-<4', min: 2, max: 4 }, { key: '4-<5', min: 4, max: 5 },
+  { key: '5-<6.5', min: 5, max: 6.5 }, { key: '6.5-<8', min: 6.5, max: 8 }, { key: '8-10', min: 8, max: 10.0001 },
+];
+const questionBands = [{ key: '0%', min: 0, max: 0.0001 }, { key: '>0-<50%', min: 0.0001, max: 0.5 }, { key: '50-<80%', min: 0.5, max: 0.8 }, { key: '80-<100%', min: 0.8, max: 0.99999 }, { key: '100%', min: 0.99999, max: 1.0001 }];
+const distribution = (values, bands) => bands.map((b) => ({ label: b.key, count: values.filter((v) => v >= b.min && v < b.max).length }));
+const round = (n) => Math.round(Number(n || 0) * 100) / 100;
+
+async function scoreStatistics(assignmentId) {
+  const recipients = (await query(`SELECT count(*)::int total FROM assignment_recipients WHERE assignment_id=$1 AND status<>'CANCELLED'`, [assignmentId])).rows[0].total;
+  const students = (await query(`SELECT s.id submission_id,st.id student_id,st.full_name,s.final_score,s.max_score
+    FROM submissions s JOIN assignment_recipients ar ON ar.id=s.recipient_id JOIN class_enrollments e ON e.id=ar.enrollment_id JOIN students st ON st.id=e.student_id
+    WHERE s.assignment_id=$1 AND s.status='graded' ORDER BY st.full_name`, [assignmentId])).rows.map((x) => ({ ...x, score10: Number(x.max_score)>0?round(Number(x.final_score)/Number(x.max_score)*10):0 }));
+  const questions = (await query(`SELECT q.id,q.ordinal,q.content,q.max_points FROM assignment_questions q JOIN assignment_versions v ON v.id=q.version_id JOIN assignments a ON a.current_version_id=v.id WHERE a.id=$1 ORDER BY q.ordinal`, [assignmentId])).rows;
+  const scores = (await query(`SELECT DISTINCT ON (s.id,qs.question_id) s.id submission_id,qs.question_id,qs.score,COALESCE(qs.max_score,q.max_points) max_score
+    FROM submissions s JOIN submission_versions sv ON sv.submission_id=s.id AND sv.revision=s.current_revision
+    JOIN submission_question_scores qs ON qs.submission_version_id=sv.id JOIN assignment_questions q ON q.id=qs.question_id
+    WHERE s.assignment_id=$1 AND s.status='graded'
+    ORDER BY s.id,qs.question_id,CASE qs.source WHEN 'teacher' THEN 1 WHEN 'ai' THEN 2 ELSE 3 END,qs.created_at DESC`, [assignmentId])).rows;
+  const byQuestion = new Map(); for(const x of scores){const a=byQuestion.get(x.question_id)||[];a.push(Number(x.max_score)>0?Number(x.score)/Number(x.max_score):0);byQuestion.set(x.question_id,a);}
+  const values=students.map((x)=>x.score10),avg=values.length?round(values.reduce((a,b)=>a+b,0)/values.length):null;
+  const sorted=[...students].sort((a,b)=>b.score10-a.score10);const candidateIds=new Set();sorted.slice(0,2).forEach(x=>candidateIds.add(x.student_id));sorted.slice(-2).forEach(x=>candidateIds.add(x.student_id));if(avg!=null&&sorted.length)candidateIds.add([...sorted].sort((a,b)=>Math.abs(a.score10-avg)-Math.abs(b.score10-avg))[0].student_id);
+  return { assigned: recipients, graded: students.length, complete: recipients>0&&students.length===recipients,
+    total: { average: avg, min: values.length?Math.min(...values):null, max: values.length?Math.max(...values):null, distribution: distribution(values,totalBands) },
+    questions: questions.map((q)=>{const vals=byQuestion.get(q.id)||[];return { questionId:q.id,ordinal:q.ordinal,text:String(q.content?.text||'').slice(0,240),maxPoints:Number(q.max_points||0),graded:vals.length,averagePercent:vals.length?round(vals.reduce((a,b)=>a+b,0)/vals.length*100):null,distribution:distribution(vals,questionBands) };}),
+    typicalCandidates: students.filter(x=>candidateIds.has(x.student_id)).map(x=>({studentId:x.student_id,studentName:x.full_name,score10:x.score10})) };
+}
+
+async function runScoreAnalysis(req, a, triggeredBy='MANUAL') {
+  if(!config.localAi.enabled) throw badRequest('AI_LOCAL_UNREACHABLE','Local AI chưa được bật hoặc chưa cấu hình');
+  const statistics=await scoreStatistics(a.id);if(!statistics.graded)throw badRequest('NO_GRADED_SUBMISSIONS','Chưa có bài đã chấm để phân tích');
+  const hash=crypto.createHash('sha256').update(JSON.stringify(statistics)).digest('hex');
+  const old=(await query(`SELECT * FROM assignment_score_analyses WHERE assignment_id=$1 AND data_hash=$2`,[a.id,hash])).rows[0];if(old&&triggeredBy==='AUTO')return old;
+  const ai=await analyzeClassPerformance({assignment:{id:a.id,title:a.title},statistics});
+  return (await query(`INSERT INTO assignment_score_analyses(assignment_id,workspace_id,data_hash,statistics,ai_analysis,model,triggered_by,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(assignment_id,data_hash) DO UPDATE SET statistics=EXCLUDED.statistics,ai_analysis=EXCLUDED.ai_analysis,model=EXCLUDED.model,triggered_by=EXCLUDED.triggered_by,created_by=EXCLUDED.created_by,created_at=now() RETURNING *`,[a.id,a.workspace_id,hash,JSON.stringify(statistics),JSON.stringify(ai),config.localAi.model,triggeredBy,req.user.id])).rows[0];
+}
+
+r.get('/assignments/:id/score-analytics', async(req,res)=>{const a=await ownedAssignment(req,req.params.id);const statistics=await scoreStatistics(a.id);const hash=crypto.createHash('sha256').update(JSON.stringify(statistics)).digest('hex');const latest=(await query(`SELECT id,data_hash,ai_analysis,provider,model,triggered_by,created_at FROM assignment_score_analyses WHERE assignment_id=$1 ORDER BY created_at DESC LIMIT 1`,[a.id])).rows[0]||null;res.json({statistics,analysis:latest,stale:!!latest&&latest.data_hash!==hash,shouldAutoAnalyze:statistics.complete&&(!latest||latest.data_hash!==hash),localAiEnabled:config.localAi.enabled});});
+r.post('/assignments/:id/score-analytics',requirePerm('grade.update','ai.use'),async(req,res)=>{const a=await ownedAssignment(req,req.params.id,{manage:true});res.json(await runScoreAnalysis(req,a,'MANUAL'));});
 
 // Hàng chờ chấm: bài giao còn bài nộp chưa chốt điểm.
 r.get('/grading/queue', async (req, res) => {
