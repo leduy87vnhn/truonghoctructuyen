@@ -234,6 +234,11 @@ export async function buildExamPaperPdf(paper) {
 
   // Trang hướng dẫn chấm và đáp án
   const a = paper.answers;
+  if (!a) {
+    doc.end();
+    await done;
+    return Buffer.concat(chunks);
+  }
   doc.addPage();
   w.rich([{ text: a.title, b: true }], { align: 'center', size: SMALL, gapAfter: 2 });
   if (a.subtitle) w.rich([{ text: a.subtitle, b: true }], { align: 'center', size: SMALL, gapAfter: 8 });

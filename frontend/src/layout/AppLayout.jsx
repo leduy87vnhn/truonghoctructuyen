@@ -191,6 +191,7 @@ function TeacherSidebar() {
               <Sub to="/exams" label={t('nav.examBank')} />
               <Sub to="/assignments" label={t('nav.assigned')} />
               <Sub to="/grading" label={t('nav.toGrade')} />
+              <Sub to="/self-study" label="Tự Ôn Tập" />
             </div>
           </div>
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
@@ -209,6 +210,7 @@ function TeacherSidebar() {
         </>
       )}
       <div style={{ marginTop: 'auto' }}>
+        {!workspace && <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />}
         <L to="/workspaces" icon={Library} label={t('nav.workspaces')} />
         <PlanLink />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
@@ -232,6 +234,7 @@ function StudentSidebar() {
       <L to="/s" end icon={ClipboardList} label={isParent ? t('parent.nav.children') : t('student.nav.assignments')} />
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
+      <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />
       <L to="/ai" icon={Sparkles} label="Trợ lý" />
       <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
       {isParent && workspace && can('exam.manage') && (
@@ -286,7 +289,7 @@ export default function AppLayout({ student }) {
     ? [
         { to: '/', end: true, icon: Home, label: t('nav.home') },
         { to: '/classes', icon: Users, label: t('nav.classes'), match: starts('/classes', '/students') },
-        { to: '/assignments', icon: ClipboardList, label: t('nav.exercisesShort'), match: starts('/exams', '/questions', '/assignments') },
+        { to: '/assignments', icon: ClipboardList, label: t('nav.exercisesShort'), match: starts('/exams', '/questions', '/assignments', '/self-study') },
         { to: '/grading', icon: ClipboardCheck, label: t('nav.grading') },
         { to: '/chat', icon: MessageCircle, label: 'Chat' },
         { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin') },
@@ -297,7 +300,7 @@ export default function AppLayout({ student }) {
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];
   const studentItems = [
-    { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments') },
+    { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments','/self-study') },
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
     ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams', '/questions') }] : []),

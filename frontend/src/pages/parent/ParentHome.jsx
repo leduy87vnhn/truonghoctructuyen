@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardList, Users } from 'lucide-react';
+import { BookOpenCheck, ClipboardList, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Empty, ErrorBox, PageHead, Spinner, useApi } from '../../ui.jsx';
@@ -48,6 +48,7 @@ export default function ParentHome() {
 
   return (
     <div className="stack">
+      <button className="btn btn-soft" style={{alignSelf:'flex-start'}} onClick={() => nav('/self-study')}><BookOpenCheck size={16}/> Tự Ôn Tập</button>
       <PageHead title={t('parent.nav.portal')} sub={children.data.find((x) => x.id === id)?.full_name} />
       <ChildSelect children={children} id={id} setId={setId} />
       {items.loading ? <Spinner /> : items.error ? (

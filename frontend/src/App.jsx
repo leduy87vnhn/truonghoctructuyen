@@ -43,6 +43,7 @@ import Subscription from './pages/Subscription.jsx';
 import SharedExamView from './pages/SharedExamView.jsx';
 import AdminExams from './pages/admin/AdminExams.jsx';
 import JoinClass from './pages/JoinClass.jsx';
+import SelfStudy from './pages/SelfStudy.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -98,6 +99,7 @@ export default function App() {
         {EMAIL_ROUTES}
         <Route path="/join-class/:code" element={<JoinClass />} />
         <Route element={<AppLayout student />}>
+          <Route path="/self-study" element={<SelfStudy />} />
           <Route path="/s" element={isParent ? <ParentHome /> : <StudentHome />} />
           <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
           <Route path="/s/grades" element={isParent ? <ParentGrades /> : <StudentGrades />} />
@@ -131,6 +133,7 @@ export default function App() {
       <Route path="/login" element={<Navigate to={home} replace />} />
       <Route path="/register" element={<Navigate to={home} replace />} />
       <Route element={<AppLayout />}>
+        <Route path="/self-study" element={<SelfStudy />} />
         <Route path="/invite/:token" element={<Invite />} />
         <Route path="/workspaces" element={<Workspaces />} />
         <Route path="/settings" element={<Settings />} />

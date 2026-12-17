@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Building2, ChartColumn, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
+import { BookOpen, BookOpenCheck, Building2, ChartColumn, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../ui.jsx';
 import { screenKeyForPath } from '../screenVisibility.js';
@@ -10,6 +10,7 @@ export default function More() {
   const { t } = useTranslation();
   const { can, workspace, isAdmin, screenEnabled } = useAuth();
   const items = [
+    { to: '/self-study', icon: BookOpenCheck, label: 'Tự Ôn Tập', tone: 'green' },
     workspace && { to: '/exams/ai', icon: Wand2, label: 'Ra đề', tone: 'pink' },
     workspace && { to: '/ai', icon: Sparkles, label: t('nav.ai'), tone: 'primary' },
     workspace && { to: '/questions', icon: FileQuestion, label: t('nav.questionBank'), tone: 'sky' },

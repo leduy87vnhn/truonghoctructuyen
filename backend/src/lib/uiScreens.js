@@ -1,4 +1,5 @@
 export const UI_SCREENS = Object.freeze([
+  { key: 'self_study', label: 'Tự Ôn Tập', group: 'Bài tập và kiểm tra', paths: ['/self-study'] },
   { key: 'dashboard', label: 'Trang chủ giáo viên', group: 'Giáo viên', paths: ['/'] },
   { key: 'classes', label: 'Lớp học', group: 'Giáo viên', paths: ['/classes'] },
   { key: 'students', label: 'Học sinh', group: 'Giáo viên', paths: ['/students'] },

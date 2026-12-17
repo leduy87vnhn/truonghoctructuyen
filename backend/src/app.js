@@ -40,6 +40,7 @@ import webAssistantRoutes, { waAdminRouter } from './modules/webAssistant.js';
 import chatRoutes, { chatAdminRouter } from './modules/chat.js';
 import selfGradeRoutes from './modules/selfGrade.js';
 import classJoinRoutes from './modules/classJoin.js';
+import selfStudyRoutes from './modules/selfStudy.js';
 
 export function createApp() {
   const app = express();
@@ -101,6 +102,7 @@ export function createApp() {
   app.use('/api/v1', ws, assistantV2Routes);
   app.use('/api/web-assistant', authRequired, webAssistantRoutes);
   app.use('/api/self-grade', authRequired, selfGradeRoutes);
+  app.use('/api/self-study', authRequired, selfStudyRoutes);
   app.use('/api/knowledge', authRequired, knowledgeRoutes);
   app.use('/api/chat', authRequired, chatRoutes);
   app.use('/api/dashboard', ws, dashboardRouter);

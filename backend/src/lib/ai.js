@@ -462,3 +462,13 @@ Return JSON only:
     readability: ['good', 'partial', 'poor'].includes(data.readability) ? data.readability : 'partial',
   };
 }
+
+/** Tư vấn sau một lượt tự ôn trực tuyến dựa trên điểm từng câu. */
+export async function adviseSelfStudy({ exam, scores, score, max, route }) {
+  const data = await chatJson([
+    { role: 'system', content: `Bạn là gia sư khích lệ và chính xác. Dựa duy nhất trên kết quả từng câu, hãy nhận xét ngắn gọn bằng tiếng Việt, chỉ ra điểm mạnh, phần cần ôn và hành động học tiếp theo. Không bịa dữ liệu. Trả JSON: {"summary":"...","strengths":["..."],"weaknesses":["..."],"advice":["..."]}` },
+    { role: 'user', content: JSON.stringify({ title: exam.title, subject: exam.subject, grade: exam.gradeLevel, score, max, scores }) },
+  ], { category: 'SELF_STUDY_ADVICE', route, temperature: 0.2 });
+  const list=(x)=>(Array.isArray(x)?x.map(String).filter(Boolean).slice(0,8):[]);
+  return { summary:String(data.summary||''),strengths:list(data.strengths),weaknesses:list(data.weaknesses),advice:list(data.advice) };
+}

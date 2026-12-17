@@ -207,6 +207,10 @@ export async function buildExamPaperDocx(paper) {
 
   // Trang đáp án
   const a = paper.answers;
+  if (!a) {
+    zip.file('word/document.xml', `${docOpen}${x.join('')}${sectPr}</w:body></w:document>`);
+    return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  }
   x.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
   x.push(para(run(a.title, { b: true, size: 26 }), { align: 'center', size: 26, compact: false, after: 40 }));
   if (a.subtitle) x.push(para(run(a.subtitle, { b: true, size: 26 }), { align: 'center', size: 26, compact: false }));

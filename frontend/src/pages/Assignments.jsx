@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Library, Plus, Send, Sparkles } from 'lucide-react';
+import { BookOpenCheck, ChevronRight, Library, Plus, Send, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
@@ -22,6 +22,7 @@ export default function Assignments() {
   const create = async () => { try { const x = await api.post('/v1/assignments', { subjectClassId: form.subjectClassId, termId: form.termId, title: form.title }); setForm(null); nav(`/assignments/${x.id}`); } catch (e) { toast.error(errText(e)); } };
   const openCreate = () => setForm({ subjectClassId: context.data?.[0]?.subject_class_id || '', termId: context.data?.[0]?.terms?.[0]?.id || '', title: '' });
   return <div className="stack">
+    <button className="btn btn-soft" style={{alignSelf:'flex-start'}} onClick={() => nav('/self-study')}><BookOpenCheck size={16} /> Tự Ôn Tập</button>
     <PageHead title="Bài giao" sub="Bản nháp có phiên bản bất biến; người nhận giữ nguyên phiên bản tại thời điểm công bố." actions={<div className="stack-sm"><button className="btn btn-primary" onClick={openCreate}><Plus size={16} /> Tạo Bài Giao</button><button className="btn btn-soft" onClick={() => nav('/exams')}><Library size={16} /> Thư Viện Đề</button></div>} />
     <div className="tabs" style={{ alignSelf: 'flex-start' }}>{[['', 'Tất cả'], ['DRAFT', 'Bản nháp'], ['PUBLISHED', 'Đã công bố'], ['CLOSED', 'Đã đóng']].map(([value, label]) => <button key={value} className={`tab ${status === value ? 'active' : ''}`} onClick={() => setStatus(value)}>{label}</button>)}</div>
     {data.loading ? <Spinner /> : data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : !data.data?.length ? <Empty icon={Send} title="Chưa có bài giao" /> : <div className="card list">{data.data.map((a) => <AssignmentRow key={a.id} a={a} />)}</div>}
