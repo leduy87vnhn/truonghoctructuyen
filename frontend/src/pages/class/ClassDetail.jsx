@@ -32,9 +32,14 @@ export default function ClassDetail() {
 
   const current = TABS.includes(tab) ? tab : 'overview';
   const props = { cls, reloadClass: reload };
+  const joinUrl = `${window.location.origin}/join-class/${encodeURIComponent(cls.join_code)}`;
   const copyCode = () => {
     navigator.clipboard?.writeText(cls.join_code);
     toast.success(t('classes.codeCopied'));
+  };
+  const copyJoinUrl = async () => {
+    await navigator.clipboard?.writeText(joinUrl);
+    toast.success('Đã sao chép liên kết tham gia lớp');
   };
 
   return (
@@ -49,13 +54,15 @@ export default function ClassDetail() {
         }
         actions={cls.can_manage && <button className="btn btn-soft btn-sm" onClick={() => setEditing(true)}><Pencil size={15} /> {t('common.edit')}</button>}
       />
-      <div className="card-flat row between" style={{ padding: '10px 14px' }}>
+      <div className="card-flat row-wrap between" style={{ padding: '10px 14px' }}>
         <div className="small">
           {t('classes.joinCode')}: <span className="kbd">{cls.join_code}</span>
         </div>
-        <div className="row" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 4, minWidth: 0, maxWidth: '100%' }}>
           <ClassJoinQr className={cls.name} joinCode={cls.join_code} />
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={copyCode} aria-label="copy"><Copy size={16} /></button>
+          <a className="small truncate" href={joinUrl} target="_blank" rel="noreferrer" title={joinUrl} style={{ maxWidth: 360 }}>{joinUrl}</a>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={copyJoinUrl} aria-label="Sao chép liên kết tham gia lớp" title="Sao chép liên kết tham gia lớp"><Copy size={16} /></button>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={copyCode} aria-label="Sao chép mã lớp" title="Sao chép mã lớp"><Copy size={16} /></button>
           {cls.can_manage && (
             <button
               className="btn btn-ghost btn-icon btn-sm"
