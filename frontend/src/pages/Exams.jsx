@@ -53,7 +53,7 @@ function ExamLibrarySearch({ open, onClose, onSaved }) {
   const [results, setResults] = useState(null), [busy, setBusy] = useState(false);
   const toast = useToast(), errText = useErrorText();
   const search = async () => { setBusy(true); try { const qs = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => value))).toString(); setResults(await api.get(`/exams/library/search${qs ? `?${qs}` : ''}`)); } catch (error) { toast.error(errText(error)); } finally { setBusy(false); } };
-  const save = async (exam) => { try { await api.post(`/exams/library/${exam.id}/save`); setResults((items) => items.map((item) => item.id === exam.id ? { ...item, saved: true } : item)); toast.success('Đã lưu đề và các câu hỏi vào kho của bạn.'); onSaved(); } catch (error) { toast.error(errText(error)); } };
+  const save = async (exam) => { try { const saved = await api.post(`/exams/library/${exam.id}/save`); setResults((items) => items.map((item) => item.id === exam.id ? { ...item, saved: true } : item)); if (!saved.alreadySaved) toast.success('Đã lưu đề và các câu hỏi vào kho của bạn.'); onSaved(); } catch (error) { toast.error(errText(error)); } };
   return <Modal open={open} onClose={onClose} title="Tìm đề trong thư viện" size="lg"><div className="stack">
     <p className="small muted">Mỗi lần tìm, hệ thống chọn ngẫu nhiên tối đa 10 đề đã xuất bản phù hợp điều kiện.</p>
     <div className="grid-2">

@@ -44,6 +44,8 @@ router.get('/library/search', requirePerm('exam.manage'), async (req, res) => {
   if (d.publishedTo) add(`e.published_at < (?::date + interval '1 day')`, d.publishedTo);
   params.push(req.user.id);
   const userParam = `$${params.length}`;
+  // Không đưa đề do chính tài khoản này tạo (kể cả ở workspace khác) vào kết quả tìm kiếm.
+  where.push(`e.created_by <> ${userParam}`);
   const { rows } = await query(
     `SELECT e.id,e.share_code,e.title,e.subject,e.subject_id,e.grade_level,e.kind,e.assessment_type,e.duration_minutes,
             e.published_at,e.content_origin,u.full_name AS created_by_name,
@@ -63,9 +65,19 @@ async function publicExamById(req, id) {
 
 router.post('/library/:id/save', requirePerm('exam.manage', 'question.manage'), async (req, res) => {
   const source = await publicExamById(req, req.params.id);
-  const existing = await query(`SELECT * FROM exams WHERE workspace_id=$1 AND source_exam_id=$2 AND created_by=$3 ORDER BY created_at LIMIT 1`, [req.ws.id, source.id, req.user.id]);
-  if (existing.rows[0]) return res.json({ ...existing.rows[0], alreadySaved: true });
-  const saved = await tx((c) => copyExam(c, source, req.ws.id, req.user.id, { copyQuestions: true, reuseQuestions: true, status: 'published' }));
+  const result = await tx(async (c) => {
+    // Khóa theo cặp workspace/đề nguồn để hai cú click đồng thời cũng chỉ tạo một bản.
+    await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${req.ws.id}:${source.id}`]);
+    const existing = await c.query(
+      `SELECT * FROM exams WHERE workspace_id=$1 AND source_exam_id=$2 ORDER BY created_at LIMIT 1`,
+      [req.ws.id, source.id],
+    );
+    if (existing.rows[0]) return { exam: existing.rows[0], alreadySaved: true };
+    const saved = await copyExam(c, source, req.ws.id, req.user.id, { copyQuestions: true, reuseQuestions: true, status: 'published' });
+    return { exam: saved, alreadySaved: false };
+  });
+  if (result.alreadySaved) return res.json({ ...result.exam, alreadySaved: true });
+  const saved = result.exam;
   await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'exam.library_save', entity: 'exam', entityId: source.id, data: { savedExamId: saved.id } });
   res.status(201).json(saved);
 });
