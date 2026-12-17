@@ -9,6 +9,9 @@ function MailPanel({ stats }) {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const logs = useApi('/admin/email-logs');
+  const broadcasts = useApi('/admin/email-broadcasts');
+  const [broadcast, setBroadcast] = useState({ title: '', body: '', audience: 'all', confirmed: false });
+  const audience = useApi(`/admin/email-broadcasts/audience-count?audience=${broadcast.audience}`, [broadcast.audience]);
   const [to, setTo] = useState(user.email);
   const toast = useToast();
   const errText = useErrorText();
@@ -21,6 +24,14 @@ function MailPanel({ stats }) {
       toast.error(errText(e));
       logs.reload();
     }
+  };
+  const sendBroadcast = async () => {
+    try {
+      const r = await api.post('/admin/email-broadcasts', broadcast);
+      toast.success(`Đã xếp hàng gửi email tới ${r.recipient_count} người dùng.`);
+      setBroadcast({ title: '', body: '', audience: 'all', confirmed: false });
+      broadcasts.reload();
+    } catch (e) { toast.error(errText(e)); }
   };
   return (
     <div className="stack">
@@ -36,6 +47,20 @@ function MailPanel({ stats }) {
           <input className="input grow" type="email" value={to} onChange={(e) => setTo(e.target.value)} />
           <AsyncButton className="btn btn-primary" onClick={test}><Send size={16} /> {t('admin.sendTest')}</AsyncButton>
         </div>
+      </div>
+      <div className="card stack">
+        <h3 className="row"><UsersRound size={18} /> Gửi email toàn hệ thống</h3>
+        <p className="small muted">Email được đưa vào hàng đợi và tuân theo hạn mức CAMPAIGN. Khi hết hạn mức ngày, các email còn lại sẽ tiếp tục vào ngày kế tiếp. Người nhận đồng thời thấy thông báo trong website.</p>
+        <Field label="Nhóm người nhận"><select className="select" value={broadcast.audience} onChange={(e) => setBroadcast({ ...broadcast, audience: e.target.value, confirmed: false })}><option value="all">Tất cả người dùng</option><option value="teacher">Giáo viên</option><option value="student">Học sinh</option><option value="parent">Phụ huynh</option></select></Field>
+        <div className="small"><b>{audience.data?.count ?? '…'}</b> tài khoản đang hoạt động và đã xác minh email sẽ nhận thông báo.</div>
+        <Field label="Tiêu đề"><input className="input" maxLength={200} value={broadcast.title} onChange={(e) => setBroadcast({ ...broadcast, title: e.target.value, confirmed: false })} /></Field>
+        <Field label="Nội dung"><textarea className="textarea" rows={8} maxLength={10000} value={broadcast.body} onChange={(e) => setBroadcast({ ...broadcast, body: e.target.value, confirmed: false })} /></Field>
+        <label className="row small"><input type="checkbox" checked={broadcast.confirmed} onChange={(e) => setBroadcast({ ...broadcast, confirmed: e.target.checked })} /> Tôi đã kiểm tra nội dung và xác nhận gửi tới {audience.data?.count ?? 0} người dùng.</label>
+        <AsyncButton className="btn btn-primary" style={{ alignSelf: 'flex-start' }} disabled={!broadcast.confirmed || !broadcast.title.trim() || !broadcast.body.trim() || !audience.data?.count} onClick={sendBroadcast}><Send size={16} /> Xếp hàng gửi email</AsyncButton>
+      </div>
+      <div className="card">
+        <h3 className="mb-2">Lịch sử gửi toàn hệ thống</h3>
+        {broadcasts.loading ? <Spinner /> : !(broadcasts.data || []).length ? <p className="small muted">—</p> : <div className="list">{broadcasts.data.map((b) => <div className="list-item" key={b.id}><div className="grow"><div className="small bold">{b.title}</div><div className="xs muted">{fmtDateTime(b.created_at, i18n.language)} · {b.created_by_name} · {b.recipient_count} người nhận</div></div><div className="xs" style={{ textAlign: 'right' }}><div style={{ color: 'var(--green)' }}>Đã gửi: {b.sent_count}</div><div className="muted">Chờ: {b.pending_count}</div>{b.failed_count > 0 && <div style={{ color: 'var(--red)' }}>Lỗi: {b.failed_count}</div>}</div></div>)}</div>}
       </div>
       <div className="card">
         <h3 className="mb-2">{t('admin.emailLogs')}</h3>

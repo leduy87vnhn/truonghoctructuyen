@@ -397,6 +397,68 @@ router.post('/test-email', async (req, res) => {
   res.json({ ok: true, configured: mailConfigured() });
 });
 
+const broadcastAudience = z.enum(['all', 'teacher', 'student', 'parent']);
+const broadcastWhere = (audience, params = []) => {
+  const where = [`status='active'`, `email_verified_at IS NOT NULL`];
+  if (audience !== 'all') { params.push(audience); where.push(`account_type=$${params.length}`); }
+  return where.join(' AND ');
+};
+
+router.get('/email-broadcasts/audience-count', async (req, res) => {
+  const audience = validate(z.object({ audience: broadcastAudience.default('all') }), req.query).audience;
+  const params = [];
+  const { rows } = await query(`SELECT count(*)::int AS count FROM users WHERE ${broadcastWhere(audience, params)}`, params);
+  res.json({ audience, count: rows[0].count });
+});
+
+router.get('/email-broadcasts', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT b.id,b.title,b.audience,b.recipient_count,b.created_at,u.full_name AS created_by_name,
+            count(d.id) FILTER (WHERE d.status IN ('ACCEPTED','DELIVERED'))::int AS sent_count,
+            count(d.id) FILTER (WHERE d.status IN ('QUEUED','SENDING','FAILED_RETRYABLE'))::int AS pending_count,
+            count(d.id) FILTER (WHERE d.status='FAILED_PERMANENT')::int AS failed_count
+       FROM admin_email_broadcasts b JOIN users u ON u.id=b.created_by
+       LEFT JOIN notifications n ON n.event_id=b.id
+       LEFT JOIN notification_deliveries d ON d.notification_id=n.id AND d.channel='EMAIL'
+      GROUP BY b.id,u.full_name ORDER BY b.created_at DESC LIMIT 30`,
+  );
+  res.json(rows);
+});
+
+router.post('/email-broadcasts', async (req, res) => {
+  const d = validate(z.object({
+    title: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(10000),
+    audience: broadcastAudience.default('all'), confirmed: z.literal(true),
+  }), req.body);
+  const result = await tx(async (c) => {
+    const params = [];
+    const where = broadcastWhere(d.audience, params);
+    const broadcast = (await c.query(
+      `INSERT INTO admin_email_broadcasts(title,body,audience,created_by) VALUES($1,$2,$3,$4) RETURNING *`,
+      [d.title, d.body, d.audience, req.user.id],
+    )).rows[0];
+    const inserted = await c.query(
+      `INSERT INTO notifications(user_id,type,title,body,link,event_id,category)
+       SELECT id,'admin_email_broadcast',$${params.length + 1},$${params.length + 2},'/notifications',$${params.length + 3},'SYSTEM'
+         FROM users WHERE ${where}
+       ON CONFLICT(event_id,user_id) WHERE event_id IS NOT NULL DO NOTHING RETURNING id`,
+      [...params, d.title, d.body, broadcast.id],
+    );
+    await c.query(
+      `INSERT INTO notification_deliveries(notification_id,channel,status)
+       SELECT id,'IN_APP','DELIVERED' FROM notifications WHERE event_id=$1 ON CONFLICT DO NOTHING`, [broadcast.id],
+    );
+    await c.query(
+      `INSERT INTO notification_deliveries(notification_id,channel,status)
+       SELECT id,'EMAIL','QUEUED' FROM notifications WHERE event_id=$1 ON CONFLICT DO NOTHING`, [broadcast.id],
+    );
+    await c.query(`UPDATE admin_email_broadcasts SET recipient_count=$2 WHERE id=$1`, [broadcast.id, inserted.rowCount]);
+    await audit(c, { userId: req.user.id, action: 'admin.email_broadcast.create', entity: 'admin_email_broadcast', entityId: broadcast.id, data: { audience: d.audience, recipients: inserted.rowCount, title: d.title } });
+    return { ...broadcast, recipient_count: inserted.rowCount };
+  });
+  res.status(202).json(result);
+});
+
 const environmentMaximums = () => ({ EMAIL: config.mail.sesDailySendLimit, SMS: config.sms.dailySendLimit, OPENAI: config.openai.dailyRequestLimit });
 router.get('/daily-limits', async (_req, res) => {
   res.json({ limits: await listDailyLimits(environmentMaximums()), environmentMaximums: environmentMaximums(), semantics: '0 means unlimited' });
