@@ -163,7 +163,11 @@ router.post('/verify-email', async (req, res) => {
   // even when the global policy also supports/requires phone verification.
   const canActivate = policySatisfied(user.phone ? policy.mode : 'EMAIL_ONLY', { ...user, email_verified_at: new Date() });
   const { rows } = await query(
-    `UPDATE users SET status = CASE WHEN $2 THEN 'active' ELSE status END, email_verified_at = COALESCE(email_verified_at, now()), last_login_at = CASE WHEN $2 THEN now() ELSE last_login_at END WHERE id = $1 RETURNING *`,
+    `UPDATE users SET status = CASE WHEN $2 THEN 'active' ELSE status END,
+            email_verified_at = COALESCE(email_verified_at, now()),
+            last_login_at = CASE WHEN $2 THEN now() ELSE last_login_at END,
+            login_count = login_count + CASE WHEN $2 THEN 1 ELSE 0 END
+      WHERE id = $1 RETURNING *`,
     [user.id, canActivate],
   );
   await query(`UPDATE person_contacts SET verified_at=COALESCE(verified_at,now()) WHERE person_id=$1 AND kind='email' AND revoked_at IS NULL`, [rows[0].person_id]);
@@ -222,7 +226,7 @@ router.post('/login', async (req, res) => {
     const challengeId = await issueAdminMfa(user);
     return res.status(202).json({ mfa_required: true, challenge_id: challengeId, destination: `**${user.email.slice(-4)}` });
   }
-  await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+  await query('UPDATE users SET last_login_at = now(), login_count = login_count + 1 WHERE id = $1', [user.id]);
   res.json({ token: signToken(user), user: publicUser(user) });
 });
 
@@ -238,7 +242,7 @@ router.post('/mfa/verify', async (req, res) => {
       return { error: 'MFA_INVALID' };
     }
     await c.query('UPDATE auth_challenges SET consumed_at=now() WHERE id=$1', [challenge.id]);
-    const u = await c.query(`UPDATE users SET last_login_at=now() WHERE id=$1 AND status='active' RETURNING *`, [challenge.account_id]);
+    const u = await c.query(`UPDATE users SET last_login_at=now(),login_count=login_count+1 WHERE id=$1 AND status='active' RETURNING *`, [challenge.account_id]);
     if (!u.rows[0]?.is_system_admin) return { error: 'MFA_INVALID' };
     return u.rows[0];
   });
@@ -352,7 +356,9 @@ router.post('/reset-password', async (req, res) => {
     await applyNewPassword(c, u.id, hash);
     // Nhận được email => email đã được xác minh
     const r = await c.query(
-      `UPDATE users SET status = 'active', email_verified_at = COALESCE(email_verified_at, now()), last_login_at = now() WHERE id = $1 RETURNING *`,
+      `UPDATE users SET status = 'active', email_verified_at = COALESCE(email_verified_at, now()),
+              last_login_at = now(), login_count = login_count + 1
+        WHERE id = $1 RETURNING *`,
       [u.id],
     );
     return r.rows[0];

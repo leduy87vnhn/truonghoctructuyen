@@ -234,7 +234,7 @@ export default function AdminUsers() {
                   {(u.organizations || []).map((o) => <Badge key={o.name}>{o.name}</Badge>)}
                 </div>
                 {u.plan_code && u.plan_code !== 'FREE' && <div className="mt-1"><PlanRemaining plan={userPlan(u)} /></div>}
-                <div className="xs muted mt-1">{t('admin.lastLogin')}: {u.last_login_at ? fmtDateTime(u.last_login_at, i18n.language) : '—'}</div>
+                <div className="xs muted mt-1">{t('admin.lastLogin')}: {u.last_login_at ? fmtDateTime(u.last_login_at, i18n.language) : '—'} · Số lần đăng nhập: {u.login_count ?? 0}</div>
               </div>
               <div className="dropdown">
                 <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setMenu(menu === u.id ? null : u.id)}><MoreVertical size={18} /></button>

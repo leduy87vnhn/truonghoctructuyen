@@ -322,6 +322,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .table tr:last-child td { border-bottom: 0; }
 .table .sticky-col { position: sticky; left: 0; background: var(--surface); z-index: 1; }
 .table th.sticky-col { background: var(--surface-2); z-index: 2; }
+.admin-exams-table { min-width: 1080px; }
+.admin-exams-table .admin-exam-title { min-width: 280px; white-space: nowrap; }
+.admin-exams-table .admin-exam-subject { min-width: 150px; white-space: nowrap; }
+.admin-exams-table .admin-exam-author { min-width: 220px; white-space: nowrap; }
 .grade-input { width: 64px; text-align: center; min-height: 34px; border-radius: 8px; border: 1.5px solid var(--border); padding: 4px; font-size: 15px; }
 .grade-input:focus { border-color: var(--primary); outline: none; }
 

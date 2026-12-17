@@ -90,15 +90,15 @@ export default function AdminExams() {
         <>
           <div className="small muted">{data.total} đề</div>
           <div className="card table-wrap">
-            <table>
+            <table className="table admin-exams-table">
               <thead><tr><th>Mã đề</th><th>Tên đề</th><th>Môn · Khối</th><th>Tác giả</th><th>Trạng thái</th><th>Xuất bản</th><th style={{ textAlign: 'right' }}>Sử dụng</th><th /></tr></thead>
               <tbody>
                 {data.items.map((e) => (
                   <tr key={e.id} className="clickable" onClick={() => setPreview(e.id)}>
                     <td onClick={(ev) => ev.stopPropagation()}><ShareCode code={e.share_code} compact /></td>
-                    <td><b>{e.title}</b><div className="xs muted">{e.question_count} câu</div></td>
-                    <td className="small">{e.subject || '—'}{e.grade_level ? ` · Lớp ${e.grade_level}` : ''}</td>
-                    <td className="small">{e.author_name || '—'}<div className="xs muted">{ACCOUNT[e.author_type] || ''}{e.workspace_type && e.workspace_type !== 'personal' ? ` · ${e.workspace_name}` : ''}</div></td>
+                    <td className="admin-exam-title"><b>{e.title}</b><div className="xs muted">{e.question_count} câu</div></td>
+                    <td className="small admin-exam-subject">{e.subject || '—'}{e.grade_level ? ` · Lớp ${e.grade_level}` : ''}</td>
+                    <td className="small admin-exam-author">{e.author_name || '—'}<div className="xs muted">{ACCOUNT[e.author_type] || ''}{e.workspace_type && e.workspace_type !== 'personal' ? ` · ${e.workspace_name}` : ''}</div></td>
                     <td><ExamStatusBadge status={e.status} /></td>
                     <td className="small" title={e.published_at ? fmtDateTime(e.published_at) : ''}>{e.published_at ? fmtDate(e.published_at) : '—'}</td>
                     <td className="xs" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

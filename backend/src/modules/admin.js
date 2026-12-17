@@ -84,7 +84,7 @@ router.get('/users', async (req, res) => {
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const { rows } = await query(
     `SELECT u.id, u.email, u.full_name, u.account_type, u.status, u.is_system_admin, u.email_verified_at, u.must_change_password,
-            u.last_login_at, u.created_at, u.phone, u.locale,
+            u.last_login_at, u.login_count, u.created_at, u.phone, u.locale,
             (SELECT json_agg(json_build_object('name', w.name, 'role', r.name) ORDER BY w.name)
                FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN roles r ON r.id = m.role_id
               WHERE m.user_id = u.id AND m.status = 'active' AND w.type = 'organization') AS organizations,
