@@ -302,6 +302,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tab .badge { background: rgba(0, 0, 0, 0.08); }
 .tab.active .badge { background: rgba(255, 255, 255, 0.25); color: #fff; }
 
+/* Thanh tab cuộn ngang có mũi tên (vd. tab môn học ở Ngân hàng câu hỏi) */
+.subject-tabs { position: relative; max-width: 100%; }
+.subject-tabs .tabs { scroll-behavior: smooth; }
+.subject-tabs-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text, #161a3a); cursor: pointer;
+  box-shadow: 0 2px 8px rgba(40, 32, 130, 0.15);
+}
+.subject-tabs-arrow.left { left: -6px; }
+.subject-tabs-arrow.right { right: -6px; }
+
 /* ============ List ============ */
 .list { display: flex; flex-direction: column; }
 .list-item { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--border); min-width: 0; }

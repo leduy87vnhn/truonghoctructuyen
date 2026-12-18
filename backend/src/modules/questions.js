@@ -119,7 +119,8 @@ router.get('/', async (req, res) => {
   }
   if (type) add('q.type = ?', type);
   if (req.query.subjectId) add('q.subject_id = ?', req.query.subjectId);
-  if (subject) add('q.subject ILIKE ?', subject);
+  if (subject === '__none__') where.push('q.subject IS NULL');
+  else if (subject) add('q.subject ILIKE ?', subject);
   if (gradeLevel) add('q.grade_level = ?', gradeLevel);
   if (topic) add('q.topic ILIKE ?', `%${topic}%`);
   if (difficulty) add('q.difficulty = ?', difficulty);
@@ -131,7 +132,11 @@ router.get('/', async (req, res) => {
        FROM questions WHERE workspace_id = $1 AND NOT archived`,
     [req.ws.id],
   );
-  res.json({ items: rows, facets: facets.rows[0] });
+  const counts = await query(
+    `SELECT subject, count(*)::int AS n FROM questions WHERE workspace_id = $1 AND NOT archived GROUP BY subject`,
+    [req.ws.id],
+  );
+  res.json({ items: rows, facets: { ...facets.rows[0], subject_counts: counts.rows } });
 });
 
 router.post('/', requirePerm('question.manage'), async (req, res) => {
