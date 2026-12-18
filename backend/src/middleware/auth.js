@@ -25,7 +25,7 @@ export async function authRequired(req, _res, next) {
     throw unauthorized('INVALID_TOKEN');
   }
   const { rows } = await query(
-    'SELECT id, account_type, status, is_system_admin, password_changed_at, must_change_password, auth_version FROM users WHERE id = $1',
+    'SELECT id, account_type, status, is_system_admin, password_changed_at, must_change_password, auth_version, last_seen_at FROM users WHERE id = $1',
     [payload.sub],
   );
   const u = rows[0];
@@ -35,6 +35,11 @@ export async function authRequired(req, _res, next) {
   if (Number(payload.av || 1) !== Number(u.auth_version || 1)) throw unauthorized('SESSION_REVOKED');
   if (u.password_changed_at && payload.iat * 1000 < new Date(u.password_changed_at).getTime() - 1000) {
     throw unauthorized('SESSION_EXPIRED');
+  }
+  // Chỉ ghi tối đa một lần mỗi 5 phút/user để phản ánh hoạt động gần nhất mà
+  // không tạo một lệnh UPDATE cho mọi API request của giao diện.
+  if (!u.last_seen_at || Date.now() - new Date(u.last_seen_at).getTime() >= 5 * 60 * 1000) {
+    await query(`UPDATE users SET last_seen_at=now() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '5 minutes')`, [u.id]);
   }
   req.user = { id: u.id, accountType: u.account_type, isSystemAdmin: u.is_system_admin, mustChangePassword: u.must_change_password };
   // Bắt buộc đổi mật khẩu (vd: tài khoản admin mặc định) => chặn mọi API khác
