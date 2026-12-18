@@ -59,7 +59,7 @@ function AnswerInput({ q, value, onChange, disabled }) {
  * @param submitUrl đường dẫn API nộp bài
  * @param canSubmit có được nộp không (phụ huynh cần quyền nộp bài)
  */
-export default function LearnerAssignment({ item, submitUrl, canSubmit = true, back = '/s', who }) {
+export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitExtra = {}, canSubmit = true, allowResubmit = false, back = '/s', who }) {
   const [answers, setAnswers] = useState({});
   const [photos, setPhotos] = useState([]); // [{id,url,name}]
   const [uploading, setUploading] = useState(false);
@@ -82,7 +82,7 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
 
   const graded = Boolean(a.result) || a.submission_status === 'graded';
   const blocked = a.due_at && new Date() > new Date(a.due_at) && a.late_policy === 'BLOCK';
-  const locked = graded || blocked || !canSubmit || a.status === 'CLOSED';
+  const locked = (graded && !allowResubmit) || blocked || !canSubmit || a.status === 'CLOSED';
   const st = statusOf(a);
   const total = a.questions.reduce((n, q) => n + Number(q.max_points || 0), 0);
 
@@ -92,7 +92,8 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
     for (const f of files) fd.append('images', f);
     setUploading(true);
     try {
-      const out = await api.upload(`/v1/portal/submissions/${a.submission_id}/files`, fd);
+      if (submitExtra.accessToken) fd.append('accessToken', submitExtra.accessToken);
+      const out = await api.upload(uploadUrl || `/v1/portal/submissions/${a.submission_id}/files`, fd);
       setPhotos((p) => [...p, ...out]);
     } catch (e) { toast.error(errText(e)); }
     finally { setUploading(false); }
@@ -109,7 +110,7 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
     ].filter(Boolean).join(' ');
     if (!(await confirm({ title: 'Nộp bài', message }))) return;
     try {
-      const r = await api.post(submitUrl, { answers: list, fileIds: photos.map((p) => p.id) });
+      await api.post(submitUrl, { answers: list, fileIds: photos.map((p) => p.id), ...submitExtra });
       toast.success('Đã nộp bài. Điểm sẽ có sau khi giáo viên chấm.');
       item.reload();
     } catch (e) { toast.error(errText(e)); }
@@ -167,7 +168,7 @@ export default function LearnerAssignment({ item, submitUrl, canSubmit = true, b
         </div>
       )}
 
-      {graded ? null : blocked ? <div className="form-error">Đã quá hạn và bài không cho phép nộp muộn.</div> : !canSubmit ? (
+      {graded && !allowResubmit ? null : blocked ? <div className="form-error">Đã quá hạn và bài không cho phép nộp muộn.</div> : !canSubmit ? (
         <div className="form-error">Bạn chưa được giáo viên cấp quyền nộp bài thay con.</div>
       ) : (
         <div className="sticky-bottom stack-sm">

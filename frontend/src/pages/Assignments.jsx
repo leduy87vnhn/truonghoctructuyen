@@ -3,12 +3,14 @@ import { BookOpenCheck, ChevronRight, Library, Plus, Send, Sparkles } from 'luci
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
+import AssignmentShareQr from '../components/AssignmentShareQr.jsx';
 
 export function AssignmentRow({ a, hideClass }) {
   const nav = useNavigate();
   return <div className="list-item clickable" onClick={() => nav(`/assignments/${a.id}`)}>
     <div className="grow"><div className="bold">{a.title}</div><div className="small muted">{!hideClass && a.class_name ? `${a.class_name} · ` : ''}{a.subject_name || ''}</div><div className="xs muted">{a.due_at ? `Hạn ${fmtDateTime(a.due_at)}` : 'Chưa đặt hạn'} · {a.submitted || a.submitted_count || 0}/{a.assigned || a.student_count || 0} đã nộp</div></div>
     {a.content_origin === 'AI' && <Badge tone="pink"><Sparkles size={12} /> AI</Badge>}
+    {a.status === 'PUBLISHED' && a.public_token && <AssignmentShareQr token={a.public_token} title={a.title} compact />}
     <Badge tone={a.status === 'PUBLISHED' ? 'green' : a.status === 'DRAFT' ? 'yellow' : 'gray'}>{a.status}</Badge><ChevronRight size={18} />
   </div>;
 }

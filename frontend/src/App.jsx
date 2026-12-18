@@ -44,6 +44,7 @@ import SharedExamView from './pages/SharedExamView.jsx';
 import AdminExams from './pages/admin/AdminExams.jsx';
 import JoinClass from './pages/JoinClass.jsx';
 import SelfStudy from './pages/SelfStudy.jsx';
+import PublicAssignment from './pages/PublicAssignment.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -58,6 +59,8 @@ const EMAIL_ROUTES = (
     <Route path="/confirm-password-change" element={<ConfirmPasswordChange />} />
   </>
 );
+
+const PUBLIC_ASSIGNMENT_ROUTE = <Route path="/do-bai/:token" element={<PublicAssignment />} />;
 
 export default function App() {
   const { loading, user, isStudent, isParent, isAdmin, workspace } = useAuth();
@@ -78,6 +81,7 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/join-class/:code" element={<JoinClass />} />
         {EMAIL_ROUTES}
+        {PUBLIC_ASSIGNMENT_ROUTE}
         <Route path="*" element={<RequireLogin />} />
       </Routes>
     );
@@ -87,6 +91,7 @@ export default function App() {
     return (
       <Routes>
         {EMAIL_ROUTES}
+        {PUBLIC_ASSIGNMENT_ROUTE}
         <Route path="/join-class/:code" element={<JoinClass />} />
         <Route path="*" element={<ForceChangePassword />} />
       </Routes>
@@ -97,6 +102,7 @@ export default function App() {
     return (
       <Routes>
         {EMAIL_ROUTES}
+        {PUBLIC_ASSIGNMENT_ROUTE}
         <Route path="/join-class/:code" element={<JoinClass />} />
         <Route element={<AppLayout student />}>
           <Route path="/self-study" element={<SelfStudy />} />
@@ -129,6 +135,7 @@ export default function App() {
   return (
     <Routes>
       {EMAIL_ROUTES}
+      {PUBLIC_ASSIGNMENT_ROUTE}
       <Route path="/join-class/:code" element={<JoinClass />} />
       <Route path="/login" element={<Navigate to={home} replace />} />
       <Route path="/register" element={<Navigate to={home} replace />} />

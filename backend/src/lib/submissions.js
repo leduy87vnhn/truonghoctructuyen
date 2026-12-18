@@ -26,6 +26,7 @@ export async function loadSubmission(db, submissionId, { lock = false } = {}) {
 
 /** Quyền nộp bài: chính học sinh, hoặc phụ huynh có quan hệ ACTIVE và được phép nộp. */
 export async function assertCanSubmit(db, sub, user) {
+  if (sub.claimed_by_user_id && sub.claimed_by_user_id !== user.id) throw forbidden('SUBMISSION_LOGIN_REQUIRED');
   if (user.accountType === 'student') {
     if (sub.student_user_id !== user.id) throw forbidden('SUBMISSION_ACCESS_DENIED');
     return 'student';
@@ -108,16 +109,17 @@ export async function learnerResult(db, sub) {
  * điểm chỉ thành chính thức khi giáo viên bấm "Chấm điểm".
  * asTeacher: giáo viên nạp bài (đã kiểm tra quyền ở route) — được nạp cả khi bài đã đóng hoặc quá hạn.
  */
-export async function submitRevision(db, { submissionId, user, answers = [], fileIds = [], assignmentVersionId = null, asTeacher = false }) {
+export async function submitRevision(db, { submissionId, user, answers = [], fileIds = [], assignmentVersionId = null, asTeacher = false, publicAccess = false, replacePrevious = false }) {
   const sub = await loadSubmission(db, submissionId, { lock: true });
-  const role = asTeacher ? 'teacher' : await assertCanSubmit(db, sub, user);
+  const role = asTeacher ? 'teacher' : publicAccess ? (user ? user.accountType : 'guest') : await assertCanSubmit(db, sub, user);
+  if (!asTeacher && user && !sub.claimed_by_user_id) await db.query(`UPDATE submissions SET claimed_by_user_id=$2,guest_access_hash=NULL WHERE id=$1`, [sub.id, user.id]);
   if (asTeacher ? !['PUBLISHED', 'CLOSED'].includes(sub.assignment_status) : sub.assignment_status !== 'PUBLISHED') throw conflict('ASSIGNMENT_CLOSED');
   if (assignmentVersionId && assignmentVersionId !== sub.assigned_version_id) throw badRequest('VERSION_INVALID');
   if (sub.status === 'ai_processing') throw conflict('AI_IN_PROGRESS');
-  if (sub.status === 'graded') throw conflict('ALREADY_GRADED');
+  if (sub.status === 'graded' && !replacePrevious) throw conflict('ALREADY_GRADED');
   const due = sub.due_override || sub.due_at;
   const late = Boolean(due && new Date() > new Date(due));
-  if (late && sub.late_policy === 'BLOCK' && !asTeacher) throw conflict('DUE_PASSED');
+  if (late && !asTeacher) throw conflict('DUE_PASSED');
   const questions = await versionQuestions(db, sub.assigned_version_id);
   const qids = new Set(questions.map((q) => q.id));
   const given = new Map();
@@ -129,15 +131,35 @@ export async function submitRevision(db, { submissionId, user, answers = [], fil
   if (!hasAnswer && !fileIds.length) throw badRequest('EMPTY_SUBMISSION', 'Answer at least one question or attach a photo');
   if (fileIds.length) {
     const ok = await db.query(
-      `SELECT count(*)::int n FROM file_assets WHERE id = ANY($1::uuid[]) AND uploaded_by = $2 AND scan_status = 'READY'`,
-      [fileIds, user.id],
+      `SELECT count(*)::int n FROM file_assets WHERE id = ANY($1::uuid[]) AND scan_status = 'READY'
+         AND (($3::boolean AND public_submission_id=$4) OR (NOT $3::boolean AND uploaded_by=$2))`,
+      [fileIds, user?.id || null, publicAccess, sub.id],
     );
     if (ok.rows[0].n !== new Set(fileIds).size) throw badRequest('FILES_INVALID');
+  }
+  let obsoleteFiles = [];
+  if (replacePrevious && Number(sub.current_revision) > 0) {
+    const old = await db.query(
+      `SELECT f.id,f.storage_path FROM submission_versions sv JOIN submission_attachments sa ON sa.submission_version_id=sv.id
+       JOIN file_assets f ON f.id=sa.file_id WHERE sv.submission_id=$1`, [sub.id],
+    );
+    await db.query(`DELETE FROM submission_question_scores WHERE submission_version_id IN (SELECT id FROM submission_versions WHERE submission_id=$1)`, [sub.id]);
+    await db.query(`DELETE FROM submission_answers WHERE submission_version_id IN (SELECT id FROM submission_versions WHERE submission_id=$1)`, [sub.id]);
+    await db.query(`DELETE FROM submission_attachments WHERE submission_version_id IN (SELECT id FROM submission_versions WHERE submission_id=$1)`, [sub.id]);
+    if (old.rows.length) {
+      const removed = await db.query(`DELETE FROM file_assets f WHERE f.id=ANY($1::uuid[])
+        AND NOT EXISTS(SELECT 1 FROM ocr_results o WHERE o.private_asset_id=f.id) RETURNING storage_path`, [old.rows.map((x) => x.id)]);
+      obsoleteFiles = removed.rows.map((x) => x.storage_path);
+    }
+    await db.query(`UPDATE ai_grading_runs SET status='STALE',updated_at=now() WHERE submission_version_id IN (SELECT id FROM submission_versions WHERE submission_id=$1) AND status NOT IN ('CANCELLED','STALE')`, [sub.id]);
+    await db.query(`DELETE FROM grading_results WHERE submission_id=$1`, [sub.id]);
+    await db.query(`UPDATE student_grades SET score=NULL,state='EMPTY',comment=NULL,level=NULL,row_version=row_version+1,updated_at=now()
+      WHERE enrollment_id=$1 AND assessment_id IN (SELECT id FROM assessments WHERE assignment_id=$2)`, [sub.enrollment_id, sub.assignment_id]);
   }
   const revision = Number(sub.current_revision) + 1;
   const version = (await db.query(
     `INSERT INTO submission_versions(submission_id, assignment_version_id, revision, submitted_by, is_late) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [sub.id, sub.assigned_version_id, revision, user.id, late],
+    [sub.id, sub.assigned_version_id, revision, user?.id || null, late],
   )).rows[0];
   for (let i = 0; i < fileIds.length; i += 1) {
     await db.query(`INSERT INTO submission_attachments(submission_version_id, file_id, ordinal) VALUES ($1,$2,$3)`, [version.id, fileIds[i], i + 1]);
@@ -173,7 +195,7 @@ export async function submitRevision(db, { submissionId, user, answers = [], fil
       link: `/grading/submissions/${sub.id}`,
     });
   }
-  return { ...version, status: 'submitted', auto_score: round2(autoScore), max_score: round2(maxScore), final_score: null };
+  return { ...version, status: 'submitted', auto_score: round2(autoScore), max_score: round2(maxScore), final_score: null, obsoleteFiles };
 }
 
 /**

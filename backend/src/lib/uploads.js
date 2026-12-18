@@ -69,3 +69,12 @@ export async function fileToDataUrl(url, mime) {
   const buf = await fsp.readFile(path.join(config.uploadDir, name));
   return `data:${mime || 'image/jpeg'};base64,${buf.toString('base64')}`;
 }
+
+/** Xóa các file upload theo tên lưu trữ đã lấy từ DB; bỏ qua file đã mất. */
+export async function deleteUploadFiles(storagePaths = []) {
+  await Promise.all(storagePaths.map(async (name) => {
+    const safeName = path.basename(String(name || ''));
+    if (!safeName) return;
+    await fsp.unlink(path.join(config.uploadDir, safeName)).catch((err) => { if (err.code !== 'ENOENT') console.error('[upload cleanup]', err.message); });
+  }));
+}

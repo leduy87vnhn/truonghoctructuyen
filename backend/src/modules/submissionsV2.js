@@ -104,7 +104,7 @@ r.get('/assignments/:id/submissions', async (req, res) => {
   const a = await ownedAssignment(req, req.params.id);
   const { rows } = await query(
     `SELECT s.id, s.status, s.current_revision, s.submitted_at, s.is_late, s.auto_score, s.final_score, s.max_score, s.ai_error,
-            st.id student_id, st.full_name, st.student_code, (st.user_id IS NOT NULL) has_account, ar.status recipient_status,
+            st.id student_id, st.full_name, st.student_code, st.is_guest, (st.user_id IS NOT NULL) has_account, ar.status recipient_status,
             (SELECT count(*)::int FROM submission_versions sv JOIN submission_attachments sa ON sa.submission_version_id = sv.id
               WHERE sv.submission_id = s.id AND sv.revision = s.current_revision) AS photo_count,
             (SELECT u.account_type FROM submission_versions sv JOIN users u ON u.id = sv.submitted_by
@@ -129,6 +129,49 @@ r.get('/assignments/:id/submissions', async (req, res) => {
     row.graded_count = avgs.get(row.enrollment_id)?.graded_count ?? 0;
   }
   res.json({ assignment: { id: a.id, title: a.title, status: a.status, due_at: a.due_at, class_id: a.physical_class_id }, submissions: rows });
+});
+
+// Giáo viên gán bài của học sinh dự thính vào một học sinh chính thức trong cùng lớp.
+r.post('/assignments/:id/submissions/:submissionId/reassign', requirePerm('grade.update'), async (req, res) => {
+  const d = validate(z.object({ targetStudentId: z.string().uuid() }), req.body);
+  const a = await ownedAssignment(req, req.params.id, { manage: true });
+  const result = await tx(async (db) => {
+    const source = (await db.query(
+      `SELECT s.*,ar.id source_recipient_id,ar.status recipient_status,ar.assigned_version_id,ar.due_override,
+              e.id source_enrollment_id,st.is_guest
+         FROM submissions s JOIN assignment_recipients ar ON ar.id=s.recipient_id
+         JOIN class_enrollments e ON e.id=ar.enrollment_id JOIN students st ON st.id=e.student_id
+        WHERE s.id=$1 AND s.assignment_id=$2 FOR UPDATE OF s,ar`,
+      [req.params.submissionId, a.id],
+    )).rows[0];
+    if (!source) throw notFound('SUBMISSION_NOT_FOUND');
+    if (!source.is_guest) throw badRequest('SOURCE_NOT_GUEST', 'Chỉ có thể gán lại học sinh dự thính');
+    const target = (await db.query(
+      `SELECT e.id enrollment_id,st.id student_id,st.full_name FROM class_enrollments e JOIN students st ON st.id=e.student_id
+        WHERE e.class_id=$1 AND e.student_id=$2 AND e.status='active' AND st.is_guest=false`,
+      [a.physical_class_id, d.targetStudentId],
+    )).rows[0];
+    if (!target) throw badRequest('TARGET_STUDENT_INVALID');
+    await db.query(
+      `INSERT INTO assignment_recipients(assignment_id,enrollment_id,assigned_version_id,due_override,status)
+       VALUES($1,$2,$3,$4,$5) ON CONFLICT(assignment_id,enrollment_id) DO NOTHING`,
+      [a.id, target.enrollment_id, source.assigned_version_id, source.due_override, source.recipient_status],
+    );
+    const targetRecipient = (await db.query(
+      `SELECT ar.*,s.id target_submission_id,s.current_revision FROM assignment_recipients ar JOIN submissions s ON s.recipient_id=ar.id
+        WHERE ar.assignment_id=$1 AND ar.enrollment_id=$2 FOR UPDATE OF ar,s`, [a.id, target.enrollment_id],
+    )).rows[0];
+    if (Number(targetRecipient.current_revision) > 0) throw conflict('TARGET_ALREADY_SUBMITTED', 'Học sinh đích đã có bài nộp');
+    await db.query(`DELETE FROM submissions WHERE id=$1`, [targetRecipient.target_submission_id]);
+    await db.query(`UPDATE assignment_recipients SET assigned_version_id=$2,due_override=$3,status=$4,row_version=row_version+1 WHERE id=$1`,
+      [targetRecipient.id, source.assigned_version_id, source.due_override, source.recipient_status]);
+    await db.query(`UPDATE submissions SET recipient_id=$2,student_id=$3,row_version=row_version+1 WHERE id=$1`,
+      [source.id, targetRecipient.id, target.student_id]);
+    await db.query(`DELETE FROM assignment_recipients WHERE id=$1`, [source.source_recipient_id]);
+    return { submissionId: source.id, studentId: target.student_id, studentName: target.full_name };
+  });
+  await audit(null, { workspaceId: req.ws.id, userId: req.user.id, action: 'submission.reassign_guest', entity: 'submission', entityId: result.submissionId, data: { targetStudentId: result.studentId } });
+  res.json(result);
 });
 
 // Chi tiết bài nộp để chấm (giáo viên thấy đáp án, hướng dẫn chấm, đề xuất AI).

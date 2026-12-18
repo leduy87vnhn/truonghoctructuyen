@@ -5,7 +5,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { config } from './config.js';
-import { authRequired, requireSystemAdmin, workspaceContext } from './middleware/auth.js';
+import { authRequired, optionalAuth, requireSystemAdmin, workspaceContext } from './middleware/auth.js';
 import adminRoutes from './modules/admin.js';
 import { errorHandler, notFound } from './lib/http.js';
 import { listSubjects } from './lib/subjects.js';
@@ -41,6 +41,7 @@ import chatRoutes, { chatAdminRouter } from './modules/chat.js';
 import selfGradeRoutes from './modules/selfGrade.js';
 import classJoinRoutes from './modules/classJoin.js';
 import selfStudyRoutes from './modules/selfStudy.js';
+import publicAssignmentRoutes from './modules/publicAssignments.js';
 
 export function createApp() {
   const app = express();
@@ -75,6 +76,7 @@ export function createApp() {
   // Không cần workspace
   app.use('/api/auth', authRoutes);
   app.use('/api/class-join', classJoinRoutes);
+  app.use('/api/public-assignments', optionalAuth, publicAssignmentRoutes);
   // Danh mục môn học chuẩn (GDPT 2018) cho các ô chọn môn
   app.get('/api/subjects', authRequired, async (_req, res) => res.json(await listSubjects({ query: dbQuery })));
   app.use('/api/workspaces', authRequired, workspaceRoutes);

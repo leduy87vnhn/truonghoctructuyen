@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, RefreshCw, Save, Send, Sparkles, Upload } from 'lucide-react';
+import { BarChart3, Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, RefreshCw, Save, Send, Sparkles, Upload, UserRoundCog } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, fmtScore, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
@@ -147,6 +147,8 @@ export function AssignmentSubmissions({ assignmentId }) {
   const [filter, setFilter] = useState('todo');
   const [selected, setSelected] = useState(() => new Set());
   const [uploadFor, setUploadFor] = useState(null);
+  const [reassignFor, setReassignFor] = useState(null);
+  const [targetStudentId, setTargetStudentId] = useState('');
   const [result, setResult] = useState(null);
   const nav = useNavigate();
   const toast = useToast();
@@ -191,6 +193,13 @@ export function AssignmentSubmissions({ assignmentId }) {
       setResult(r);
       if (!r.skipped.length) toast.success(`Đã chấm điểm ${r.graded} học sinh.`);
       list.reload();
+    } catch (e) { toast.error(errText(e)); }
+  };
+  const reassignGuest = async () => {
+    try {
+      await api.post(`/v1/assignments/${assignmentId}/submissions/${reassignFor.id}/reassign`, { targetStudentId });
+      toast.success('Đã gán bài nộp vào học sinh đã chọn.');
+      setReassignFor(null); setTargetStudentId(''); list.reload();
     } catch (e) { toast.error(errText(e)); }
   };
 
@@ -249,6 +258,11 @@ export function AssignmentSubmissions({ assignmentId }) {
                     <Camera size={15} /> <span className="label-wide">{has ? 'Nạp lại' : 'Nạp bài'}</span>
                   </button>
                 )}
+                {x.is_guest && (
+                  <button className="btn btn-sm btn-ghost" onClick={(e) => { e.stopPropagation(); setReassignFor(x); setTargetStudentId(''); }} title="Gán bài dự thính vào học sinh chính thức">
+                    <UserRoundCog size={15} /> <span className="label-wide">Gán học sinh</span>
+                  </button>
+                )}
                 {x.status === 'graded' ? <b>{fmtScore(x.final_score)}/{fmtScore(x.max_score)}</b> : has ? <Badge tone={st.tone}>{st.text}</Badge> : null}
                 {has && <ChevronRight size={18} />}
               </div>
@@ -257,6 +271,13 @@ export function AssignmentSubmissions({ assignmentId }) {
         </div>
       )}
       <TeacherUploadModal row={uploadFor} onClose={() => setUploadFor(null)} onDone={() => { setUploadFor(null); list.reload(); }} />
+      <Modal open={!!reassignFor} onClose={() => setReassignFor(null)} title="Gán lại học sinh dự thính">
+        {reassignFor && <div className="stack">
+          <p>Bài nộp của <b>{reassignFor.full_name}</b> sẽ được chuyển sang học sinh chính thức. Học sinh đích phải chưa nộp bài này.</p>
+          <Field label="Học sinh trong danh sách lớp"><select className="select" value={targetStudentId} onChange={(e) => setTargetStudentId(e.target.value)}><option value="">— Chọn học sinh —</option>{rows.filter((x) => !x.is_guest).map((x) => <option key={x.student_id} value={x.student_id}>{x.full_name} · {x.student_code}</option>)}</select></Field>
+          <div className="modal-foot"><button className="btn" onClick={() => setReassignFor(null)}>Hủy</button><AsyncButton className="btn btn-primary" disabled={!targetStudentId} onClick={reassignGuest}>Xác nhận gán</AsyncButton></div>
+        </div>}
+      </Modal>
       <Modal open={!!result} onClose={() => setResult(null)} title="Kết quả chấm điểm">
         {result && (
           <div className="stack-sm">

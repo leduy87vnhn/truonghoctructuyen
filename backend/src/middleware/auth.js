@@ -44,6 +44,12 @@ export async function authRequired(req, _res, next) {
   next();
 }
 
+/** Route công khai có thể nhận JWT; nếu có token thì vẫn xác minh đầy đủ như route đăng nhập. */
+export function optionalAuth(req, res, next) {
+  if (!(req.headers.authorization || '').startsWith('Bearer ')) return next();
+  return authRequired(req, res, next);
+}
+
 export function requireSystemAdmin(req, _res, next) {
   if (!req.user?.isSystemAdmin) throw forbidden('SYSTEM_ADMIN_ONLY');
   next();
