@@ -792,3 +792,18 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .site-footer.floating { margin: 12px 0 0; justify-self: end; align-self: end; max-width: 100%; } /* phần tử grid riêng của .auth-page: luôn ở dưới, không đè nội dung */
 .auth-page { position: relative; }
 @media print { .site-footer { display: none; } }
+
+/* ============ Công thức toán & hình minh họa ============ */
+.math-inline .katex { font-size: 1.06em; }
+.math-display { display: block; margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
+.math-display .katex-display { margin: 0; }
+.math-preview { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #f6f7fd; border: 1px dashed var(--border); font-size: 0.95rem; }
+.question-figure { display: block; max-width: min(100%, 520px); max-height: 380px; height: auto; margin: 12px auto 4px; object-fit: contain; background: #fff; }
+.figure-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: stretch; }
+@media (max-width: 720px) { .figure-grid { grid-template-columns: 1fr; } }
+.figure-spec { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.85rem; min-height: 170px; }
+.figure-preview { display: flex; align-items: center; justify-content: center; min-height: 170px; border: 1px solid var(--border); border-radius: 12px; background: #fff; padding: 8px; }
+.figure-preview img { max-width: 100%; max-height: 300px; }
+.figure-help { white-space: pre-wrap; font-size: 0.75rem; line-height: 1.5; background: #f6f7fd; border-radius: 10px; padding: 10px 12px; margin: 0; }
+.figure-editor .seg { grid-template-columns: repeat(3, auto); }
+.figure-editor .chips { flex-wrap: wrap; overflow: visible; }

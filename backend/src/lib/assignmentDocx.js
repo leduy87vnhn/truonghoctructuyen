@@ -1,9 +1,15 @@
 import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { plainMathText } from './mathtex.js';
 
+// Công thức LaTeX ($...$) → chữ đọc được (x², √2, 3/4) vì bản này dựng bằng thư viện docx không có phương trình
 function text(value) {
+  return plainMathText(rawText(value));
+}
+
+function rawText(value) {
   if (value == null) return '';
   if (typeof value === 'string' || typeof value === 'number') return String(value);
-  if (Array.isArray(value)) return value.map(text).join('\n');
+  if (Array.isArray(value)) return value.map(rawText).join('\n');
   return value.text || value.value || value.prompt || JSON.stringify(value);
 }
 

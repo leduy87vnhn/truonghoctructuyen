@@ -4,6 +4,8 @@ import { api } from '../../api.js';
 import { Badge, Empty, ErrorBox, ExamStatusBadge, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../../ui.jsx';
 import { useSubjects, LEVELS } from '../../components/SubjectGradeFields.jsx';
 import { ShareCode } from '../Exams.jsx';
+import MathText from '../../components/MathText.jsx';
+import { QuestionIllustration } from '../QuestionEditor.jsx';
 
 const ACCOUNT = { teacher: 'Giáo viên', parent: 'Phụ huynh', student: 'Học sinh' };
 const ORIGIN = { AI: 'AI tạo', USER: 'User tự tạo', WEB: 'Nguồn Internet', ADMIN: 'Admin đưa lên' };
@@ -27,9 +29,10 @@ function ExamPreview({ id, onClose }) {
           <ol className="stack-sm" style={{ margin: 0, paddingLeft: 22 }}>
             {data.questions.map((q) => (
               <li key={q.id} className="small">
-                <div className="pre-wrap">{q.content}</div>
+                <MathText as="div" className="pre-wrap" text={q.content} />
+                {q.illustration && <QuestionIllustration value={q.illustration} />}
                 {Array.isArray(q.options) && q.options.length > 0 && (
-                  <div className="xs muted">{q.options.map((o) => `${o.id}. ${o.text}`).join('   ')}</div>
+                  <div className="xs muted row-wrap" style={{ gap: 14 }}>{q.options.map((o) => <span key={o.id}>{o.id}. <MathText text={o.text} /></span>)}</div>
                 )}
                 <div className="xs muted">{q.points} điểm</div>
               </li>

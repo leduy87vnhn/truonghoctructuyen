@@ -8,6 +8,7 @@ import { requirePerm } from '../middleware/auth.js';
 import { badRequest, validate } from '../lib/http.js';
 import { aiEnabled, generateExam, generateQuestions, importExamDocument, teacherAssistant } from '../lib/ai.js';
 import { getAccessibleAssignment } from '../lib/access.js';
+import { attachFigures, prepareExamSources } from '../lib/examImport.js';
 import { config } from '../config.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
@@ -270,21 +271,21 @@ router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.
 
 router.post('/import-exam', requirePerm('ai.use', 'exam.manage'), examDocumentUpload.array('files', 10), async (req, res) => {
   if (!req.files?.length) throw badRequest('EXAM_FILE_REQUIRED', 'Vui lòng chọn DOCX, PDF hoặc ảnh đề thi');
-  const texts = [], images = [];
-  for (const file of req.files) {
-    if (file.mimetype.startsWith('image/')) images.push(`data:${file.mimetype};base64,${file.buffer.toString('base64')}`);
-    else if (file.mimetype.includes('wordprocessingml')) {
-      const mammoth = await import('mammoth');
-      texts.push((await mammoth.extractRawText({ buffer: file.buffer })).value);
-    } else if (file.mimetype === 'application/pdf') {
-      const { default: pdf } = await import('pdf-parse');
-      const parsed = await pdf(file.buffer);
-      if (parsed.text?.trim()) texts.push(parsed.text);
-    }
+  // Ảnh: cắt hình vẽ trên CPU (PP-DocLayout); DOCX: lấy ảnh nhúng. AI chỉ ghép hình với câu hỏi.
+  const { texts, images, figures } = await prepareExamSources(req.files);
+  if (!texts.some((value) => value.trim()) && !images.length) {
+    await attachFigures({ questions: [] }, figures);
+    throw badRequest('EXAM_FILE_EMPTY', 'Không đọc được nội dung đề; PDF scan vui lòng tải các trang dưới dạng ảnh');
   }
-  if (!texts.some((value) => value.trim()) && !images.length) throw badRequest('EXAM_FILE_EMPTY', 'Không đọc được nội dung đề; PDF scan vui lòng tải các trang dưới dạng ảnh');
-  const result = await withAiQuota({ query }, { accountId: req.user.id, capability: 'EXAM_GENERATION' },
-    (route) => importExamDocument({ text: texts.join('\n\n'), images, locale: localeOf(req), route }));
+  let result;
+  try {
+    result = await withAiQuota({ query }, { accountId: req.user.id, capability: 'EXAM_GENERATION' },
+      (route) => importExamDocument({ text: texts.join('\n\n'), images, figureIds: [...figures.keys()], locale: localeOf(req), route }));
+  } catch (e) {
+    await attachFigures({ questions: [] }, figures); // dọn ảnh cắt khi AI lỗi
+    throw e;
+  }
+  await attachFigures(result, figures);
   if (!result.questions.length) throw badRequest('EXAM_IMPORT_NO_QUESTIONS', 'AI không nhận diện được câu hỏi trong đề');
   res.json(result);
 });

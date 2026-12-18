@@ -9,6 +9,7 @@ import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, Pag
 import AssignModal from './AssignModal.jsx';
 import { CopyToModal } from './Questions.jsx';
 import { useSubjects } from '../components/SubjectGradeFields.jsx';
+import MathText from '../components/MathText.jsx';
 
 export const ASSESSMENT_TYPES = [
   ['PRACTICE', 'Luyện tập'], ['ORAL', 'Kiểm tra miệng'], ['FIFTEEN_MINUTE', 'Kiểm tra 15 phút'], ['FORTY_FIVE_MINUTE', 'Kiểm tra 45 phút'],
@@ -130,7 +131,7 @@ export function SharedExamCard({ code, onCopied, expanded }) {
       </div>
       {open && (
         <ol className="small stack-sm" style={{ margin: 0, paddingLeft: 20 }}>
-          {data.questions.map((q) => <li key={q.id} className="pre-wrap">{q.content}</li>)}
+          {data.questions.map((q) => <li key={q.id}><MathText className="pre-wrap" text={q.content} /></li>)}
         </ol>
       )}
       <div className="row-wrap">

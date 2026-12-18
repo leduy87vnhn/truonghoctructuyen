@@ -5,7 +5,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import * as fontkit from 'fontkit';
+import SVGtoPDF from 'svg-to-pdfkit';
 import { contentBlocks, PART_START } from './examPaper.js';
+import { hasMath, latexToSvg, plainMathText, splitMath } from './mathtex.js';
+import { prepareIllustrations } from './figures/assets.js';
 
 const require = createRequire(import.meta.url);
 const tinosDir = path.dirname(require.resolve('@expo-google-fonts/tinos/package.json'));
@@ -60,8 +63,96 @@ class Writer {
     if (this.doc.y + h > this.bottom) this.doc.addPage();
   }
 
+  /** Chia đoạn (có công thức) thành các dòng: mỗi dòng gồm chữ và hộp công thức (SVG). */
+  layout(segments, { width = this.width, size = BODY } = {}) {
+    const doc = this.doc;
+    const exPt = size * 0.45; // 1ex của MathJax ≈ 0,45 cỡ chữ
+    const tokens = [];
+    const pushText = (text, font) => {
+      for (const word of String(text).split(/(\s+)/)) {
+        if (!word) continue;
+        const space = /^\s+$/.test(word);
+        doc.font(font).fontSize(size);
+        tokens.push({ kind: space ? 'space' : 'text', text: space ? ' ' : word, font, w: doc.widthOfString(space ? ' ' : word) });
+      }
+    };
+    for (const seg of segments) {
+      const style = styleOf(seg);
+      for (const part of splitMath(seg.text)) {
+        if (part.type === 'text') { for (const pc of pieces(part.value, style)) pushText(pc.text, pc.font); continue; }
+        let box = null;
+        try { box = latexToSvg(part.value, { display: part.display }); } catch { box = null; }
+        if (!box) { for (const pc of pieces(`$${part.value}$`, style)) pushText(pc.text, pc.font); continue; }
+        let w = box.widthEx * exPt, h = box.heightEx * exPt;
+        let desc = Math.max(0, -box.valignEx * exPt);
+        if (w > width) { const k = width / w; w *= k; h *= k; desc *= k; }
+        tokens.push({ kind: 'math', svg: box.svg, w, h, asc: h - desc, desc, display: part.display });
+      }
+    }
+    const TA = size * 0.891, TD = size * 0.216; // ascender/descender của Tinos
+    const lines = [];
+    let cur = null;
+    const newLine = (center = false) => { cur = { items: [], w: 0, asc: TA, desc: TD, center }; lines.push(cur); };
+    newLine();
+    for (const tk of tokens) {
+      if (tk.kind === 'math' && tk.display) {
+        if (cur.items.length) newLine(true); else cur.center = true;
+        cur.items.push(tk); cur.w = tk.w; cur.asc = Math.max(cur.asc, tk.asc); cur.desc = Math.max(cur.desc, tk.desc);
+        newLine();
+        continue;
+      }
+      if (tk.kind === 'space') { if (cur.items.length) { cur.items.push(tk); cur.w += tk.w; } continue; }
+      if (cur.w + tk.w > width + 0.01 && cur.items.length) {
+        while (cur.items.length && cur.items[cur.items.length - 1].kind === 'space') cur.w -= cur.items.pop().w;
+        newLine();
+      }
+      cur.items.push(tk); cur.w += tk.w;
+      if (tk.kind === 'math') { cur.asc = Math.max(cur.asc, tk.asc); cur.desc = Math.max(cur.desc, tk.desc); }
+    }
+    while (cur.items.length && cur.items[cur.items.length - 1].kind === 'space') cur.w -= cur.items.pop().w;
+    if (!cur.items.length && lines.length > 1) lines.pop();
+    return lines;
+  }
+
+  layoutHeight(lines) {
+    return lines.reduce((h, l) => h + l.asc + l.desc + LINE_GAP + 1, 0);
+  }
+
+  /** Vẽ các dòng đã dàn; y = mép trên. */
+  drawLines(lines, { x, y, width, align, size, flowing }) {
+    const doc = this.doc;
+    let top = y;
+    for (const line of lines) {
+      const lh = line.asc + line.desc + LINE_GAP + 1;
+      if (flowing && top + lh > this.bottom) { doc.addPage(); top = doc.y; }
+      const a = line.center ? 'center' : align;
+      let cx = x + (a === 'center' ? (width - line.w) / 2 : a === 'right' ? width - line.w : 0);
+      const base = top + line.asc;
+      for (const it of line.items) {
+        if (it.kind === 'math') {
+          SVGtoPDF(doc, fitSvg(it.svg), cx, base - it.asc, { width: it.w, height: it.h, preserveAspectRatio: 'xMinYMin meet', fontCallback: svgFont });
+        } else if (it.kind === 'text') {
+          doc.font(it.font).fontSize(size);
+          const asc = (doc._font.ascender / 1000) * size;
+          doc.text(it.text, cx, base - asc, { lineBreak: false });
+        }
+        cx += it.w;
+      }
+      top += lh;
+    }
+    return top;
+  }
+
   /** Viết một dòng gồm nhiều đoạn có kiểu khác nhau, tự xuống dòng. */
   rich(segments, { x = MARGIN, y, width = this.width, align = 'left', size = BODY, gapAfter = 0 } = {}) {
+    if (segments.some((sg) => hasMath(sg.text))) {
+      const lines = this.layout(segments, { width, size });
+      const flowing = y == null;
+      const end = this.drawLines(lines, { x, y: y ?? this.doc.y, width, align, size, flowing });
+      this.doc.x = MARGIN;
+      this.doc.y = end + (gapAfter || 0);
+      return;
+    }
     const list = segments.flatMap((s) => pieces(s.text, styleOf(s)));
     if (!list.length || !list.some((p) => p.text)) list.splice(0, list.length, { font: 'R', text: ' ' });
     const plain = list.map((p) => p.text).join('');
@@ -79,6 +170,7 @@ class Writer {
   }
 
   height(text, { width, size = BODY, b = false } = {}) {
+    if (hasMath(text)) return this.layoutHeight(this.layout([{ text: String(text), b }], { width, size }));
     this.doc.font(b ? 'B' : 'R').fontSize(size);
     return this.doc.heightOfString(String(text || ' '), { width, lineGap: LINE_GAP });
   }
@@ -149,6 +241,29 @@ function writeContent(w, label, textLines, note) {
 
 function writeIllustration(w, illustration) {
   if (!illustration) return;
+  if (illustration.type === 'figure' && illustration.svg) {
+    const sw = Number(illustration.width) || 400, sh = Number(illustration.height) || 300;
+    // hình vẽ: rộng tối đa 60% trang, cao tối đa 230pt, giữ tỉ lệ
+    const k = Math.min((w.width * 0.6) / sw, 230 / sh, 0.75);
+    const width = sw * k, height = sh * k;
+    w.ensure(height + 10);
+    const x = MARGIN + (w.width - width) / 2, y = w.doc.y + 4;
+    SVGtoPDF(w.doc, fitSvg(illustration.svg), x, y, { width, height, fontCallback: svgFont });
+    w.doc.x = MARGIN; w.doc.y = y + height + 6;
+    return;
+  }
+  if (illustration.type === 'image') {
+    const img = w.images?.get(illustration.url);
+    if (!img) return;
+    const k = Math.min((w.width * 0.7) / img.width, 260 / img.height, 1);
+    const width = img.width * k, height = img.height * k;
+    w.ensure(height + 10);
+    const x = MARGIN + (w.width - width) / 2, y = w.doc.y + 4;
+    w.doc.image(img.png, x, y, { width, height });
+    w.doc.x = MARGIN; w.doc.y = y + height + 6;
+    return;
+  }
+  // dạng cũ: đoạn thẳng/đường tròn theo tọa độ
   const sourceW = Number(illustration.width) || 480, sourceH = Number(illustration.height) || 280;
   const width = Math.min(w.width * 0.72, 360), height = width * sourceH / sourceW;
   w.ensure(height + 12);
@@ -167,9 +282,19 @@ function writeIllustration(w, illustration) {
   doc.restore(); w.doc.x = MARGIN; w.doc.y = y + height + 8;
 }
 
+/** Bỏ width/height ở thẻ <svg> gốc để svg-to-pdfkit co hình vừa khung (theo viewBox). */
+function fitSvg(svg) {
+  return String(svg).replace(/<svg\b[^>]*>/, (tag) => tag.replace(/\s(width|height)="[^"]*"/g, ''));
+}
+
+/** Font cho chữ trong SVG (nhãn hình, chữ trong công thức). */
+function svgFont(_family, bold, italic) {
+  return bold && italic ? 'BI' : bold ? 'B' : italic ? 'I' : 'R';
+}
+
 function writeOptions(w, options) {
   if (!options.length) return;
-  const longest = Math.max(...options.map((o) => o.text.length));
+  const longest = Math.max(...options.map((o) => plainMathText(o.text).length));
   const perLine = longest <= 22 ? 4 : longest <= 48 ? 2 : 1;
   const colW = w.width / perLine;
   for (let k = 0; k < options.length; k += perLine) {
@@ -200,6 +325,7 @@ function writeHeader(w, h) {
 
 export async function buildExamPaperPdf(paper) {
   const w = new Writer();
+  w.images = await prepareIllustrations(paper);
   const doc = w.doc;
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));

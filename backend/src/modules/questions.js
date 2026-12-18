@@ -5,16 +5,29 @@ import { requirePerm } from '../middleware/auth.js';
 import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 import { scaleSteps } from '../lib/ai.js';
+import { normalizeIllustrationValue, renderFigure } from '../lib/figures/index.js';
+import crypto from 'node:crypto';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+import { config } from '../config.js';
+import { uploadImages } from '../lib/uploads.js';
 
 const router = Router();
 
 const optionSchema = z.object({ id: z.string().min(1).max(5), text: z.string().max(2000) });
-const illustrationSchema = z.object({
+const legacyIllustrationSchema = z.object({
   width: z.number().min(200).max(800).default(480), height: z.number().min(120).max(600).default(280),
   lines: z.array(z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(), label: z.string().max(30).optional() })).max(30).default([]),
   circles: z.array(z.object({ cx: z.number(), cy: z.number(), r: z.number().positive(), label: z.string().max(30).optional() })).max(15).default([]),
   labels: z.array(z.object({ x: z.number(), y: z.number(), text: z.string().max(80) })).max(30).default([]),
-}).nullish();
+});
+// Hình minh họa: dựng từ mô tả (server tự vẽ SVG), ảnh cắt từ đề gốc, hoặc dạng tọa độ cũ
+const illustrationSchema = z.union([
+  z.object({ type: z.literal('figure'), spec: z.string().trim().min(1).max(4000), kind: z.enum(['plane', 'space', 'plot', 'vartable']).nullish(), caption: z.string().max(200).nullish() }),
+  z.object({ type: z.literal('image'), url: z.string().max(300), width: z.number().nullish(), height: z.number().nullish(), caption: z.string().max(200).nullish() }),
+  legacyIllustrationSchema,
+]).nullish();
 
 export const questionSchema = z
   .object({
@@ -54,14 +67,20 @@ export const questionSchema = z
     }
   });
 
-function normalizeForSave(d) {
+function normalizeForSave(d, { lenient = false } = {}) {
   let correct = d.correctAnswer ?? null;
   if (d.type === 'essay') correct = null;
   if (d.type === 'short_answer') correct = correct.map((s) => String(s).trim()).filter(Boolean);
   if (d.type === 'single_choice') correct = String(correct);
   if (d.type === 'multiple_choice') correct = [...new Set(correct.map(String))].sort();
   const options = ['single_choice', 'multiple_choice'].includes(d.type) ? d.options : [];
-  return { ...d, correctAnswer: correct, options };
+  let illustration = null;
+  try {
+    illustration = normalizeIllustrationValue(d.illustration, { strict: !lenient });
+  } catch (e) {
+    throw badRequest('FIGURE_INVALID', `Hình minh họa chưa đúng: ${e.message}`);
+  }
+  return { ...d, correctAnswer: correct, options, illustration };
 }
 
 /** Tạo câu hỏi + phiên bản 1. Dùng chung cho tạo đơn lẻ, tạo hàng loạt, sao chép. */
@@ -80,7 +99,7 @@ export async function questionSubject(db, d, { lenient = false } = {}) {
 }
 
 export async function createQuestion(db, wsId, userId, raw, sourceQuestionId = null, contentOrigin = 'USER') {
-  const d = normalizeForSave(raw);
+  const d = normalizeForSave(raw, { lenient: !!sourceQuestionId });
   const sub = await questionSubject(db, d, { lenient: !!sourceQuestionId });
   const { rows } = await db.query(
     `INSERT INTO questions(workspace_id, type, subject, grade_level, topic, difficulty, tags, source_question_id, created_by, subject_id, content_origin)
@@ -137,6 +156,29 @@ router.get('/', async (req, res) => {
     [req.ws.id],
   );
   res.json({ items: rows, facets: { ...facets.rows[0], subject_counts: counts.rows } });
+});
+
+// Xem trước hình dựng từ mô tả (trình soạn câu hỏi)
+router.post('/figure-preview', async (req, res) => {
+  const { spec, kind } = validate(z.object({ spec: z.string().max(4000), kind: z.enum(['plane', 'space', 'plot', 'vartable']).nullish() }), req.body);
+  const r = renderFigure(spec, { kind });
+  res.json({ kind: r.kind, svg: r.svg, width: r.width, height: r.height, errors: r.errors });
+});
+
+// Ảnh minh họa giáo viên tải lên: chuẩn hóa về PNG (xoay theo EXIF, bỏ metadata, tối đa 1400px)
+router.post('/illustration-image', requirePerm('question.manage'), uploadImages.single('image'), async (req, res) => {
+  if (!req.file) throw badRequest('IMAGE_REQUIRED', 'Vui lòng chọn ảnh');
+  try {
+    const { data, info } = await sharp(req.file.path).rotate().flatten({ background: '#ffffff' })
+      .resize({ width: 1400, height: 1400, fit: 'inside', withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+    const name = `fig-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
+    await fsp.writeFile(path.join(config.uploadDir, name), data);
+    res.status(201).json({ type: 'image', url: `/uploads/${name}`, width: info.width, height: info.height });
+  } catch {
+    throw badRequest('IMAGE_INVALID', 'Không đọc được ảnh');
+  } finally {
+    await fsp.unlink(req.file.path).catch(() => {});
+  }
 });
 
 router.post('/', requirePerm('question.manage'), async (req, res) => {

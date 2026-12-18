@@ -13,7 +13,8 @@
     "seed:primary": "node src/db/seed-primary-math-public-exams.js",
     "smoke": "node src/db/smoke.js",
     "test": "node --test",
-    "db:export-sql": "node src/db/export-sql.js"
+    "db:export-sql": "node src/db/export-sql.js",
+    "models:download": "node scripts/download-models.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -34,13 +35,17 @@
     "jsonwebtoken": "^9.0.2",
     "jszip": "^3.10.1",
     "mammoth": "^1.8.0",
+    "mathjax-full": "^3.2.2",
     "morgan": "^1.10.0",
     "multer": "^2.0.0",
     "nodemailer": "^6.10.1",
+    "onnxruntime-node": "^1.31.1",
     "openai": "^4.77.0",
     "pdf-parse": "^1.1.1",
     "pdfkit": "^0.21.0",
     "pg": "^8.13.1",
+    "sharp": "^0.35.6",
+    "svg-to-pdfkit": "^0.1.8",
     "web-push": "^4.0.0",
     "ws": "^8.23.1",
     "zod": "^3.24.1"

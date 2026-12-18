@@ -6,6 +6,8 @@ import { api } from '../api.js';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDateTime, fmtScore, Lightbox, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import { SUBMISSION_STATUS } from './AssignmentDetail.jsx';
 import AiScanning from '../components/AiScanning.jsx';
+import MathText from '../components/MathText.jsx';
+import { QuestionIllustration } from './QuestionEditor.jsx';
 
 const keyText = (k) => {
   if (k == null) return null;
@@ -117,11 +119,12 @@ export default function GradeSubmissionV2() {
         return (
           <div className="card stack-sm" key={q.id}>
             <div className="row between"><b>Câu {i + 1} <span className="xs muted">· tối đa {fmtScore(q.max_points)} điểm</span></b>{auto && <Badge tone={auto.score > 0 ? 'green' : 'red'}>Tự chấm {fmtScore(auto.score)}</Badge>}</div>
-            <div className="pre-wrap small">{q.content.text}</div>
-            {(q.content.options || []).length > 0 && <div className="xs muted">{q.content.options.map((o) => `${o.id}. ${o.text}`).join('   ')}</div>}
+            <MathText as="div" className="pre-wrap small" text={q.content.text} />
+            {q.content.illustration && <QuestionIllustration value={q.content.illustration} />}
+            {(q.content.options || []).length > 0 && <div className="xs muted row-wrap" style={{ gap: 14 }}>{q.content.options.map((o) => <span key={o.id}>{o.id}. <MathText text={o.text} /></span>)}</div>}
             <div className="grid-2">
               <div className="card-flat small" style={{ padding: 10 }}><div className="xs muted">Bài làm</div><div className="pre-wrap">{answerText(q) ?? <i className="muted">{d.version?.files?.length ? 'Xem ảnh bài làm' : 'Không trả lời'}</i>}</div></div>
-              <div className="card-flat small" style={{ padding: 10 }}><div className="xs muted">Đáp án / hướng dẫn chấm</div><div className="pre-wrap">{keyText(q.answer_key) || '—'}{q.rubric ? `\n${typeof q.rubric === 'string' ? q.rubric : JSON.stringify(q.rubric)}` : ''}</div></div>
+              <div className="card-flat small" style={{ padding: 10 }}><div className="xs muted">Đáp án / hướng dẫn chấm</div><MathText as="div" className="pre-wrap" text={`${keyText(q.answer_key) || '—'}${q.rubric ? `\n${typeof q.rubric === 'string' ? q.rubric : JSON.stringify(q.rubric)}` : ''}`} /></div>
             </div>
             {ai && (
               <div className="ai-box small">

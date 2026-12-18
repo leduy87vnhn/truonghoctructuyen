@@ -62,3 +62,6 @@ Thumbs.db
 desktop.ini
 .claude/
 tools/e2e/last-run.json
+
+# ---------- Model AI chạy cục bộ (tải bằng npm run models:download) ----------
+backend/models/

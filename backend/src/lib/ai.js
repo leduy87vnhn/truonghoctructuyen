@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { HttpError } from './http.js';
 import { round2 } from './util.js';
 import { reserveDailyUsage, releaseDailyUsage } from './dailyLimits.js';
+import { normalizeIllustrationValue } from './figures/index.js';
 
 const clients = new Map();
 function getClient(route = { provider: 'OPENAI' }) {
@@ -50,6 +51,35 @@ function classifyAiError(err, route) {
 
 class AiBadResponse extends Error {}
 
+/** Cách viết công thức toán: LaTeX trong $...$ (web dựng bằng KaTeX, PDF/Word dựng thành công thức thật). */
+export const MATH_GUIDE = `MATH: write every formula, expression, variable, unit with exponents, angle and geometric object in LaTeX between single dollar signs, e.g. $x^2-5x+6=0$, $\\frac{3}{4}$, $\\sqrt{2}$, $\\widehat{ABC}=60^\\circ$, $\\triangle ABC \\sim \\triangle DEF$, $AB \\perp CD$, $\\overrightarrow{AB}$, $x \\in \\mathbb{R}$. Use $$...$$ only for a standalone display formula (e.g. a system \\begin{cases}...\\end{cases}). Ordinary words stay outside the dollar signs. In the JSON output every backslash must be escaped (write "\\\\frac" in JSON). No Markdown.`;
+
+/** Mô tả hình bằng lệnh dựng hình; server tự tính tọa độ chính xác và vẽ (không bao giờ dùng tọa độ pixel). */
+export const FIGURE_GUIDE = `FIGURES: when a question needs a figure (plane or solid geometry, graph of a function, variation/sign table, coordinate plane), set "figure" to a figure script (one string, commands separated by \\n); otherwise "figure": null. Do not add a figure when the student is asked to draw it. NEVER give pixel coordinates: the app computes exact positions from the script, so the figure always matches the given data. Lengths/angles in the script must match the question. Point names: capital letters with optional digit or prime (A, B1, A').
+1) Plane geometry, first line "geometry". Build commands:
+triangle ABC [right=A | isosceles=A | equilateral] [AB=3 AC=4 BC=5] [A=60]   (A=60 = angle A is 60°)
+square ABCD side=4 | rectangle ABCD AB=6 AD=4 | parallelogram ABCD AB=5 AD=3 A=60 | rhombus ABCD side=4 A=60 | trapezoid ABCD AB=8 CD=4 h=3 [right=A | isosceles] | regular ABCDEF side=2
+circle O r=3 | circle O through A | circle O circum ABC | circle I in ABC | circle O diameter AB
+midpoint M AB | foot H A BC (foot of the perpendicular from A to line BC) | intersect I AB CD | intersect E AB (O) ne=A | intersect P (O) (I)
+on D BC 0.3 (point on segment BC with BD = 0.3·BC) | on E (O) 40 (point on circle at 40°) | extend E AB 1.5 | bisector D A BC
+centroid G ABC | orthocenter H ABC | circumcenter O ABC | incenter I ABC | reflect K A M | reflect K A BC | rotate T A O 60
+parallel E D AB BC (line through D parallel to AB meets BC at E) | perpendicular E D AB BC | tangent T A (O) [side=2]
+point A 2 3 (coordinate problems only, with "axes") | point D = A + C - B
+Draw commands: segment AH BM [dashed] | line AB | ray AB | polygon ABCD [fill] | rightangle AHB (vertex in the middle) | angle ABC [arcs=2] [label="60°"] | ticks AB AC | label AB "3 cm" | axes [grid]
+Shapes and circles are drawn automatically; every other segment must be listed with "segment".
+2) Solid geometry, first line "space":
+pyramid S.ABCD base=square side=4 h=5 [apex=center | apex=A] | pyramid S.ABC side=4 h=5 [apex=A] (equilateral base) | base=rectangle a=5 b=3 | base=right right=B a=3 b=4
+cube ABCD.A'B'C'D' side=4 | box ABCD.A'B'C'D' a=5 b=3 c=3 | prism ABC.A'B'C' side=4 h=5 | cone S O r=3 h=5 | cylinder O O' r=2 h=4 | sphere O r=3
+midpoint M SC | on M SA 0.3 | center O ABCD | foot H S ABC | intersect O AC BD | segment AM SO | section MNPQ | rightangle SOA
+Hidden edges become dashed automatically.
+3) Graph of functions, first line "plot": window x=-3..4 y=-2..5 (optional) | graph y=x^3-3x+1 label="(C)" | graph y=2x-1 dashed | point A 1 -1 | asymptote x=1 | asymptote y=2
+4) Variation table or sign table, first line "vartable", then rows:
+x: -inf, -1, 1, +inf
+y': +, 0, -, 0, +
+y: -inf, 3, -1, +inf
+(undefined point: "||" in the sign row and "a||b" in the value row; a sign table has only the x row and one sign row)
+Example: "geometry\\ntriangle ABC right=A AB=6 AC=8\\nfoot H A BC\\nmidpoint M BC\\nsegment AH dashed\\nsegment AM\\nrightangle AHB"`;
+
 async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route = { provider: 'OPENAI' } } = {}) {
   // Đếm hạn mức trong DB nằm NGOÀI khối bắt lỗi AI: lỗi DB phải hiện đúng là lỗi DB,
   // không được gộp thành "AI xử lý thất bại".
@@ -89,6 +119,21 @@ Trả JSON đúng dạng: {"classSummary":"...","strengths":["..."],"weaknesses"
   };
 }
 
+// Lệnh LaTeX bắt đầu bằng ký tự trùng mã thoát JSON (\b \f \n \r \t \u): nếu AI quên nhân đôi dấu \ thì
+// JSON.parse sẽ biến "\frac" thành ký tự điều khiển. Chỉ sửa đúng các lệnh LaTeX đã biết.
+const LATEX_JSON_ESCAPES = ['frac', 'dfrac', 'tfrac', 'forall', 'flat', 'neq', 'ne', 'nabla', 'not', 'notin', 'neg', 'nparallel', 'theta', 'tau', 'times', 'tan', 'text', 'textbf', 'textit', 'textrm', 'triangle', 'to', 'top', 'tfrac', 'tilde', 'beta', 'bar', 'begin', 'binom', 'big', 'bigg', 'bot', 'boxed', 'bmod', 'right', 'rho', 'rightarrow', 'rangle', 'rceil', 'rfloor', 'underline', 'uparrow', 'cup', 'cap'];
+const ESC_RE = new RegExp(String.raw`(?<!\\)\\(${LATEX_JSON_ESCAPES.sort((a, b) => b.length - a.length).join('|')})(?![a-zA-Z])`, 'g');
+export function parseAiJson(raw) {
+  const text = String(raw || '{}');
+  // Đổi \frac → \\frac; còn \alpha, \sqrt... (không phải mã thoát JSON hợp lệ) cũng nhân đôi
+  const fixed = text.replace(ESC_RE, '\\\\$1').replace(/(?<!\\)\\(?![\\"/bfnrtu])(?=[a-zA-Z])/g, '\\\\');
+  try {
+    return JSON.parse(fixed);
+  } catch {
+    return JSON.parse(text);
+  }
+}
+
 async function callChatJson(messages, { temperature, category, route }) {
   const client = getClient(route);
   const model = route.model || (route.provider === 'LOCAL' ? config.localAi.model : config.openai.model);
@@ -103,7 +148,7 @@ async function callChatJson(messages, { temperature, category, route }) {
       const choice = res.choices[0];
       if (choice?.finish_reason === 'length') throw new AiBadResponse('AI response was truncated (output too long)');
       try {
-        return JSON.parse(choice?.message?.content || '{}');
+        return parseAiJson(choice?.message?.content || '{}');
       } catch {
         throw new AiBadResponse('AI returned invalid JSON');
       }
@@ -194,11 +239,12 @@ export async function generateQuestions({ subject, gradeLevel, topic, type, diff
     }
   }
   const system = `You create high-quality assessment questions for school teachers. Content must be accurate and age-appropriate.
-Write all question content, options, explanation and rubric in ${langName(locale)}. Use plain text; for math you may use simple notation like x^2, sqrt(x), a/b.
+Write all question content, options, explanation and rubric in ${langName(locale)}.
+${MATH_GUIDE}
 Use these cognitive levels consistently: recognition = recall or identify directly; comprehension = explain, classify or compare; application_low = apply a familiar rule in a simple situation; application_high = combine knowledge and reason through a novel or complex situation.
-For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
-For geometry, physics, chemistry or any question that is hard to understand without a figure, include a simple structured illustration. Use coordinates inside width/height and only lines, circles and text labels. Otherwise use null.
-Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"illustration":{"width":480,"height":280,"lines":[{"x1":10,"y1":10,"x2":100,"y2":100,"label":""}],"circles":[{"cx":100,"cy":100,"r":30,"label":"O"}],"labels":[{"x":20,"y":20,"text":"A"}]}|null,"difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
+For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in LaTeX between $...$ as described above, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
+${FIGURE_GUIDE}
+Return JSON: {"questions":[{"type":"${type}","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"figure":"<figure script>"|null,"difficulty":"recognition|comprehension|application_low|application_high","points":<number>}]}`;
   const user = `Create ${count} questions.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
@@ -242,10 +288,18 @@ function normalizeQuestion(q, type, difficulty, points) {
     correct_answer: correct,
     explanation: q.explanation || '',
     rubric: q.rubric || '',
-    illustration: normalizeIllustration(q.illustration),
+    illustration: normalizeFigure(q.figure) || normalizeIllustration(q.illustration),
     difficulty: ['recognition', 'comprehension', 'application_low', 'application_high'].includes(q.difficulty) ? q.difficulty : ['recognition', 'comprehension', 'application_low', 'application_high'].includes(difficulty) ? difficulty : 'comprehension',
     points: qPoints,
   };
+}
+
+/** Mô tả hình AI trả về → hình đã dựng (bỏ qua nếu không dựng được). */
+function normalizeFigure(spec) {
+  if (typeof spec !== 'string' || !spec.trim()) return null;
+  const fig = normalizeIllustrationValue({ type: 'figure', spec: spec.replace(/\\n/g, '\n') });
+  if (!fig) console.warn('[AI] figure script rejected:', spec.slice(0, 300));
+  return fig;
 }
 
 function normalizeIllustration(raw) {
@@ -316,12 +370,13 @@ export async function generateExam({ title, subject, gradeLevel, topic, sections
   }
   const system = `You are an expert teacher who designs well-balanced tests and exercises for school students.
 Questions must be accurate, unambiguous, age-appropriate, cover different aspects of the topic, and must not repeat each other.
-Write everything (content, options, explanation, rubric) in ${langName(locale)}. Plain text only; for math use simple notation like x^2, sqrt(x), a/b.
+Write everything (content, options, explanation, rubric) in ${langName(locale)}.
+${MATH_GUIDE}
 For each question also give a short "explanation" of the correct answer. For essay questions give a "rubric" with a point breakdown that sums to the question's points.
 Difficulty definitions: recognition = recall or directly identify learned knowledge; comprehension = explain, classify, compare, or show understanding; application_low = apply one familiar rule or procedure in a simple situation; application_high = combine knowledge, reason through a novel or complex situation.
-For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in plain Unicode (x², √, ≤, π, 3/5), no LaTeX, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
-For geometry, physics, chemistry or any question that is hard to understand without a figure, include a simple structured illustration using width, height, lines, circles and labels. Otherwise use null. Coordinates must stay inside the given width and height.
-Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"illustration":{"width":480,"height":280,"lines":[],"circles":[],"labels":[]}|null,"difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
+For EVERY essay question also give "answer_steps": the official worked solution / grading guide as ordered steps. Solve it yourself carefully and double-check calculations. Each step is one line of the solution (key transformations, results, conclusions) with the points awarded for that step; step points are multiples of 0.25 and MUST add up exactly to the question's points. If the question has parts a), b)... start each part's first step with "a) ", "b) ". Write math in LaTeX between $...$ as described above, no Markdown, and do not put the points inside the step text. For non-essay questions "answer_steps" is []. The correct_answer of objective questions must be verified carefully - it is used as the official answer key.
+${FIGURE_GUIDE}
+Return JSON: {"sections":[{"type":"<type>","questions":[{"content":"...","options":[{"id":"A","text":"..."}],"correct_answer":...,"explanation":"...","rubric":"...","answer_steps":[{"content":"...","points":<number>}],"figure":"<figure script>"|null,"difficulty":"recognition|comprehension|application_low|application_high"}]}]}`;
   const user = `Create a ${total}-question ${title ? `exam titled "${title}"` : 'exam'}.
 Subject: ${subject || 'any'}
 Grade level: ${gradeLevel || 'any'}
@@ -352,13 +407,19 @@ ${sourceText ? `\nBase the questions strictly on this source material:\n"""\n${s
 }
 
 /** Đọc một đề có sẵn từ văn bản trích xuất hoặc ảnh chụp và chuẩn hóa thành dữ liệu đề/câu hỏi có thể chỉnh sửa. */
-export async function importExamDocument({ text = '', images = [], locale = 'vi', route }) {
+export async function importExamDocument({ text = '', images = [], figureIds = [], locale = 'vi', route }) {
+  const figureNote = figureIds.length
+    ? `\nFIGURES OF THE SOURCE: the figures/diagrams found in the source are labeled ${figureIds.join(', ')} (red boxes with a label in their top-right corner on the page images, or markers [[H1]] in the extracted text at the place of each picture). For every question that uses a figure, list its labels in "figure_ids" (e.g. ["H2"]); the app attaches the original picture to the question, so do not describe the picture in words. Boxes that are only empty answer grids, writing lines or blank answer boxes are NOT figures: never list them. Do not copy the red labels into the content.`
+    : '';
   const system = `You digitize an existing school exam into structured data. Preserve the original order, wording, question types, options, points and answer keys when present. Never invent an answer when the source does not provide enough information; use null or an empty rubric. Read every attached image carefully, including diagrams and math. Write in ${langName(locale)}.
-Return JSON: {"title":"...","subject":"...","grade_level":"1-12 or empty","duration_minutes":number|null,"assessment_type":"PRACTICE|ORAL|FIFTEEN_MINUTE|FORTY_FIVE_MINUTE|MIDTERM_1|FINAL_1|MIDTERM_2|FINAL_2|OTHER","questions":[{"type":"single_choice|multiple_choice|true_false|short_answer|essay","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":null,"explanation":"","rubric":"","difficulty":"recognition|comprehension|application_low|application_high","points":number}]}`;
+${MATH_GUIDE}${figureNote}
+Return JSON: {"title":"...","subject":"...","grade_level":"1-12 or empty","duration_minutes":number|null,"assessment_type":"PRACTICE|ORAL|FIFTEEN_MINUTE|FORTY_FIVE_MINUTE|MIDTERM_1|FINAL_1|MIDTERM_2|FINAL_2|OTHER","questions":[{"type":"single_choice|multiple_choice|true_false|short_answer|essay","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":null,"explanation":"","rubric":"","difficulty":"recognition|comprehension|application_low|application_high","points":number,"figure_ids":[]}]}`;
   const content = [{ type: 'text', text: `Digitize this existing exam.${text ? `\nExtracted document text:\n${text.slice(0, 30000)}` : ''}` }];
   for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
   const data = await chatJson([{ role: 'system', content: system }, { role: 'user', content }], { temperature: 0.1, category: 'EXAM_GENERATION', route });
-  const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 100).map((q) => normalizeQuestion(q, q.type, q.difficulty, Number(q.points) > 0 ? Number(q.points) : 1)).filter((q) => q.content);
+  const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 100)
+    .map((q) => ({ ...normalizeQuestion({ ...q, figure: null, illustration: null }, q.type, q.difficulty, Number(q.points) > 0 ? Number(q.points) : 1), figure_ids: Array.isArray(q.figure_ids) ? q.figure_ids.slice(0, 5) : [] }))
+    .filter((q) => q.content);
   return { title: String(data.title || '').slice(0, 200), subject: String(data.subject || '').slice(0, 100), gradeLevel: String(data.grade_level || '').match(/\d+/)?.[0] || '', durationMinutes: Number(data.duration_minutes) || null, assessmentType: ['PRACTICE','ORAL','FIFTEEN_MINUTE','FORTY_FIVE_MINUTE','MIDTERM_1','FINAL_1','MIDTERM_2','FINAL_2','OTHER'].includes(data.assessment_type) ? data.assessment_type : 'OTHER', questions };
 }
 

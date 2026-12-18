@@ -4,6 +4,7 @@ import { Camera, CheckCircle2, ImagePlus, Send, Trash2 } from 'lucide-react';
 import { api } from '../../api.js';
 import { QuestionIllustration } from '../QuestionEditor.jsx';
 import { AsyncButton, Badge, ErrorBox, fmtDateTime, fmtScore, Lightbox, PageHead, Spinner, useConfirm, useErrorText, useToast } from '../../ui.jsx';
+import MathText from '../../components/MathText.jsx';
 
 const TYPE_LABEL = { single_choice: 'Trắc nghiệm', multiple_choice: 'Nhiều đáp án', true_false: 'Đúng / Sai', short_answer: 'Trả lời ngắn', essay: 'Tự luận' };
 
@@ -24,7 +25,7 @@ function AnswerInput({ q, value, onChange, disabled }) {
     return <div className="stack-sm">{options.map((o) => (
       <label key={o.id} className={`choice ${value?.choice === o.id ? 'active' : ''}`}>
         <input type="radio" name={q.id} disabled={disabled} checked={value?.choice === o.id} onChange={() => onChange({ choice: o.id })} />
-        <b>{o.id}.</b> <span className="pre-wrap">{o.text}</span>
+        <b>{o.id}.</b> <MathText className="pre-wrap" text={o.text} />
       </label>
     ))}</div>;
   }
@@ -37,7 +38,7 @@ function AnswerInput({ q, value, onChange, disabled }) {
           if (e.target.checked) next.add(o.id); else next.delete(o.id);
           onChange({ choices: [...next].sort() });
         }} />
-        <b>{o.id}.</b> <span className="pre-wrap">{o.text}</span>
+        <b>{o.id}.</b> <MathText className="pre-wrap" text={o.text} />
       </label>
     ))}</div>;
   }
@@ -136,7 +137,7 @@ export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitEx
               <b>Câu {i + 1} <span className="xs muted">· {TYPE_LABEL[q.content.type] || 'Câu hỏi'} · {fmtScore(q.max_points)} điểm</span></b>
               {r && <Badge tone={Number(r.score) >= Number(q.max_points) ? 'green' : Number(r.score) > 0 ? 'yellow' : 'red'}>{fmtScore(r.score)}/{fmtScore(q.max_points)}</Badge>}
             </div>
-            <div className="pre-wrap">{q.content.text}</div>
+            <MathText as="div" className="pre-wrap" text={q.content.text} />
             {q.content.illustration && <QuestionIllustration value={q.content.illustration} />}
             <AnswerInput q={q} value={answers[q.id]} disabled={locked} onChange={(v) => setAnswers((s) => ({ ...s, [q.id]: v }))} />
             {r?.feedback && <div className="xs muted pre-wrap">💬 {r.feedback}</div>}

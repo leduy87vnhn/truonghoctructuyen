@@ -1,7 +1,10 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Plus, X } from 'lucide-react';
 import { Badge, Field } from '../ui.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
+import MathText, { hasMath } from '../components/MathText.jsx';
+import FigureEditor, { figureSrc } from '../components/FigureEditor.jsx';
 
 export const QTYPES = ['single_choice', 'multiple_choice', 'true_false', 'short_answer', 'essay'];
 const LETTERS = 'ABCDEFGHIJ';
@@ -73,7 +76,9 @@ export function validateQuestion(f) {
 
 export function QuestionEditor({ value: f, onChange, compact }) {
   const { t } = useTranslation();
-  const set = (patch) => onChange({ ...f, ...patch });
+  const latest = useRef(f);
+  latest.current = f;
+  const set = (patch) => onChange({ ...latest.current, ...patch });
   const changeType = (type) => {
     const e = emptyQuestion(type);
     set({ type, options: ['single_choice', 'multiple_choice'].includes(type) ? (f.options.length >= 2 ? f.options : e.options) : [], correct: e.correct });
@@ -102,6 +107,11 @@ export function QuestionEditor({ value: f, onChange, compact }) {
       )}
       <Field label={t('questions.content')}>
         <textarea className="textarea" value={f.content} onChange={(e) => set({ content: e.target.value })} placeholder={t('questions.contentPh')} />
+        <div className="xs muted mt-1">Công thức toán viết trong dấu $…$, ví dụ <code>{'$x^2-5x+6=0$'}</code>, <code>{'$\\frac{3}{4}$'}</code>, <code>{'$\\sqrt{2}$'}</code>, <code>{'$\\widehat{ABC}$'}</code>.</div>
+        {hasMath(f.content) && <div className="math-preview pre-wrap"><MathText text={f.content} /></div>}
+      </Field>
+      <Field label="Hình minh họa">
+        <FigureEditor value={f.illustration} onChange={(illustration) => set({ illustration })} />
       </Field>
 
       {['single_choice', 'multiple_choice'].includes(f.type) && (
@@ -174,7 +184,7 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {index != null && <div className="q-num">{index}</div>}
         <div className="grow">
-          <div className="pre-wrap">{q.content}</div>
+          <MathText as="div" className="pre-wrap" text={q.content} />
           {q.illustration && <QuestionIllustration value={q.illustration} />}
           <div className="row-wrap mt-1">
             <Badge tone="primary">{t(`qtype.${q.type}`)}</Badge>
@@ -187,18 +197,18 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
         <div className="stack-sm" style={{ paddingLeft: index != null ? 40 : 0 }}>
           {q.options.map((o) => (
             <div key={o.id} className="small row" style={{ alignItems: 'flex-start', color: showAnswer && isCorrect(o.id) ? 'var(--green)' : undefined, fontWeight: showAnswer && isCorrect(o.id) ? 700 : 400 }}>
-              <span>{o.id}.</span><span className="grow">{o.text}</span>{showAnswer && isCorrect(o.id) && <Check size={16} />}
+              <span>{o.id}.</span><MathText className="grow" text={o.text} />{showAnswer && isCorrect(o.id) && <Check size={16} />}
             </div>
           ))}
         </div>
       )}
       {showAnswer && q.type === 'true_false' && <div className="small" style={{ paddingLeft: index != null ? 40 : 0, color: 'var(--green)' }}>✓ {correct ? t('questions.true') : t('questions.false')}</div>}
       {showAnswer && q.type === 'short_answer' && <div className="small" style={{ paddingLeft: index != null ? 40 : 0, color: 'var(--green)' }}>✓ {(Array.isArray(correct) ? correct : String(correct || '').split('\n')).join(' | ')}</div>}
-      {showAnswer && q.type === 'essay' && q.rubric && <div className="xs muted pre-wrap" style={{ paddingLeft: index != null ? 40 : 0 }}>{t('questions.rubric')}: {q.rubric}</div>}
+      {showAnswer && q.type === 'essay' && q.rubric && <div className="xs muted pre-wrap" style={{ paddingLeft: index != null ? 40 : 0 }}>{t('questions.rubric')}: <MathText text={q.rubric} /></div>}
       {showAnswer && q.type === 'essay' && Array.isArray(q.answer_steps) && q.answer_steps.length > 0 && (
         <div className="xs pre-wrap" style={{ paddingLeft: index != null ? 40 : 0 }}>
           <b>Lời giải & chia điểm:</b>
-          {q.answer_steps.map((s, i) => <div key={i} className="row between" style={{ gap: 8 }}><span>{s.content}</span><span className="muted" style={{ whiteSpace: 'nowrap' }}>{s.points} đ</span></div>)}
+          {q.answer_steps.map((s, i) => <div key={i} className="row between" style={{ gap: 8 }}><MathText text={s.content} /><span className="muted" style={{ whiteSpace: 'nowrap' }}>{s.points} đ</span></div>)}
         </div>
       )}
     </div>
@@ -207,6 +217,15 @@ export function QuestionView({ q, index, points, showAnswer = true }) {
 
 export function QuestionIllustration({ value }) {
   if (!value) return null;
+  if (value.type === 'figure') {
+    if (!value.svg) return null;
+    const w = Math.min(Number(value.width) || 420, 520);
+    return <img className="question-figure" src={figureSrc(value.svg)} alt="Hình minh họa câu hỏi" style={{ width: `min(100%, ${w}px)` }} />;
+  }
+  if (value.type === 'image') {
+    if (!value.url) return null;
+    return <img className="question-figure" src={value.url} alt="Hình minh họa câu hỏi" loading="lazy" />;
+  }
   const width = Number(value.width) || 480, height = Number(value.height) || 280;
   return <svg className="question-illustration" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Hình minh họa câu hỏi">
     <rect x="1" y="1" width={width - 2} height={height - 2} rx="8" fill="white" stroke="#d8dce8" />

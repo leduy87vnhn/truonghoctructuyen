@@ -3,6 +3,8 @@
 import fs from 'node:fs/promises';
 import JSZip from 'jszip';
 import { contentBlocks, PART_START } from './examPaper.js';
+import { latexToOmml, plainMathText, splitMath } from './mathtex.js';
+import { prepareIllustrations } from './figures/assets.js';
 
 const TEMPLATE = new URL('../assets/exam-paper-template.docx', import.meta.url);
 let templateCache = null;
@@ -14,8 +16,17 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const FONT = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>';
 const sz = (half) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
 
-/** Một đoạn chữ (run). */
-function run(text, { b = false, i = false, size = 28 } = {}) {
+/** Một đoạn chữ; công thức $...$ trong đó thành phương trình Word (OMML). */
+function run(text, opts = {}) {
+  const parts = splitMath(text);
+  if (parts.length === 1 && parts[0].type === 'text') return textRun(text, opts);
+  return parts.map((p) => {
+    if (p.type === 'text') return textRun(p.value, opts);
+    try { return latexToOmml(p.value, { display: p.display }); } catch { return textRun(`$${p.value}$`, opts); }
+  }).join('');
+}
+
+function textRun(text, { b = false, i = false, size = 28 } = {}) {
   const rPr = `<w:rPr>${FONT}${b ? '<w:b/><w:bCs/>' : ''}${i ? '<w:i/><w:iCs/>' : ''}${sz(size)}</w:rPr>`;
   // Tab trong nội dung → <w:tab/>
   return String(text ?? '').split('\t').map((part, idx) =>
@@ -77,7 +88,7 @@ function contentXml(label, textLines, extra = '') {
 /** Phương án A. B. C. D.: 4 cột nếu ngắn, 2 cột nếu vừa, mỗi dòng 1 phương án nếu dài. */
 function optionsXml(options) {
   if (!options.length) return '';
-  const longest = Math.max(...options.map((o) => o.text.length));
+  const longest = Math.max(...options.map((o) => plainMathText(o.text).length));
   const perLine = longest <= 22 ? 4 : longest <= 48 ? 2 : 1;
   const step = Math.floor(PAGE_W / perLine);
   const tabs = Array.from({ length: perLine - 1 }, (_, k) => step * (k + 1));
@@ -89,9 +100,34 @@ function optionsXml(options) {
   return out.join('');
 }
 
-/** Hình minh họa đơn giản bằng VML để Word vẫn hiển thị mà không cần tải ảnh ngoài. */
-function illustrationXml(value) {
+// Ảnh nhúng trong tài liệu (hình vẽ SVG → PNG, ảnh cắt từ đề gốc)
+let media = null;
+const EMU = 12700; // 1pt
+function pictureXml(png, widthPt, heightPt) {
+  const n = media.length + 1;
+  const rId = `rIdFig${n}`;
+  media.push({ rId, name: `figure${n}.png`, png });
+  const cx = Math.round(widthPt * EMU), cy = Math.round(heightPt * EMU);
+  const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+  return `<w:p><w:pPr><w:spacing w:before="60" w:after="60"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${1000 + n}" name="Hình ${n}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks ${A} noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic ${A}><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${1000 + n}" name="figure${n}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+
+/** Hình minh họa: hình dựng từ mô tả / ảnh cắt từ đề → ảnh PNG; dạng cũ → VML. */
+function illustrationXml(value, images) {
   if (!value) return '';
+  if (value.type === 'figure' && value.svg) {
+    const img = images?.get(value.svg);
+    if (!img) return '';
+    const sw = Number(value.width) || 400, sh = Number(value.height) || 300;
+    const k = Math.min((PAGE_W / 20) * 0.6 / sw, 230 / sh, 0.75);
+    return pictureXml(img.png, sw * k, sh * k);
+  }
+  if (value.type === 'image') {
+    const img = images?.get(value.url);
+    if (!img) return '';
+    const k = Math.min(((PAGE_W / 20) * 0.7) / img.width, 260 / img.height, 1);
+    return pictureXml(img.png, img.width * k, img.height * k);
+  }
   const width = Number(value.width) || 480, height = Number(value.height) || 280;
   const label = (x, y, text) => `<v:shape style="position:absolute;left:${Number(x) || 0};top:${Number(y) || 0};width:100;height:22" stroked="f" filled="f"><v:textbox inset="0,0,0,0"><w:txbxContent>${para(run(String(text || ''), { size: 20 }), { compact: true })}</w:txbxContent></v:textbox></v:shape>`;
   const shapes = [
@@ -180,9 +216,24 @@ function essayGuide(rows) {
   return table(W, body);
 }
 
+/** Thêm ảnh đã nhúng vào gói DOCX (media + quan hệ + kiểu nội dung). */
+async function addMedia(zip) {
+  if (!media.length) return;
+  for (const m of media) zip.file(`word/media/${m.name}`, m.png);
+  const relsPath = 'word/_rels/document.xml.rels';
+  let rels = await zip.file(relsPath).async('string');
+  rels = rels.replace('</Relationships>', `${media.map((m) => `<Relationship Id="${m.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${m.name}"/>`).join('')}</Relationships>`);
+  zip.file(relsPath, rels);
+  let types = await zip.file('[Content_Types].xml').async('string');
+  if (!/Extension="png"/i.test(types)) types = types.replace('<Default Extension="xml"', '<Default Extension="png" ContentType="image/png"/><Default Extension="xml"');
+  zip.file('[Content_Types].xml', types);
+}
+
 export async function buildExamPaperDocx(paper) {
   templateCache ??= await fs.readFile(TEMPLATE);
   const zip = await JSZip.loadAsync(templateCache);
+  const images = await prepareIllustrations(paper, { pngForFigures: true });
+  media = [];
   const templateXml = await zip.file('word/document.xml').async('string');
   const docOpen = templateXml.slice(0, templateXml.indexOf('<w:body>') + '<w:body>'.length);
   const sectPr = templateXml.slice(templateXml.lastIndexOf('<w:sectPr'), templateXml.lastIndexOf('</w:body>'));
@@ -196,12 +247,12 @@ export async function buildExamPaperDocx(paper) {
       if (sec.instruction) x.push(para(run(sec.instruction, { i: true })));
       for (const it of sec.items) {
         x.push(contentXml(it.label, it.lines, it.note));
-        x.push(illustrationXml(it.illustration));
+        x.push(illustrationXml(it.illustration, images));
         x.push(optionsXml(it.options));
       }
       x.push(para(''));
     }
-    for (const it of part.essays || []) { x.push(contentXml(it.label, it.lines)); x.push(illustrationXml(it.illustration)); }
+    for (const it of part.essays || []) { x.push(contentXml(it.label, it.lines)); x.push(illustrationXml(it.illustration, images)); }
   }
   x.push(para(''), para(run('—— HẾT ——', { i: true }), { align: 'center' }));
 
@@ -209,6 +260,7 @@ export async function buildExamPaperDocx(paper) {
   const a = paper.answers;
   if (!a) {
     zip.file('word/document.xml', `${docOpen}${x.join('')}${sectPr}</w:body></w:document>`);
+    await addMedia(zip);
     return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   }
   x.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
@@ -228,5 +280,6 @@ export async function buildExamPaperDocx(paper) {
   x.push(para(run(a.note, { i: true, size: 26 }), { size: 26, compact: false, before: 120 }));
 
   zip.file('word/document.xml', `${docOpen}${x.join('')}${sectPr}</w:body></w:document>`);
+  await addMedia(zip);
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }

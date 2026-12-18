@@ -3,6 +3,7 @@
 import { query } from '../db/pool.js';
 import { loadExamQuestions } from './grading.js';
 import { scaleSteps } from './ai.js';
+import { splitMath } from './mathtex.js';
 
 const OBJECTIVE = ['single_choice', 'multiple_choice', 'true_false', 'short_answer'];
 
@@ -19,9 +20,10 @@ const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶',
 const toSup = (s) => ([...s].every((c) => SUP[c]) ? [...s].map((c) => SUP[c]).join('') : null);
 /** Viết toán dạng in ấn: x^2 → x², x^{10} → x¹⁰ (giữ nguyên nếu không có chữ số mũ tương ứng). */
 export function mathText(s) {
-  return String(s ?? '')
+  // Chỉ đổi phần chữ thường; công thức LaTeX ($...$) giữ nguyên để dựng đúng ở PDF/DOCX
+  return splitMath(s).map((p) => (p.type === 'math' ? (p.display ? `$$${p.value}$$` : `$${p.value}$`) : p.value
     .replace(/\^\{([^{}]{1,6})\}/g, (m, e) => toSup(e.replace(/\s+/g, '')) ?? m)
-    .replace(/\^(-?\d{1,3}|n)/g, (m, e) => toSup(e) ?? m);
+    .replace(/\^(-?\d{1,3}|n)/g, (m, e) => toSup(e) ?? m))).join('');
 }
 
 /** Bỏ số thứ tự có sẵn ở đầu nội dung ("Câu 5.", "Bài 2:", "Question 3)") vì tờ đề tự đánh số lại. */
