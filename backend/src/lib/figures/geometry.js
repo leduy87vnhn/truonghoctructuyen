@@ -523,7 +523,8 @@ export function renderPlane(spec, { maxW = 520, maxH = 360 } = {}) {
   }
   if (axes) { minX = Math.min(minX, -1); minY = Math.min(minY, -1); maxX += 0.8; maxY += 0.8; }
   const spanX = Math.max(maxX - minX, 1e-6), spanY = Math.max(maxY - minY, 1e-6);
-  const PAD = 30;
+  // nhãn số đo ("3 cm") nằm ngoài cạnh → chừa lề rộng hơn
+  const PAD = draws.some((d) => d.type === 'sidelabel' || d.label) ? 52 : 30;
   let s = Math.min((maxW - 2 * PAD) / spanX, (maxH - 2 * PAD) / spanY);
   s = Math.min(s, 90); // hình nhỏ không bị phóng quá to
   const W = spanX * s + 2 * PAD, H = spanY * s + 2 * PAD;

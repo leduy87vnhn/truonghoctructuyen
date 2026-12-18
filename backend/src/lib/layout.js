@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './fontconfig.js';
 import sharp from 'sharp';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

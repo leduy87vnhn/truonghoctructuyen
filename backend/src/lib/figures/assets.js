@@ -1,6 +1,7 @@
 // Chuẩn bị ảnh cho bản xuất PDF/DOCX: ảnh cắt từ đề gốc (đọc từ thư mục uploads) và hình SVG → PNG.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import '../fontconfig.js';
 import sharp from 'sharp';
 import { config } from '../../config.js';
 
