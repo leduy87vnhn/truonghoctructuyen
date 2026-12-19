@@ -12,6 +12,7 @@ import { attachFigures, prepareExamSources } from '../lib/examImport.js';
 import { config } from '../config.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
+import { logExamGenError, saveMatrixUpload } from './examGenErrors.js';
 
 const router = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -266,10 +267,20 @@ router.post('/parse-matrix', requirePerm('ai.use', 'exam.manage'), matrixUpload.
   } catch (err) {
     console.warn('[matrix] preview failed:', err?.message); // bản xem trước chỉ để hiển thị, không chặn việc áp dụng ma trận
   }
-  res.json({ ...parsed, preview });
+  // Giữ lại file gốc: nếu bước tạo đề lỗi, admin tải được đúng file ma trận này
+  res.json({ ...parsed, preview, matrixFileId: saveMatrixUpload(req.file, req.user.id) });
 });
 
 router.post('/import-exam', requirePerm('ai.use', 'exam.manage'), examDocumentUpload.array('files', 10), async (req, res) => {
+  try {
+    await importExamHandler(req, res);
+  } catch (err) {
+    await logExamGenError(req, { action: 'IMPORT_EXAM', input: req.body || {}, err, files: (req.files || []).map((f) => ({ name: f.originalname, size: f.size, type: f.mimetype })) });
+    throw err;
+  }
+});
+
+async function importExamHandler(req, res) {
   if (!req.files?.length) throw badRequest('EXAM_FILE_REQUIRED', 'Vui lòng chọn DOCX, PDF hoặc ảnh đề thi');
   // Ảnh: cắt hình vẽ trên CPU (PP-DocLayout); DOCX: lấy ảnh nhúng. AI chỉ ghép hình với câu hỏi.
   const { texts, images, figures } = await prepareExamSources(req.files);
@@ -288,7 +299,7 @@ router.post('/import-exam', requirePerm('ai.use', 'exam.manage'), examDocumentUp
   await attachFigures(result, figures);
   if (!result.questions.length) throw badRequest('EXAM_IMPORT_NO_QUESTIONS', 'AI không nhận diện được câu hỏi trong đề');
   res.json(result);
-});
+}
 
 const genSchema = z.object({
   subject: z.string().trim().max(100).nullish(),
@@ -346,6 +357,10 @@ const genExamSchema = z.object({
   notes: z.string().max(2000).nullish(),
   sourceText: z.string().max(15000).nullish(),
   matrixRequirements: z.array(matrixRequirementSchema).max(100).default([]),
+  // Chỉ để ghi lịch sử lỗi: mã file ma trận (từ /parse-matrix), loại đề
+  matrixFileId: z.string().uuid().nullish(),
+  kind: z.string().max(30).nullish(),
+  assessmentType: z.string().max(50).nullish(),
   sections: z
     .array(z.object({ type: z.enum(QTYPES), count: z.number().int().min(1).max(30), points: z.number().positive().max(20) }))
     .min(1)
@@ -363,6 +378,16 @@ const genExamSchema = z.object({
 
 // Tạo nguyên đề bằng AI (bản nháp để giáo viên xem/sửa, chưa lưu)
 router.post('/generate-exam', requirePerm('ai.use', 'exam.manage'), async (req, res) => {
+  try {
+    await generateExamHandler(req, res);
+  } catch (err) {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    await logExamGenError(req, { action: 'GENERATE_EXAM', input: body, err, matrixFileId: typeof body.matrixFileId === 'string' ? body.matrixFileId : null });
+    throw err;
+  }
+});
+
+async function generateExamHandler(req, res) {
   const d = validate(genExamSchema, req.body);
   d.gradeLevel = normalizeGrade(d.gradeLevel);
   d.subject = (await resolveSubject({ query }, { subject: d.subject, gradeLevel: d.gradeLevel, required: true })).name;
@@ -372,7 +397,7 @@ router.post('/generate-exam', requirePerm('ai.use', 'exam.manage'), async (req, 
     questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic.slice(0, 200) })),
     requested: d.sections.reduce((n, s) => n + s.count, 0),
   });
-});
+}
 
 const assistantSchema = z.object({
   mode: z.enum(['lesson_plan', 'remedial', 'feedback', 'free']).default('free'),

@@ -42,6 +42,7 @@ import Identity from './pages/Identity.jsx';
 import Subscription from './pages/Subscription.jsx';
 import SharedExamView from './pages/SharedExamView.jsx';
 import AdminExams from './pages/admin/AdminExams.jsx';
+import AdminExamErrors from './pages/admin/AdminExamErrors.jsx';
 import JoinClass from './pages/JoinClass.jsx';
 import SelfStudy from './pages/SelfStudy.jsx';
 import PublicAssignment from './pages/PublicAssignment.jsx';
@@ -152,6 +153,7 @@ export default function App() {
             <Route path="/admin/users" element={<AdminUsers />} />
             <Route path="/admin/system" element={<AdminSystem />} />
             <Route path="/admin/exams" element={<AdminExams />} />
+            <Route path="/admin/exam-errors" element={<AdminExamErrors />} />
           </>
         )}
         {workspace && (

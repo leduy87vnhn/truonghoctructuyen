@@ -40,6 +40,7 @@ export default function AIExamGenerator() {
   const [drafts, setDrafts] = useState(null);
   const [editing, setEditing] = useState(null); // { index, form }
   const [matrixFile, setMatrixFile] = useState('');
+  const [matrixFileId, setMatrixFileId] = useState(null);
   const [matrixRequirements, setMatrixRequirements] = useState([]);
   const [matrixWarnings, setMatrixWarnings] = useState([]);
   const [matrixTotalScore, setMatrixTotalScore] = useState(null);
@@ -81,6 +82,7 @@ export default function AIExamGenerator() {
       setMatrixWarnings(parsed.warnings || []);
       setMatrixTotalScore(Number(parsed.totalScore) || 0);
       setMatrixFile(file.name);
+      setMatrixFileId(parsed.matrixFileId || null);
       toast.success('Đã tải và áp dụng ma trận đề.');
     } catch (error) {
       toast.error(errText(error));
@@ -99,6 +101,9 @@ export default function AIExamGenerator() {
         notes: notes || null,
         sourceText: [sourceText.trim(), matrixSourceText && `[Ma trận đề: ${matrixFile}]\n${matrixSourceText}`].filter(Boolean).join('\n\n').slice(0, 15000) || null,
         matrixRequirements,
+        matrixFileId,
+        kind: info.kind || null,
+        assessmentType: info.assessmentType || null,
         sections: sections.map((s) => ({ type: s.type, count: Number(s.count), points: Number(s.points) })),
       });
       setDrafts(r.questions);

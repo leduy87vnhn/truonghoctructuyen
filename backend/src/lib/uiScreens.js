@@ -27,6 +27,7 @@ export const UI_SCREENS = Object.freeze([
   { key: 'admin_users', label: 'Quản lý người dùng', group: 'Chỉ quản trị hệ thống', paths: ['/admin/users'], systemOnly: true },
   { key: 'admin_system', label: 'Cấu hình hệ thống', group: 'Chỉ quản trị hệ thống', paths: ['/admin/system'], systemOnly: true },
   { key: 'admin_exams', label: 'Kho đề hệ thống', group: 'Chỉ quản trị hệ thống', paths: ['/admin/exams'], systemOnly: true },
+  { key: 'admin_exam_errors', label: 'Lỗi tạo đề', group: 'Chỉ quản trị hệ thống', paths: ['/admin/exam-errors'], systemOnly: true },
 ]);
 
 export const CONFIGURABLE_SCREEN_KEYS = new Set(UI_SCREENS.filter((screen) => !screen.systemOnly).map((screen) => screen.key));

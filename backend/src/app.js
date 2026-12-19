@@ -43,6 +43,7 @@ import classJoinRoutes from './modules/classJoin.js';
 import selfStudyRoutes from './modules/selfStudy.js';
 import publicAssignmentRoutes from './modules/publicAssignments.js';
 import { introVideoAdminRouter, mediaStatic, siteRouter } from './modules/siteMedia.js';
+import { examErrorsAdminRouter } from './modules/examGenErrors.js';
 
 export function createApp() {
   const app = express();
@@ -90,6 +91,7 @@ export function createApp() {
   app.use('/api/v1', authRequired, subscriptionRoutes);
   app.use('/api/v1', authRequired, studentPortalV2Routes);
   app.use('/api/admin/intro-video', authRequired, requireSystemAdmin, introVideoAdminRouter);
+  app.use('/api/admin/exam-errors', authRequired, requireSystemAdmin, examErrorsAdminRouter);
   app.use('/api/admin', authRequired, requireSystemAdmin, adminRoutes);
   app.use('/api/admin/web-assistant', authRequired, waAdminRouter);
   app.use('/api/admin/knowledge', authRequired, knowledgeAdminRouter);

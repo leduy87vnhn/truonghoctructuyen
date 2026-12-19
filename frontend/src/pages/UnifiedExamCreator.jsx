@@ -29,6 +29,7 @@ export default function UnifiedExamCreator() {
   const [working, setWorking] = useState(null);
   const busy = !!working;
   const [matrixName, setMatrixName] = useState('');
+  const [matrixFileId, setMatrixFileId] = useState(null); // file ma trận lưu trên server (để admin tải khi tạo đề lỗi)
   const documentInput = useRef(null);
   const matrixInput = useRef(null);
 
@@ -75,6 +76,7 @@ export default function UnifiedExamCreator() {
       if (knowledge.length) setTopic(knowledge.join('\n'));
       setSourceText((old) => [old, parsed.sourceText].filter(Boolean).join('\n\n'));
       setMatrixName(file.name);
+      setMatrixFileId(parsed.matrixFileId || null);
       (parsed.warnings || []).forEach((warning) => toast.info(warning));
       toast.success('Đã đọc ma trận và tự điền nội dung, loại câu, độ khó, số câu và điểm.');
     } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
@@ -92,7 +94,7 @@ export default function UnifiedExamCreator() {
       const grouped = new Map();
       rows.forEach((r) => { const old = grouped.get(r.type) || { type: r.type, count: 0, score: 0 }; old.count += Number(r.count) || 0; old.score += Number(r.totalPoints) || 0; grouped.set(r.type, old); });
       const sections = [...grouped.values()].map((r) => ({ type: r.type, count: r.count, points: r.count ? r.score / r.count : 1 }));
-      const result = await api.post('/ai/generate-exam', { title: info.title || null, subject: info.subject, gradeLevel: info.gradeLevel, topic, sourceText: sourceText || null, notes: notes || null, matrixRequirements: rows, difficultyCounts, sections });
+      const result = await api.post('/ai/generate-exam', { title: info.title || null, subject: info.subject, gradeLevel: info.gradeLevel, topic, sourceText: sourceText || null, notes: notes || null, matrixRequirements: rows, difficultyCounts, sections, matrixFileId, kind: info.kind || null, assessmentType: info.assessmentType || null });
       setDrafts(result.questions || []); setStep(4);
     } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
   };

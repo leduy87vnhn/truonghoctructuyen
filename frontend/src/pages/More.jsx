@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, BookOpenCheck, Building2, ChartColumn, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, BookOpenCheck, Building2, ChartColumn, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../ui.jsx';
 import { screenKeyForPath } from '../screenVisibility.js';
@@ -20,6 +20,7 @@ export default function More() {
     workspace?.type === 'organization' && (can('member.manage') || can('report.view_org') || can('class.manage_all')) && { to: '/org', icon: Building2, label: t('nav.org'), tone: 'pink' },
     isAdmin && { to: '/admin/users', icon: UsersRound, label: t('nav.users'), tone: 'red' },
     isAdmin && { to: '/admin/system', icon: ShieldCheck, label: t('nav.system'), tone: 'gray' },
+    isAdmin && { to: '/admin/exam-errors', icon: AlertTriangle, label: 'Lỗi tạo đề', tone: 'gray' },
     { to: '/workspaces', icon: Library, label: t('nav.workspaces'), tone: 'primary' },
     { to: '/settings', icon: Settings, label: t('nav.settings'), tone: 'gray' },
   ].filter((item) => item && screenEnabled(screenKeyForPath(item.to)));

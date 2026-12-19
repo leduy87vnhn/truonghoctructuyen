@@ -1,6 +1,6 @@
 export const SCREEN_PATHS = [
   ['/self-study', 'self_study'],
-  ['/admin/users', 'admin_users'], ['/admin/system', 'admin_system'], ['/admin/exams', 'admin_exams'],
+  ['/admin/users', 'admin_users'], ['/admin/system', 'admin_system'], ['/admin/exams', 'admin_exams'], ['/admin/exam-errors', 'admin_exam_errors'],
   ['/s/assignments', 'student_assignments'], ['/s/classes', 'student_classes'], ['/s/grades', 'student_grades'], ['/s', 'student_home'],
   ['/exams/ai', 'ai_exam'], ['/exams', 'exam_bank'], ['/questions', 'question_bank'],
   ['/assignments', 'assignments'], ['/grading', 'grading'], ['/classes', 'classes'], ['/students', 'students'],

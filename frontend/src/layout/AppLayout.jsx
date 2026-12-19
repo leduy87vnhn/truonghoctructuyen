@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
+  AlertTriangle, Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
@@ -207,6 +207,7 @@ function TeacherSidebar() {
           <L to="/admin/users" icon={UsersRound} label={t('nav.users')} />
           <L to="/admin/system" icon={ShieldCheck} label={t('nav.system')} />
           <L to="/admin/exams" icon={ClipboardList} label="Kho đề hệ thống" />
+          <L to="/admin/exam-errors" icon={AlertTriangle} label="Lỗi tạo đề" />
         </>
       )}
       <div style={{ marginTop: 'auto' }}>
@@ -295,7 +296,7 @@ export default function AppLayout({ student }) {
         { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin') },
       ]
     : [
-        ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }, { to: '/admin/exams', icon: ClipboardList, label: 'Kho đề hệ thống' }] : []),
+        ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }, { to: '/admin/exams', icon: ClipboardList, label: 'Kho đề hệ thống' }, { to: '/admin/exam-errors', icon: AlertTriangle, label: 'Lỗi tạo đề' }] : []),
         { to: '/workspaces', icon: Library, label: t('nav.workspaces') },
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];
