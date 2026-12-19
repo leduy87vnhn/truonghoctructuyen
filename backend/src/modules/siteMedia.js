@@ -12,7 +12,6 @@ import { config } from '../config.js';
 import { query, tx } from '../db/pool.js';
 import { badRequest, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
-import { config } from '../config.js';
 
 const CONFIG_KEY = 'site.intro_video';
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
