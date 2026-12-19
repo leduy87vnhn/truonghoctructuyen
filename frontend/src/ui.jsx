@@ -68,7 +68,19 @@ export function useApi(path, deps = []) {
   useEffect(() => {
     load();
   }, [load]);
-  return { ...state, reload: load, setData: (fn) => setState((s) => ({ ...s, data: typeof fn === 'function' ? fn(s.data) : fn })) };
+  // Refresh không hiện loading (dùng khi polling dữ liệu nền, vd. AI đang chấm bài).
+  const loadQuiet = useCallback(async () => {
+    if (!path) return;
+    const my = ++seq.current;
+    try {
+      const data = await api.get(path);
+      if (my === seq.current) setState({ data, error: null, loading: false });
+    } catch (error) {
+      if (my === seq.current) setState((s) => ({ ...s, error, loading: false }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, ...deps]);
+  return { ...state, reload: load, reloadQuiet: loadQuiet, setData: (fn) => setState((s) => ({ ...s, data: typeof fn === 'function' ? fn(s.data) : fn })) };
 }
 
 // ============ Toast ============
@@ -288,7 +300,11 @@ export function Tabs({ tabs, value, onChange }) {
   );
 }
 
-export function Avatar({ name, size }) {
+export function Avatar({ name, src, size }) {
+  // Có ảnh đại diện thì hiển thị ảnh; chưa có mới hiện chữ tắt của tên.
+  if (src) {
+    return <img className={`avatar ${size === 'sm' ? 'avatar-sm' : ''}`} src={src} alt={name || ''} />;
+  }
   return (
     <div className={`avatar ${size === 'sm' ? 'avatar-sm' : ''}`} style={{ background: colorFor(name) }}>
       {initials(name)}

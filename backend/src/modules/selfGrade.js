@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, notFound, validate } from '../lib/http.js';
-import { fileToDataUrl, uploadImages } from '../lib/uploads.js';
+import { fileToDataUrl, saveFileAssets, uploadImages } from '../lib/uploads.js';
 import { selfGradeWork } from '../lib/ai.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
 
@@ -18,6 +18,9 @@ r.post('/', uploadImages.array('images', 6), async (req, res) => {
   }), req.body || {});
   if (!req.files?.length) throw badRequest('FILE_REQUIRED', 'Hãy chụp hoặc chọn ít nhất 1 ảnh bài làm');
   const urls = req.files.map((f) => `/uploads/${f.filename}`);
+  // Ghi nhận vào file_assets để worker dọn dẹp theo chính sách lưu trữ của gói
+  // (FREE 30 ngày / VIP 1 năm / SUPER_VIP không xóa — xem lib/uploadRetention.js).
+  await saveFileAssets(req.files, { workspaceId: null, userId: req.user.id });
   const images = [];
   for (let i = 0; i < req.files.length; i += 1) images.push(await fileToDataUrl(urls[i], req.files[i].mimetype));
   let provider = null;

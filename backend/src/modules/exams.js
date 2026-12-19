@@ -98,6 +98,20 @@ router.get('/', async (req, res) => {
     params.push(req.user.id);
     where += ` AND e.created_by = $${params.length}`;
   }
+  // Lọc theo tab bộ môn (giống /questions): '__none__' nghĩa là "Chưa phân môn".
+  if (req.query.subject === '__none__') where += ' AND e.subject IS NULL';
+  else if (req.query.subject) {
+    params.push(req.query.subject);
+    where += ` AND e.subject ILIKE $${params.length}`;
+  }
+  if (req.query.gradeLevel) {
+    params.push(normalizeGrade(req.query.gradeLevel));
+    where += ` AND e.grade_level = $${params.length}`;
+  }
+  if (req.query.assessmentType) {
+    params.push(req.query.assessmentType);
+    where += ` AND e.assessment_type = $${params.length}`;
+  }
   const COLS = `e.*, u.full_name AS created_by_name,
             (SELECT count(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
             (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points`;
@@ -114,6 +128,10 @@ router.get('/', async (req, res) => {
     const sp = [req.user.id, req.ws.id];
     let sw = '';
     if (req.query.q) { sp.push(`%${req.query.q}%`, normalizeShareCode(req.query.q)); sw = ` AND (e.title ILIKE $3 OR e.share_code = $4)`; }
+    if (req.query.subject === '__none__') sw += ' AND e.subject IS NULL';
+    else if (req.query.subject) { sp.push(req.query.subject); sw += ` AND e.subject ILIKE $${sp.length}`; }
+    if (req.query.gradeLevel) { sp.push(normalizeGrade(req.query.gradeLevel)); sw += ` AND e.grade_level = $${sp.length}`; }
+    if (req.query.assessmentType) { sp.push(req.query.assessmentType); sw += ` AND e.assessment_type = $${sp.length}`; }
     saved = (await query(
       `SELECT ${COLS}, true AS saved, b.created_at AS saved_at,
               (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id AND a.workspace_id = $2) AS assignment_count
@@ -123,7 +141,90 @@ router.get('/', async (req, res) => {
       sp,
     )).rows;
   }
-  res.json([...rows, ...saved]);
+  // Số lượt làm mỗi đề (tự ôn tập + bài nộp bài giao) để hiện badge trên thẻ đề.
+  const all = [...rows, ...saved];
+  const taken = await participationCounts(all.map((r) => r.id));
+  for (const r of all) r.taken_count = taken.get(r.id) || 0;
+  res.json(all);
+});
+
+// Số đề theo từng bộ môn — cho thanh tab bộ môn ở Kho đề (gồm cả đề đã lưu của người khác).
+router.get('/subject-counts', async (req, res) => {
+  const { rows } = await query(
+    `SELECT subject, count(*)::int AS n FROM (
+       SELECT subject FROM exams WHERE workspace_id = $1 AND status <> 'archived'
+       UNION ALL
+       SELECT e.subject FROM exam_bookmarks b JOIN exams e ON e.id = b.exam_id
+        WHERE b.user_id = $2 AND e.workspace_id <> $1 AND e.status = 'published'
+     ) x GROUP BY subject`,
+    [req.ws.id, req.user.id],
+  );
+  res.json(rows);
+});
+
+// ---------- Thống kê làm đề (hiển thị khi hover trên Kho đề) ----------
+// Mọi lượt làm đều quy về thang 10: tự ôn tập (score/max_score) hoặc bài giao (điểm chốt/AI trên điểm tối đa).
+const SCORED_SELF_STUDY = `status = 'COMPLETED' AND score IS NOT NULL AND max_score > 0`;
+const SCORED_SUBMISSION = `s.status IN ('submitted','ai_processing','ai_suggested','graded') AND s.max_score > 0 AND COALESCE(s.final_score, s.auto_score) IS NOT NULL`;
+// Dải điểm thang 10, dùng chung cách chia với "Phổ điểm toàn bài" của bài giao.
+const SCORE_BANDS = [
+  { key: '0-2', min: 0, max: 2 }, { key: '2-4', min: 2, max: 4 }, { key: '4-5', min: 4, max: 5 },
+  { key: '5-6.5', min: 5, max: 6.5 }, { key: '6.5-8', min: 6.5, max: 8 }, { key: '8-10', min: 8, max: 10.0001 },
+];
+const TOP_PERCENTS = [10, 20, 50];
+const round1 = (n) => Math.round(Number(n) * 10) / 10;
+
+// Số lượt làm của nhiều đề một lúc (badge trong danh sách Kho đề).
+async function participationCounts(examIds) {
+  const counts = new Map();
+  if (!examIds.length) return counts;
+  const [ss, sub] = await Promise.all([
+    query(`SELECT exam_id, count(*)::int AS n FROM self_study_attempts WHERE exam_id = ANY($1::uuid[]) AND ${SCORED_SELF_STUDY} GROUP BY exam_id`, [examIds]),
+    query(`SELECT a.exam_id, count(*)::int AS n FROM submissions s JOIN assignments a ON a.id = s.assignment_id WHERE a.exam_id = ANY($1::uuid[]) AND ${SCORED_SUBMISSION} GROUP BY a.exam_id`, [examIds]),
+  ]);
+  for (const row of [...ss.rows, ...sub.rows]) counts.set(row.exam_id, (counts.get(row.exam_id) || 0) + row.n);
+  return counts;
+}
+
+// Phổ điểm (thang 10), trung bình/thấp nhất/cao nhất, vị trí "top X%" và vị trí của người xem nếu tự làm đề.
+function scoreStats(scores, ownScores) {
+  const n = scores.length;
+  const sortedDesc = [...scores].sort((a, b) => b - a);
+  const distribution = SCORE_BANDS.map((b) => ({ label: b.key, count: scores.filter((v) => v >= b.min && v < b.max).length }));
+  const percentiles = n ? TOP_PERCENTS.map((p) => {
+    const threshold = sortedDesc[Math.max(1, Math.ceil((n * p) / 100)) - 1];
+    return { p, at_least: threshold, count: scores.filter((v) => v >= threshold).length };
+  }) : [];
+  let mine = null;
+  if (n && ownScores.length) {
+    const best = Math.max(...ownScores);
+    mine = { score10: best, top_percent: Math.max(1, Math.ceil(((sortedDesc.filter((v) => v > best).length + 1) / n) * 100)) };
+  }
+  return {
+    taken: n,
+    average: n ? round1(scores.reduce((a, b) => a + b, 0) / n) : null,
+    min: n ? Math.min(...scores) : null,
+    max: n ? Math.max(...scores) : null,
+    distribution, percentiles, mine,
+  };
+}
+
+// Thống kê một đề: chủ đề trong kho, đề đã xuất bản, hoặc đề người xem đã lưu đều xem được (số liệu ẩn danh).
+router.get('/:id/stats', async (req, res) => {
+  const visible = (await query(
+    `SELECT e.id FROM exams e WHERE e.id = $1
+       AND (e.workspace_id = $2 OR e.status = 'published'
+            OR EXISTS(SELECT 1 FROM exam_bookmarks b WHERE b.exam_id = e.id AND b.user_id = $3))`,
+    [req.params.id, req.ws.id, req.user.id],
+  )).rows[0];
+  if (!visible) throw notFound('EXAM_NOT_FOUND');
+  const [ss, sub] = await Promise.all([
+    query(`SELECT user_id, round(score / max_score * 10, 1) AS score10 FROM self_study_attempts WHERE exam_id = $1 AND ${SCORED_SELF_STUDY}`, [req.params.id]),
+    query(`SELECT s.student_id, round(COALESCE(s.final_score, s.auto_score) / s.max_score * 10, 1) AS score10 FROM submissions s JOIN assignments a ON a.id = s.assignment_id WHERE a.exam_id = $1 AND ${SCORED_SUBMISSION}`, [req.params.id]),
+  ]);
+  const scores = [...ss.rows, ...sub.rows].map((x) => Number(x.score10)).filter((v) => Number.isFinite(v));
+  const own = ss.rows.filter((x) => x.user_id === req.user.id).map((x) => Number(x.score10)).filter((v) => Number.isFinite(v));
+  res.json(scoreStats(scores, own));
 });
 
 /** "de-ab 12cd" → "DE-AB12CD"; null nếu không giống mã đề. */

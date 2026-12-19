@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BellRing, Eye, EyeOff, KeyRound, Lock, LogOut, MailCheck, UserRound } from 'lucide-react';
+import { BellRing, Eye, EyeOff, ImagePlus, KeyRound, Lock, LogOut, MailCheck, UserRound } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { AsyncButton, Avatar, Field, PageHead, useErrorText, useToast } from '../ui.jsx';
@@ -25,6 +25,7 @@ export default function Settings() {
   const [profile, setProfile] = useState({ fullName: user.full_name, phone: user.phone || '' });
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [pending, setPending] = useState(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
   const [contact, setContact] = useState({ email: '', challengeId: '', code: '', destination: '' });
   const [pushEnabled, setPushEnabled] = useState(typeof Notification !== 'undefined' && Notification.permission === 'granted');
 
@@ -52,6 +53,28 @@ export default function Settings() {
     }
   };
 
+  // Ảnh đại diện: chỉ lưu ảnh cuối — server tự xóa ảnh cũ khi nhận ảnh mới.
+  const uploadAvatar = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'].includes(file.type)) {
+      return toast.error('Ảnh đại diện phải là JPG, PNG, WEBP, GIF hoặc HEIC.');
+    }
+    setAvatarUploading(true);
+    try {
+      const form = new FormData();
+      form.append('avatar', file);
+      await api.upload('/auth/me/avatar', form);
+      await refresh();
+      toast.success('Đã cập nhật ảnh đại diện.');
+    } catch (err) {
+      toast.error(errText(err));
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
   const changePw = async () => {
     if (pw.newPassword !== pw.confirm) return toast.error(t('errors.PASSWORD_MISMATCH'));
     try {
@@ -68,10 +91,17 @@ export default function Settings() {
     <div className="stack" style={{ maxWidth: 640 }}>
       <PageHead title={t('nav.settings')} />
       <div className="card row">
-        <Avatar name={user.full_name} />
+        <Avatar name={user.full_name} src={user.avatar_url} />
         <div className="grow">
           <div className="bold">{user.full_name}</div>
           <div className="small muted">{user.email}</div>
+        </div>
+        <div className="stack" style={{ alignItems: 'flex-end', gap: 4 }}>
+          <label className="btn btn-soft" style={{ cursor: avatarUploading ? 'default' : 'pointer', opacity: avatarUploading ? 0.6 : 1 }}>
+            <ImagePlus size={16} /> {avatarUploading ? 'Đang tải…' : 'Ảnh đại diện'}
+            <input type="file" accept="image/*" hidden onChange={uploadAvatar} disabled={avatarUploading} />
+          </label>
+          <span className="xs muted">Chỉ lưu ảnh gần nhất.</span>
         </div>
       </div>
 

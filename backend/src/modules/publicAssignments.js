@@ -5,7 +5,7 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { saveFileAssets, uploadImages, deleteUploadFiles } from '../lib/uploads.js';
 import { learnerAssignmentDetail } from './studentPortalV2.js';
-import { submitRevision } from '../lib/submissions.js';
+import { submitRevision, autoGradeAfterSubmit } from '../lib/submissions.js';
 
 const r = Router();
 const hash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -133,6 +133,7 @@ r.post('/:token/submissions/:id/submit', async (req, res) => {
   const d = validate(z.object({ accessToken: z.string().max(200).nullish(), answers: z.array(z.object({ questionId: z.string().uuid(), content: z.any() })).max(200).default([]), fileIds: z.array(z.string().uuid()).max(20).default([]) }), req.body);
   await accessSubmission({ query }, req.params.token, req.params.id, req.user, d.accessToken);
   const out = await tx((db) => submitRevision(db, { submissionId: req.params.id, user: req.user || null, answers: d.answers, fileIds: d.fileIds, publicAccess: true, replacePrevious: true }));
+  autoGradeAfterSubmit({ query }, { submissionId: req.params.id, user: req.user || null, locale: req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi' });
   if (out.obsoleteFiles?.length) await deleteUploadFiles(out.obsoleteFiles);
   const { obsoleteFiles, ...response } = out;
   res.status(201).json(response);

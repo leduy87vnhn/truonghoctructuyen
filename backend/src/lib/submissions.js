@@ -5,6 +5,7 @@ import { round2 } from './util.js';
 import { gradeAnswers } from './ai.js';
 import { fileToDataUrl } from './uploads.js';
 import { autoScoreQuestion, notifyClassTeachers, notifyLearners, questionType, writeAssignmentGrade } from './learning.js';
+import { withAiQuota } from './subscriptionPolicy.js';
 
 /** Bài nộp kèm bối cảnh: bài giao, người nhận, học sinh, lớp. */
 export async function loadSubmission(db, submissionId, { lock = false } = {}) {
@@ -90,17 +91,143 @@ export async function versionDetail(db, version) {
   };
 }
 
-/** Kết quả học sinh/phụ huynh được xem: chỉ khi giáo viên đã chấm điểm. */
+/** Kết quả học sinh/phụ huynh được xem.
+ * - graded: điểm CHÍNH THỨC sau khi giáo viên chấm/duyệt.
+ * - ai_suggested: AI đã chấm — điểm tạm tính, CHƯA chính thức, chờ giáo viên duyệt.
+ * - ai_processing: AI đang chấm.
+ * - submitted: đã nộp, chờ chấm (câu trắc nghiệm đã được hệ thống tính điểm sẵn).
+ * Kèm xếp hạng trong lớp, top 3 điểm cao nhất và tư vấn điểm mạnh/điểm yếu. */
 export async function learnerResult(db, sub) {
-  if (sub.status !== 'graded') return null;
+  if (!Number(sub.current_revision) || !['submitted', 'ai_processing', 'ai_suggested', 'graded'].includes(sub.status)) return null;
   const version = await latestVersion(db, sub.id);
   const scores = version ? await latestQuestionScores(db, version.id) : {};
-  const perQuestion = {};
-  for (const [qid, src] of Object.entries(scores)) {
-    const best = src.teacher || src.auto;
-    if (best) perQuestion[qid] = { score: best.score, max_score: best.max_score, feedback: best.feedback };
+  // Hàng submissions gốc (cổng học sinh) không có cột assigned_version_id → tra qua người nhận.
+  let assignedVersionId = sub.assigned_version_id || null;
+  if (!assignedVersionId && sub.recipient_id) {
+    assignedVersionId = (await db.query(`SELECT assigned_version_id FROM assignment_recipients WHERE id = $1`, [sub.recipient_id])).rows[0]?.assigned_version_id || null;
   }
-  return { final_score: Number(sub.final_score), max_score: Number(sub.max_score), comment: sub.teacher_comment, graded_at: sub.graded_at, questions: perQuestion };
+  const questions = assignedVersionId ? await versionQuestions(db, assignedVersionId) : [];
+  const perQuestion = {};
+  let total = 0;
+  let max = 0;
+  for (const q of questions) {
+    const qMax = Number(q.max_points || 0);
+    max += qMax;
+    const src = scores[q.id] || {};
+    // Nguồn điểm hiển thị cho người học, ưu tiên: giáo viên > tự động > AI đề xuất.
+    const best = src.teacher || src.auto || src.ai;
+    if (!best) continue;
+    total += Number(best.score);
+    perQuestion[q.id] = {
+      score: Number(best.score),
+      max_score: best.max_score == null ? qMax : Number(best.max_score),
+      feedback: best.feedback || null,
+      source: src.teacher ? 'teacher' : src.auto ? 'auto' : 'ai',
+    };
+  }
+  const complete = questions.length > 0 && Object.keys(perQuestion).length === questions.length;
+  const official = sub.status === 'graded';
+  return {
+    status: sub.status,
+    official,
+    pending: !official,
+    ai_processing: sub.status === 'ai_processing',
+    ai_suggested: sub.status === 'ai_suggested',
+    complete,
+    // Chưa chính thức: chỉ hiện tổng điểm khi mọi câu đã có điểm (tránh gây hiểu lầm với điểm thiếu).
+    final_score: official ? Number(sub.final_score) : complete ? round2(total) : null,
+    max_score: official ? Number(sub.max_score) : round2(max),
+    comment: official ? sub.teacher_comment : null,
+    graded_at: sub.graded_at,
+    questions: perQuestion,
+    ranking: await classRanking(db, sub),
+    advice: buildAdvice(questions, perQuestion),
+  };
+}
+
+/**
+ * Xếp hạng của học sinh trong lớp cho bài giao này.
+ * Chỉ bài NỘP ĐỦ ĐIỂM (mọi câu đều có điểm giáo viên/tự động/AI) mới được xếp hạng,
+ * quy về thang 10; điểm bằng nhau thì cùng hạng; top = 3 bạn điểm cao nhất.
+ */
+async function classRanking(db, sub) {
+  let classId = sub.class_id || null;
+  let enrollmentId = sub.enrollment_id || null;
+  if ((!classId || !enrollmentId) && sub.recipient_id) {
+    const ctx = (await db.query(
+      `SELECT ar.enrollment_id, e.class_id FROM assignment_recipients ar JOIN class_enrollments e ON e.id = ar.enrollment_id WHERE ar.id = $1`,
+      [sub.recipient_id],
+    )).rows[0];
+    classId = classId || ctx?.class_id || null;
+    enrollmentId = enrollmentId || ctx?.enrollment_id || null;
+  }
+  if (!classId) return { rank: null, of: 0, pending: 0, top: [] };
+  const rows = (await db.query(
+    `SELECT s.id, s.status, s.final_score, s.max_score, s.submitted_at, ar.enrollment_id, st.full_name,
+            (SELECT count(*)::int FROM assignment_questions q WHERE q.version_id = ar.assigned_version_id) AS question_count
+       FROM submissions s
+       JOIN assignment_recipients ar ON ar.id = s.recipient_id
+       JOIN class_enrollments e ON e.id = ar.enrollment_id
+       JOIN students st ON st.id = e.student_id
+      WHERE s.assignment_id = $1 AND e.class_id = $2 AND s.current_revision > 0`,
+    [sub.assignment_id, classId],
+  )).rows;
+  if (!rows.length) return { rank: null, of: 0, pending: 0, top: [] };
+  // Điểm mới nhất từng câu của từng bài, cùng thứ tự ưu tiên nguồn như learnerResult.
+  const scoreRows = (await db.query(
+    `SELECT DISTINCT ON (sv.submission_id, qs.question_id) sv.submission_id, qs.question_id, qs.score
+       FROM submission_versions sv
+       JOIN submission_question_scores qs ON qs.submission_version_id = sv.id
+      WHERE sv.submission_id = ANY($1::uuid[])
+      ORDER BY sv.submission_id, qs.question_id,
+        CASE qs.source WHEN 'teacher' THEN 1 WHEN 'auto' THEN 2 ELSE 3 END, qs.created_at DESC`,
+    [rows.map((r) => r.id)],
+  )).rows;
+  const agg = new Map();
+  for (const r of scoreRows) {
+    const m = agg.get(r.submission_id) || { total: 0, count: 0 };
+    m.total += Number(r.score);
+    m.count += 1;
+    agg.set(r.submission_id, m);
+  }
+  const scored = [];
+  let pending = 0;
+  for (const r of rows) {
+    const m = agg.get(r.id) || { total: 0, count: 0 };
+    const max = Number(r.max_score) || 0;
+    const eligible = r.question_count > 0 && max > 0 && m.count === r.question_count;
+    if (!eligible) { pending += 1; continue; }
+    const total = r.status === 'graded' ? Number(r.final_score) : m.total;
+    scored.push({ id: r.id, enrollment_id: r.enrollment_id, name: r.full_name, score10: round2((total / max) * 10), submitted_at: r.submitted_at });
+  }
+  scored.sort((a, b) => b.score10 - a.score10 || new Date(a.submitted_at) - new Date(b.submitted_at));
+  const mine = scored.find((x) => x.enrollment_id === enrollmentId);
+  const rank = mine ? 1 + scored.filter((x) => x.score10 > mine.score10).length : null;
+  const top = scored.slice(0, 3).map((x) => ({ rank: 1 + scored.filter((y) => y.score10 > x.score10).length, name: x.name, score10: x.score10, self: x.enrollment_id === enrollmentId }));
+  return { rank, of: scored.length, pending, top };
+}
+
+/** Tư vấn điểm mạnh/điểm yếu từ điểm từng câu (≥80% là mạnh, <50% là yếu), kèm nhận xét của AI/giáo viên. */
+function buildAdvice(questions, perQuestion) {
+  const strengths = [];
+  const weaknesses = [];
+  for (const q of questions) {
+    const r = perQuestion[q.id];
+    if (!r) continue;
+    const max = Number(r.max_score || 0);
+    if (max <= 0) continue;
+    const percent = Math.round((Number(r.score) / max) * 100);
+    const entry = {
+      questionId: q.id, ordinal: q.ordinal,
+      text: String(q.content?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      score: Number(r.score), max_score: max, percent, source: r.source, feedback: r.feedback || null,
+    };
+    if (percent >= 80) strengths.push(entry);
+    else if (percent < 50) weaknesses.push(entry);
+  }
+  strengths.sort((a, b) => b.percent - a.percent);
+  weaknesses.sort((a, b) => a.percent - b.percent);
+  return { strengths: strengths.slice(0, 5), weaknesses: weaknesses.slice(0, 5) };
 }
 
 /**
@@ -194,6 +321,17 @@ export async function submitRevision(db, { submissionId, user, answers = [], fil
       body: `${role === 'parent' ? 'Phụ huynh nộp thay' : 'Học sinh nộp'} · lần ${revision}${fileIds.length ? ` · ${fileIds.length} ảnh` : ''}${late ? ' · nộp muộn' : ''}${!needsManual && questions.length ? ' · trắc nghiệm đã tính sẵn điểm, chờ chấm' : ''}`,
       link: `/grading/submissions/${sub.id}`,
     });
+    // Bài toàn câu khách quan: hệ thống đã tự tính điểm xong → báo điểm tạm tính ngay
+    // (chưa chính thức; điểm chính thức khi giáo viên duyệt).
+    if (questions.length && !needsManual) {
+      await notifyLearners(db, {
+        studentIds: [sub.enrolled_student_id], workspaceId: sub.workspace_id, type: 'graded',
+        title: `Đã tính điểm cho "${sub.assignment_title}" — chờ giáo viên duyệt`,
+        guardianTitle: (child) => `${child || 'Con'}: đã tính điểm "${sub.assignment_title}" — chờ duyệt`,
+        body: `Điểm tạm tính: ${round2(autoScore)}/${round2(maxScore)} · chưa chính thức, chờ giáo viên duyệt`,
+        link: `/s/assignments/${sub.assignment_id}`,
+      });
+    }
   }
   return { ...version, status: 'submitted', auto_score: round2(autoScore), max_score: round2(maxScore), final_score: null, obsoleteFiles };
 }
@@ -264,7 +402,7 @@ export async function finalizeGrade(db, { submissionId, scores = [], userId, com
     studentIds: [sub.enrolled_student_id], workspaceId: sub.workspace_id, type: 'graded',
     title: `Bài "${sub.assignment_title}" đã có điểm`,
     guardianTitle: (child) => `${child || 'Con'}: bài "${sub.assignment_title}" đã có điểm`,
-    body: `Điểm: ${total}/${max}`,
+    body: `Điểm chính thức: ${total}/${max} · đã được giáo viên duyệt`,
     link: `/s/assignments/${sub.assignment_id}`,
   });
   return { final_score: total, max_score: max, gradebook: written ? { assessment_id: written.assessment.id } : null };
@@ -313,6 +451,62 @@ export async function aiGradeSubmission(db, { submissionId, route, locale = 'vi'
     await db.query(`UPDATE submissions SET status = 'submitted', ai_error = $2 WHERE id = $1`, [sub.id, String(err.code || err.message).slice(0, 300)]);
     throw err;
   }
+}
+
+/**
+ * Tự động chấm AI ngay sau khi người học (học sinh/phụ huynh) nộp bài — chạy nền, không ném lỗi.
+ * Câu trắc nghiệm đã được hệ thống tính điểm sẵn lúc nộp (xem submitRevision); hàm này gọi AI
+ * cho phần còn lại (tự luận / trả lời ngắn / ảnh chụp). Lượt AI trừ theo tài khoản của người nộp;
+ * AI tắt / hết lượt / lỗi → bài quay về 'submitted' để giáo viên chấm như bình thường.
+ * Điểm AI chỉ là ĐỀ XUẤT: giáo viên duyệt mới thành điểm chính thức.
+ */
+export async function autoGradeAfterSubmit(db, { submissionId, user, locale = 'vi' }) {
+  try {
+    const sub = await loadSubmission(db, submissionId);
+    if (sub.status !== 'submitted' || !Number(sub.current_revision) || !user?.id) return;
+    const version = await latestVersion(db, sub.id);
+    if (!version) return;
+    const [detail, questions, existing] = await Promise.all([
+      versionDetail(db, version),
+      versionQuestions(db, sub.assigned_version_id),
+      latestQuestionScores(db, version.id),
+    ]);
+    const photos = detail.files.filter((f) => (f.mime || '').startsWith('image/')).length;
+    const photoOnly = photos > 0 && !detail.answers.length;
+    const targets = questions.filter((q) => photoOnly || !existing[q.id]?.auto);
+    if (!targets.length) return; // đã tính đủ điểm tự động (toàn trắc nghiệm)
+    // "Giữ chỗ" bài nộp để không tranh chấp với giáo viên hoặc một lượt chạy AI khác.
+    const claim = await db.query(
+      `UPDATE submissions SET status = 'ai_processing', ai_error = NULL WHERE id = $1 AND status = 'submitted' RETURNING id`,
+      [submissionId],
+    );
+    if (!claim.rows[0]) return;
+    let claimed = true;
+    try {
+      const out = await withAiQuota(db, { accountId: user.id, capability: photos ? 'GRADE_VISION' : 'GRADE_TEXT' },
+        (route) => aiGradeSubmission(db, { submissionId, route, locale }));
+      claimed = false;
+      if (out?.status === 'ai_suggested' && Number(out.graded) > 0) await notifyAiSuggested(db, sub);
+    } finally {
+      if (claimed) await db.query(`UPDATE submissions SET status = 'submitted' WHERE id = $1 AND status = 'ai_processing'`, [submissionId]).catch(() => {});
+    }
+  } catch (err) {
+    console.error('[auto-ai-grade]', submissionId, err?.code || err?.message);
+  }
+}
+
+/** Báo học sinh + phụ huynh: AI đã chấm xong — điểm tạm tính kèm hạng, chờ giáo viên duyệt. */
+async function notifyAiSuggested(db, sub) {
+  const fresh = await loadSubmission(db, sub.id);
+  const result = await learnerResult(db, fresh);
+  if (!result || result.final_score == null) return;
+  await notifyLearners(db, {
+    studentIds: [fresh.enrolled_student_id], workspaceId: fresh.workspace_id, type: 'graded',
+    title: `AI đã chấm "${fresh.assignment_title}" — chờ giáo viên duyệt`,
+    guardianTitle: (child) => `${child || 'Con'}: AI đã chấm "${fresh.assignment_title}" — chờ duyệt`,
+    body: `Điểm tạm tính: ${round2(result.final_score)}/${round2(result.max_score)}${result.ranking?.rank ? ` · hạng ${result.ranking.rank}/${result.ranking.of}` : ''} · chưa chính thức`,
+    link: `/s/assignments/${fresh.assignment_id}`,
+  });
 }
 
 /**

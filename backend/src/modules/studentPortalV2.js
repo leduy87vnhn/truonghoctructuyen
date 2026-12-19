@@ -5,13 +5,14 @@ import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
-import { assertCanSubmit, latestVersion, learnerResult, loadSubmission, publicQuestion, submitRevision, versionDetail, versionQuestions } from '../lib/submissions.js';
+import { assertCanSubmit, autoGradeAfterSubmit, latestVersion, learnerResult, loadSubmission, publicQuestion, submitRevision, versionDetail, versionQuestions } from '../lib/submissions.js';
 import { audit } from '../lib/util.js';
 import { syncChatForStudents } from '../lib/learning.js';
 import { createNotification } from '../lib/notifyChannels.js';
 
 const r = Router();
 const studentOnly = (req) => { if (req.user.accountType !== 'student') throw forbidden('STUDENT_ONLY'); };
+const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
 
 r.get('/portal/me', async (req, res) => {
   studentOnly(req);
@@ -116,6 +117,8 @@ const submitSchema = z.object({
 r.post('/portal/submissions/:id/versions', async (req, res) => {
   const d = validate(submitSchema, req.body);
   const out = await tx((c) => submitRevision(c, { submissionId: req.params.id, user: req.user, answers: d.answers, fileIds: d.fileIds, assignmentVersionId: d.assignmentVersionId || null }));
+  // Nộp xong tự động chấm AI nền: điểm tạm tính cho người học, giáo viên duyệt mới thành chính thức.
+  autoGradeAfterSubmit({ query }, { submissionId: req.params.id, user: req.user, locale: localeOf(req) });
   res.status(201).json(out);
 });
 

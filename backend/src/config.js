@@ -99,6 +99,14 @@ export const config = {
     subject: env.VAPID_SUBJECT || 'mailto:admin@lophoctructuyen.com.vn',
   },
   assistantRetentionDays: Math.max(1, Number(env.ASSISTANT_RETENTION_DAYS) || 365),
+  // Chính sách lưu ảnh upload theo gói (worker dọn định kỳ, xem src/lib/uploadRetention.js):
+  //   FREE/không subscription: freeDays ngày; VIP: vipDays ngày; SUPER_VIP: không xóa.
+  uploadRetention: {
+    freeDays: Math.max(1, Number(env.UPLOAD_RETENTION_FREE_DAYS) || 30),
+    vipDays: Math.max(1, Number(env.UPLOAD_RETENTION_VIP_DAYS) || 365),
+    batchLimit: Math.max(1, Number(env.UPLOAD_RETENTION_BATCH) || 500),
+    intervalMs: Math.max(60000, Number(env.UPLOAD_RETENTION_INTERVAL_MS) || 86400000),
+  },
   notificationWebhookSecret: env.NOTIFICATION_WEBHOOK_SECRET || '',
   webAssistant: {
     enabled: env.FEATURE_F09 === 'true',

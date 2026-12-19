@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertTriangle, Bell, BookOpen, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
+  AlertTriangle, Bell, BookOpen, BookOpenCheck, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
@@ -119,7 +119,7 @@ function UserMenu() {
   return (
     <div className="dropdown" ref={ref}>
       <button className="btn btn-ghost btn-icon" onClick={() => setOpen(!open)} aria-label="account">
-        <Avatar name={user.full_name} size="sm" />
+        <Avatar name={user.full_name} src={user.avatar_url} size="sm" />
       </button>
       {open && (
         <div className="menu">

@@ -10,6 +10,7 @@ import { consumeEmailToken, issueEmailToken, throttle } from '../lib/emailTokens
 import { sendMail, sendRawMail } from '../lib/mailer.js';
 import { normalizeEmail, normalizePhone, policySatisfied } from '../lib/identity.js';
 import { screenVisibility } from '../lib/uiScreens.js';
+import { uploadAvatar, deleteUploadFiles } from '../lib/uploads.js';
 
 const router = Router();
 
@@ -22,6 +23,7 @@ export const publicUser = (u) => ({
   account_type: u.account_type,
   locale: u.locale,
   phone: u.phone,
+  avatar_url: u.avatar_path ? `/uploads/${u.avatar_path}` : null,
   email_verified_at: u.email_verified_at,
   phone_verified_at: u.phone_verified_at,
   is_system_admin: u.is_system_admin,
@@ -288,6 +290,18 @@ router.patch('/me', authRequired, async (req, res) => {
     [req.user.id, d.fullName ?? null, d.locale ?? null],
   );
   if (d.fullName) await query(`UPDATE persons SET full_name=$2,row_version=row_version+1,updated_at=now() WHERE id=$1`, [rows[0].person_id, d.fullName]);
+  res.json({ user: publicUser(rows[0]) });
+});
+
+// Ảnh đại diện: chỉ lưu ảnh cuối — upload ảnh mới thì ảnh cũ bị xóa khỏi đĩa ngay lập tức.
+router.post('/me/avatar', authRequired, uploadAvatar.single('avatar'), async (req, res) => {
+  if (!req.file) throw badRequest('AVATAR_FILE_REQUIRED');
+  const prev = (await query(`SELECT avatar_path FROM users WHERE id = $1`, [req.user.id])).rows[0]?.avatar_path;
+  const { rows } = await query(
+    `UPDATE users SET avatar_path = $2, row_version = row_version + 1 WHERE id = $1 RETURNING *`,
+    [req.user.id, req.file.filename],
+  );
+  if (prev && prev !== req.file.filename) await deleteUploadFiles([prev]);
   res.json({ user: publicUser(rows[0]) });
 });
 

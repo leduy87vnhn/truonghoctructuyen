@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bookmark, BookmarkX, ClipboardList, Copy, Download, FileStack, Hash, MoreVertical, Plus, Search, Send, Share2, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { Bookmark, BookmarkX, ClipboardList, Copy, Download, FileStack, Hash, MoreVertical, Plus, Search, Send, Share2, Sparkles, Trash2, Users, Wand2 } from 'lucide-react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
@@ -9,6 +9,7 @@ import { AsyncButton, Badge, Empty, ErrorBox, ExamStatusBadge, Field, Modal, Pag
 import AssignModal from './AssignModal.jsx';
 import { CopyToModal } from './Questions.jsx';
 import { useSubjects } from '../components/SubjectGradeFields.jsx';
+import { SubjectTabs, buildSubjectTabs, ALL } from '../components/SubjectTabs.jsx';
 import MathText from '../components/MathText.jsx';
 
 export const ASSESSMENT_TYPES = [
@@ -144,6 +145,77 @@ export function SharedExamCard({ code, onCopied, expanded }) {
   );
 }
 
+const BAND_COLORS = ['#ef4444', '#f97316', '#eab308', '#84cc16', '#22c55e', '#0ea5e9'];
+
+/** Badge "N lượt làm" trên thẻ đề; hover/chạm hiện phổ điểm thang 10 và vị trí "top X%". */
+function ExamStatsBadge({ examId, count }) {
+  const [open, setOpen] = useState(false);
+  const [stats, setStats] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!open || stats || failed) return undefined;
+    let live = true;
+    api.get(`/exams/${examId}/stats`)
+      .then((s) => { if (live) setStats(s); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [open, stats, failed, examId]);
+  const max = stats ? Math.max(1, ...stats.distribution.map((d) => d.count)) : 1;
+  return (
+    <span
+      className="stats-badge"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onClick={(ev) => { ev.stopPropagation(); setOpen((v) => !v); }}
+    >
+      <Badge tone="sky"><Users size={12} /> {count} lượt làm</Badge>
+      {open && (
+        <div className="card stats-pop stack-sm" onClick={(ev) => ev.stopPropagation()}>
+          {!stats && !failed && <div className="small muted row"><Spinner small /> Đang tải…</div>}
+          {failed && <div className="small muted">Chưa lấy được thống kê.</div>}
+          {stats && (stats.taken > 0 ? (
+            <>
+              <div className="row between"><b className="small">Phổ điểm (thang 10)</b><span className="xs muted">{stats.taken} lượt làm</span></div>
+              <div className="row" style={{ alignItems: 'flex-end', height: 76, gap: 4 }}>
+                {stats.distribution.map((d, i) => (
+                  <div key={d.label} className="grow" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, minWidth: 0 }}>
+                    <span className="xs">{d.count}</span>
+                    <div
+                      title={`${d.label}: ${d.count}/${stats.taken}`}
+                      style={{ width: '100%', maxWidth: 28, height: Math.max(2, Math.round((d.count / max) * 42)), background: BAND_COLORS[i % BAND_COLORS.length], borderRadius: '4px 4px 2px 2px' }}
+                    />
+                    <span className="xs muted" style={{ whiteSpace: 'nowrap' }}>{d.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="row-wrap xs muted">
+                <span>Trung bình: <b>{stats.average}</b></span>
+                <span>Cao nhất: <b>{stats.max}</b></span>
+                <span>Thấp nhất: <b>{stats.min}</b></span>
+              </div>
+              {stats.percentiles.length > 0 && (
+                <div className="stack-sm" style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+                  {stats.percentiles.map((p) => (
+                    <div key={p.p} className="row between xs">
+                      <span>Top {p.p}%</span>
+                      <span className="muted">≥ {p.at_least} điểm · {p.count} người</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {stats.mine && (
+                <div className="xs" style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                  Bạn: {stats.mine.score10} điểm — top {stats.mine.top_percent}%
+                </div>
+              )}
+            </>
+          ) : <div className="small muted">Chưa có lượt làm bài nào.</div>)}
+        </div>
+      )}
+    </span>
+  );
+}
+
 export default function Exams() {
   const { t } = useTranslation();
   const { can } = useAuth();
@@ -151,7 +223,19 @@ export default function Exams() {
   const status = params.get('status') || '';
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
-  const qs = new URLSearchParams({ ...(status && { status }), ...(search && { q: search }) }).toString();
+  const [tab, setTab] = useState(null); // tên môn | NONE | ALL; null = chưa chọn (lấy tab đầu)
+  const [filters, setFilters] = useState({ gradeLevel: '', assessmentType: '' });
+  const catalog = useSubjects();
+  const { data: subjectCounts, loading: countsLoading } = useApi('/exams/subject-counts');
+  const tabs = useMemo(() => buildSubjectTabs(subjectCounts, catalog, t('common.all')), [subjectCounts, catalog, t]);
+  const current = tab && tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key || null;
+  const subjectParam = current && current !== ALL ? current : '';
+  const qs = new URLSearchParams({
+    ...(status && { status }), ...(search && { q: search }),
+    ...(subjectParam && { subject: subjectParam }),
+    ...(filters.gradeLevel && { gradeLevel: filters.gradeLevel }),
+    ...(filters.assessmentType && { assessmentType: filters.assessmentType }),
+  }).toString();
   const { data, loading, error, reload } = useApi(`/exams${qs ? `?${qs}` : ''}`, [qs]);
   const [info, setInfo] = useState(emptyExamInfo());
   const [assigning, setAssigning] = useState(null);
@@ -204,17 +288,28 @@ export default function Exams() {
         <button className="chip" onClick={() => nav('/questions')}><FileStack size={15} /> {t('nav.questionBank')}</button>
         {can('assignment.manage') && <button className="chip" onClick={() => nav('/assignments')}><Send size={15} /> {t('nav.assigned')}</button>}
       </div>
+      {tabs.length > 0 && <SubjectTabs tabs={tabs} value={current} onChange={setTab} />}
       <form className="input-icon" onSubmit={(e) => { e.preventDefault(); setSearch(q); }}>
         <Search size={18} />
         <input className="input" placeholder={t('exams.search')} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => setSearch(q)} />
       </form>
+      <div className="row row-wrap">
+        <select className="select" style={{ flex: 1, minWidth: 150 }} value={filters.gradeLevel} onChange={(e) => setFilters({ ...filters, gradeLevel: e.target.value })} aria-label="Khối lớp">
+          <option value="">Khối lớp: Tất cả</option>
+          {Array.from({ length: 12 }, (_, i) => i + 1).map((g) => <option key={g} value={g}>Lớp {g}</option>)}
+        </select>
+        <select className="select" style={{ flex: 1, minWidth: 170 }} value={filters.assessmentType} onChange={(e) => setFilters({ ...filters, assessmentType: e.target.value })} aria-label="Loại kiểm tra">
+          <option value="">Loại kiểm tra: Tất cả</option>
+          {ASSESSMENT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
       <div className="chips">
         {STATUSES.map((s) => (
           <button key={s} className={`chip ${status === s ? 'active' : ''}`} onClick={() => setParams(s ? { status: s } : {})}>{s ? t(`exam.status.${s}`) : t('common.all')}</button>
         ))}
       </div>
 
-      {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
+      {loading || countsLoading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
         <SharedExamCard code={shareCodeOf(search)} onCopied={(r) => nav(`/exams/${r.id}`)} />
       ) : data.length === 0 ? (
         <Empty icon={ClipboardList} title={t('exams.empty')} desc={t('exams.emptyDesc')} />
@@ -248,6 +343,7 @@ export default function Exams() {
                 <Badge>{t('exams.nQuestions', { n: e.question_count })}</Badge>
                 <Badge tone="orange">{t('questions.nPoints', { n: e.total_points })}</Badge>
                 {e.assignment_count > 0 && <Badge tone="green">{t('exams.assignedN', { n: e.assignment_count })}</Badge>}
+                {Number(e.taken_count) > 0 && <ExamStatsBadge examId={e.id} count={e.taken_count} />}
               </div>
               <div className="row between"><span className="xs muted">{e.created_by_name}</span><ShareCode code={e.share_code} compact /></div>
               {e.status === 'published' && can('assignment.manage') && (

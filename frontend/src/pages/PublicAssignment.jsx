@@ -22,7 +22,7 @@ export default function PublicAssignment() {
       if (studentId && r.accessToken) localStorage.setItem(keyFor(token, studentId), r.accessToken);
     } catch (e) { toast.error(e.code === 'SUBMISSION_LOGIN_REQUIRED' ? 'Bài của học sinh này đã được khóa. Hãy đăng nhập đúng tài khoản để nộp lại.' : errText(e)); }
   };
-  const item = useMemo(() => ({ data: detail, loading: !detail, error: null, reload: async () => { if (!detail) return; const q = accessToken ? `?accessToken=${encodeURIComponent(accessToken)}` : ''; setDetail(await api.get(`/public-assignments/${token}/submissions/${detail.submission_id}${q}`)); } }), [detail, accessToken, token]);
+  const item = useMemo(() => { const refresh = async () => { if (!detail) return; const q = accessToken ? `?accessToken=${encodeURIComponent(accessToken)}` : ''; setDetail(await api.get(`/public-assignments/${token}/submissions/${detail.submission_id}${q}`)); }; return { data: detail, loading: !detail, error: null, reload: refresh, reloadQuiet: refresh }; }, [detail, accessToken, token]);
   if (error) return <div className="auth-page"><div className="auth-card"><ErrorBox error={error} onRetry={loadMeta} /></div></div>;
   if (!meta) return <div className="auth-page"><Spinner /></div>;
   if (detail) return <LearnerAssignment item={item} back="/" who={detail.student_name} allowResubmit submitUrl={`/public-assignments/${token}/submissions/${detail.submission_id}/submit`} uploadUrl={`/public-assignments/${token}/submissions/${detail.submission_id}/files`} submitExtra={{ accessToken }} />;

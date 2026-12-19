@@ -8,7 +8,7 @@ import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http
 import { normalizeEmail, normalizePhone } from '../lib/identity.js';
 import { linkGuardianToStudent, linkUserToPerson } from '../lib/guardians.js';
 import { notifyClassTeachers } from '../lib/learning.js';
-import { submitRevision } from '../lib/submissions.js';
+import { submitRevision, autoGradeAfterSubmit } from '../lib/submissions.js';
 import { ASSIGNMENT_GRADES, ASSIGNMENT_LIST, ORDER_ASSIGNMENTS, learnerAssignmentDetail } from './studentPortalV2.js';
 import { createNotification } from '../lib/notifyChannels.js';
 import { audit } from '../lib/util.js';
@@ -114,6 +114,8 @@ r.post('/submissions/:id/versions', async (req, res) => {
     fileIds: z.array(z.string().uuid()).max(20).default([]),
   }), req.body);
   const out = await tx((c) => submitRevision(c, { submissionId: req.params.id, user: req.user, answers: d.answers, fileIds: d.fileIds }));
+  // Nộp xong tự động chấm AI nền (trừ lượt AI theo tài khoản phụ huynh nộp thay).
+  autoGradeAfterSubmit({ query }, { submissionId: req.params.id, user: req.user, locale: req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi' });
   res.status(201).json(out);
 });
 

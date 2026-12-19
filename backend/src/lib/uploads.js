@@ -39,6 +39,8 @@ const filter = (allowed) => (_req, file, cb) => {
 };
 
 export const uploadImages = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 10 }, fileFilter: filter(IMAGE_TYPES) });
+// Ảnh đại diện: đúng 1 ảnh, dung lượng ≤ 5MB (nhỏ hơn giới hạn upload chung).
+export const uploadAvatar = multer({ storage, limits: { fileSize: Math.min(config.maxUploadBytes, 5 * 1024 * 1024), files: 1 }, fileFilter: filter(IMAGE_TYPES) });
 export const uploadPrivateImages = multer({ storage: privateStorage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(IMAGE_TYPES) });
 export const uploadDocs = multer({ storage, limits: { fileSize: config.maxUploadBytes, files: 5 }, fileFilter: filter(DOC_TYPES) });
 export const uploadKnowledgeDocument = multer({

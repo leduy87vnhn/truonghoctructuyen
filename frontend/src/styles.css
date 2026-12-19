@@ -185,7 +185,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .card-flat { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); padding: 16px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .card.clickable, .clickable { cursor: pointer; transition: transform 0.12s, box-shadow 0.12s; }
-.card.clickable:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.card.clickable:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); z-index: 5; }
 .card.clickable:active { transform: scale(0.99); }
 .hero {
   background: var(--gradient); color: #fff; border-radius: 22px; padding: 20px;
@@ -324,6 +324,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-weight: 700; font-size: 0.85rem; color: #fff;
 }
 .avatar-sm { width: 32px; height: 32px; font-size: 0.75rem; }
+img.avatar { object-fit: cover; }
 .class-chip { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; font-weight: 800; flex: none; font-size: 0.85rem; }
 
 /* ============ Table ============ */
@@ -393,6 +394,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 200px; background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg); padding: 6px; border: 1px solid var(--border); }
 .menu button, .menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: none; border-radius: 10px; cursor: pointer; text-align: left; font-size: 0.9rem; color: var(--text); }
 .menu button:hover, .menu a:hover { background: var(--surface-2); }
+.stats-badge { position: relative; display: inline-flex; }
+.stats-pop { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 270px; max-width: calc(100vw - 24px); padding: 12px; cursor: default; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .steps { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .step { flex: 1; min-width: 72px; display: flex; flex-direction: column; gap: 6px; font-size: 0.74rem; font-weight: 600; color: var(--muted); cursor: pointer; }

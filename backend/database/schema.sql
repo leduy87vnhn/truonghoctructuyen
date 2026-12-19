@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql, 039_ui_screen_visibility.sql, 040_exam_library_ai_origin_illustrations.sql, 041_exam_score_comment_box.sql, 042_chat_community_rooms_and_hourly_limit.sql, 043_registration_terms_and_guide_refresh.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql, 039_ui_screen_visibility.sql, 040_exam_library_ai_origin_illustrations.sql, 041_exam_score_comment_box.sql, 042_chat_community_rooms_and_hourly_limit.sql, 043_registration_terms_and_guide_refresh.sql, 044_class_qr_join_and_optional_phone.sql, 045_assignment_score_analytics.sql, 046_self_study.sql, 047_user_login_count.sql, 048_admin_email_broadcasts.sql, 049_exam_business_origins.sql, 050_exam_oral_assessment_type.sql, 051_public_assignment_submissions.sql, 052_user_last_seen.sql, 053_user_avatar.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -2230,6 +2230,186 @@ UPDATE wa_articles a SET current_version_id=v.id,updated_at=now()
 FROM (SELECT DISTINCT ON(article_id) id,article_id FROM wa_article_versions ORDER BY article_id,version DESC)v
 WHERE a.id=v.article_id AND a.slug IN(SELECT slug FROM wa_guide_refresh);
 INSERT INTO schema_migrations(name) VALUES ('043_registration_terms_and_guide_refresh.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 044_class_qr_join_and_optional_phone.sql
+-- ---------------------------------------------------------------------
+-- users.phone is already nullable in the baseline schema.
+CREATE OR REPLACE FUNCTION enforce_class_guardian_limits() RETURNS trigger AS $$
+DECLARE over_limit boolean;
+BEGIN
+  IF NEW.status NOT IN ('PENDING', 'ACTIVE') THEN RETURN NEW; END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM class_enrollments target_e
+    JOIN class_enrollments sibling_e ON sibling_e.class_id=target_e.class_id AND sibling_e.status='active'
+    JOIN student_guardians sibling_r ON sibling_r.student_id=sibling_e.student_id AND sibling_r.status IN ('PENDING','ACTIVE')
+    WHERE target_e.student_id=NEW.student_id AND target_e.status='active'
+      AND sibling_r.guardian_id=NEW.guardian_id AND sibling_r.id<>COALESCE(NEW.id,gen_random_uuid())
+    GROUP BY target_e.class_id,sibling_r.guardian_id HAVING count(DISTINCT sibling_r.student_id)>=2
+  ) INTO over_limit;
+  IF over_limit THEN RAISE EXCEPTION 'GUARDIAN_CLASS_STUDENT_LIMIT' USING ERRCODE='P0001'; END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM class_enrollments target_e
+    JOIN student_guardians sibling_r ON sibling_r.student_id=target_e.student_id AND sibling_r.status IN ('PENDING','ACTIVE')
+    WHERE target_e.student_id=NEW.student_id AND target_e.status='active'
+      AND sibling_r.id<>COALESCE(NEW.id,gen_random_uuid())
+    GROUP BY target_e.class_id,target_e.student_id HAVING count(DISTINCT sibling_r.guardian_id)>=2
+  ) INTO over_limit;
+  IF over_limit THEN RAISE EXCEPTION 'STUDENT_CLASS_GUARDIAN_LIMIT' USING ERRCODE='P0001'; END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS student_guardians_class_limits ON student_guardians;
+CREATE TRIGGER student_guardians_class_limits BEFORE INSERT OR UPDATE OF student_id,guardian_id,status ON student_guardians
+FOR EACH ROW EXECUTE FUNCTION enforce_class_guardian_limits();
+CREATE INDEX IF NOT EXISTS students_workspace_name_lookup ON students(workspace_id,lower(full_name));
+CREATE INDEX IF NOT EXISTS persons_workspace_name_lookup ON persons(origin_workspace_id,lower(full_name));
+INSERT INTO schema_migrations(name) VALUES ('044_class_qr_join_and_optional_phone.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 045_assignment_score_analytics.sql
+-- ---------------------------------------------------------------------
+CREATE TABLE assignment_score_analyses (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  assignment_id uuid NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+  workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  data_hash varchar(64) NOT NULL,
+  statistics jsonb NOT NULL,
+  ai_analysis jsonb NOT NULL,
+  provider varchar(20) NOT NULL DEFAULT 'LOCAL' CHECK (provider = 'LOCAL'),
+  model text,
+  triggered_by varchar(20) NOT NULL CHECK (triggered_by IN ('AUTO','MANUAL')),
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (assignment_id, data_hash)
+);
+CREATE INDEX assignment_score_analyses_latest ON assignment_score_analyses(assignment_id, created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('045_assignment_score_analytics.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 046_self_study.sql
+-- ---------------------------------------------------------------------
+CREATE TABLE self_study_attempts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exam_id uuid NOT NULL REFERENCES exams(id) ON DELETE RESTRICT,
+  status text NOT NULL DEFAULT 'ACTIVE' CHECK(status IN('ACTIVE','AWAITING_SUBMISSION','GRADING','COMPLETED','CANCELLED')),
+  mode text NOT NULL DEFAULT 'ONLINE' CHECK(mode IN('ONLINE','PAPER')),
+  criteria jsonb NOT NULL,
+  exam_snapshot jsonb NOT NULL,
+  answers jsonb NOT NULL DEFAULT '{}'::jsonb,
+  images text[] NOT NULL DEFAULT '{}',
+  started_at timestamptz NOT NULL DEFAULT now(),
+  ends_at timestamptz NOT NULL,
+  submitted_at timestamptz,
+  completed_at timestamptz,
+  score numeric,
+  max_score numeric,
+  result jsonb,
+  provider text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK(ends_at > started_at)
+);
+CREATE UNIQUE INDEX self_study_one_open ON self_study_attempts(user_id) WHERE status IN('ACTIVE','AWAITING_SUBMISSION','GRADING');
+CREATE INDEX self_study_user_history ON self_study_attempts(user_id,created_at DESC);
+
+INSERT INTO ui_screen_settings(screen_key,visible_to_users) VALUES('self_study',true) ON CONFLICT(screen_key) DO NOTHING;
+INSERT INTO schema_migrations(name) VALUES ('046_self_study.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 047_user_login_count.sql
+-- ---------------------------------------------------------------------
+-- Số lần xác thực thành công. Dữ liệu cũ không có lịch sử đầy đủ, nên tài khoản
+-- từng đăng nhập được khởi tạo là 1; từ migration này trở đi bộ đếm là chính xác.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS login_count bigint NOT NULL DEFAULT 0;
+UPDATE users SET login_count = 1 WHERE last_login_at IS NOT NULL AND login_count = 0;
+INSERT INTO schema_migrations(name) VALUES ('047_user_login_count.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 048_admin_email_broadcasts.sql
+-- ---------------------------------------------------------------------
+CREATE TABLE admin_email_broadcasts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  body text NOT NULL,
+  audience text NOT NULL CHECK (audience IN ('all','teacher','student','parent')),
+  recipient_count integer NOT NULL DEFAULT 0,
+  created_by uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX admin_email_broadcasts_created ON admin_email_broadcasts(created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('048_admin_email_broadcasts.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 049_exam_business_origins.sql
+-- ---------------------------------------------------------------------
+ALTER TABLE exams DROP CONSTRAINT IF EXISTS exams_content_origin_check;
+ALTER TABLE questions DROP CONSTRAINT IF EXISTS questions_content_origin_check;
+ALTER TABLE assignments DROP CONSTRAINT IF EXISTS assignments_content_origin_check;
+
+UPDATE exams e SET content_origin = CASE
+  WHEN e.description LIKE '%[PUBLIC-MATH8-2026-V1]%' THEN 'WEB'
+  WHEN EXISTS (SELECT 1 FROM users u WHERE u.id=e.created_by AND u.is_system_admin) THEN 'ADMIN'
+  ELSE 'USER' END WHERE e.content_origin = 'MANUAL';
+UPDATE questions q SET content_origin = CASE
+  WHEN EXISTS (SELECT 1 FROM question_versions qv JOIN exam_questions eq ON eq.question_version_id=qv.id JOIN exams e ON e.id=eq.exam_id WHERE qv.question_id=q.id AND e.content_origin='WEB') THEN 'WEB'
+  WHEN EXISTS (SELECT 1 FROM users u WHERE u.id=q.created_by AND u.is_system_admin) THEN 'ADMIN'
+  ELSE 'USER' END WHERE q.content_origin = 'MANUAL';
+UPDATE assignments a SET content_origin = COALESCE((SELECT e.content_origin FROM exams e WHERE e.id=a.exam_id), 'USER') WHERE a.content_origin = 'MANUAL';
+
+ALTER TABLE exams ALTER COLUMN content_origin SET DEFAULT 'USER';
+ALTER TABLE questions ALTER COLUMN content_origin SET DEFAULT 'USER';
+ALTER TABLE assignments ALTER COLUMN content_origin SET DEFAULT 'USER';
+ALTER TABLE exams ADD CONSTRAINT exams_content_origin_check CHECK (content_origin IN ('AI','USER','WEB','ADMIN'));
+ALTER TABLE questions ADD CONSTRAINT questions_content_origin_check CHECK (content_origin IN ('AI','USER','WEB','ADMIN'));
+ALTER TABLE assignments ADD CONSTRAINT assignments_content_origin_check CHECK (content_origin IN ('AI','USER','WEB','ADMIN'));
+INSERT INTO schema_migrations(name) VALUES ('049_exam_business_origins.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 050_exam_oral_assessment_type.sql
+-- ---------------------------------------------------------------------
+-- Bổ sung loại kiểm tra "Kiểm tra miệng" (ORAL) cho thư viện đề công khai.
+-- Migration 040 giới hạn assessment_type; yêu cầu phủ đủ 7 dạng đề cho khối 1–5:
+-- Bài tập (PRACTICE), Kiểm tra miệng (ORAL), 15 phút (FIFTEEN_MINUTE),
+-- Giữa kì I (MIDTERM_1), Giữa kì II (MIDTERM_2), Kỳ I (FINAL_1), Kỳ II (FINAL_2).
+ALTER TABLE exams DROP CONSTRAINT IF EXISTS exams_assessment_type_check;
+ALTER TABLE exams ADD CONSTRAINT exams_assessment_type_check
+  CHECK (assessment_type IN ('PRACTICE','ORAL','FIFTEEN_MINUTE','FORTY_FIVE_MINUTE','MIDTERM_1','FINAL_1','MIDTERM_2','FINAL_2','OTHER'));
+INSERT INTO schema_migrations(name) VALUES ('050_exam_oral_assessment_type.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 051_public_assignment_submissions.sql
+-- ---------------------------------------------------------------------
+ALTER TABLE assignments ADD COLUMN IF NOT EXISTS public_token uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS assignments_public_token ON assignments(public_token);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS is_guest boolean NOT NULL DEFAULT false;
+ALTER TABLE submissions ADD COLUMN IF NOT EXISTS claimed_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE submissions ADD COLUMN IF NOT EXISTS guest_access_hash text;
+ALTER TABLE submission_versions ALTER COLUMN submitted_by DROP NOT NULL;
+ALTER TABLE file_assets ADD COLUMN IF NOT EXISTS public_submission_id uuid REFERENCES submissions(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS file_assets_public_submission ON file_assets(public_submission_id) WHERE public_submission_id IS NOT NULL;
+INSERT INTO schema_migrations(name) VALUES ('051_public_assignment_submissions.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 052_user_last_seen.sql
+-- ---------------------------------------------------------------------
+-- Hoạt động gần nhất của tài khoản trên web. Khởi tạo từ lần đăng nhập cuối để
+-- dữ liệu quản trị không bị trống ngay sau khi triển khai.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+UPDATE users SET last_seen_at = last_login_at WHERE last_seen_at IS NULL AND last_login_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS users_last_seen_at ON users(last_seen_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('052_user_last_seen.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 053_user_avatar.sql
+-- ---------------------------------------------------------------------
+-- Ảnh đại diện (avatar): users.avatar_path lưu tên file trong backend/uploads (public /uploads/*).
+-- Chỉ lưu ảnh cuối: khi upload ảnh mới, ảnh cũ bị xóa khỏi đĩa ngay (POST /auth/me/avatar).
+-- Chủ ý KHÔNG đưa vào file_assets => không chịu chính sách giữ ảnh theo gói (FREE 30 ngày / VIP 1 năm);
+-- avatar là ảnh gần nhất do người dùng chủ động chọn, không tự hết hạn.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_path text;
+INSERT INTO schema_migrations(name) VALUES ('053_user_avatar.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)
