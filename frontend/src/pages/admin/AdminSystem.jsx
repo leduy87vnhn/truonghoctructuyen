@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound, Video, Download } from 'lucide-react';
-import { api, download } from '../../api.js';
+import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -559,7 +559,7 @@ function IntroVideoPanel({ onDirtyChange }) {
         <b className="small">Tải video trên server về máy</b>
         {files.map((f) => <div className="row between card-flat" key={f.name} style={{ padding: '8px 12px' }}>
           <span className="small"><Video size={15} style={{ verticalAlign: 'text-bottom' }} /> {f.name} <span className="muted">· {fmtSize(f.size)}{current?.source === 'server' && current.url.includes(`/${encodeURIComponent(f.name)}?`) ? ' · đang hiển thị' : ''}</span></span>
-          <AsyncButton className="btn btn-soft btn-sm" onClick={async () => { try { toast.info('Đang tải video…'); await download(`/admin/intro-video/files/${encodeURIComponent(f.name)}`, f.name); } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); } }}><Download size={15} /> Tải về máy</AsyncButton>
+          <AsyncButton className="btn btn-soft btn-sm" onClick={async () => { try { const { url } = await api.post(`/admin/intro-video/files/${encodeURIComponent(f.name)}/link`); const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); toast.info('Trình duyệt đang tải video, xem tiến trình ở mục tải xuống'); } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); } }}><Download size={15} /> Tải về máy</AsyncButton>
         </div>)}
       </div>}
       {form.source === 'link' && <Field label="Link video (https)"><input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}

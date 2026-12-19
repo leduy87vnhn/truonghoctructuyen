@@ -1,6 +1,7 @@
 // Video giới thiệu website: quản trị chọn lấy video đặt trên server (thư mục MEDIA_DIR)
 // hoặc một đường link ngoài (YouTube, Google Drive, Vimeo, file .mp4 trực tiếp).
 // Cấu hình lưu theo phiên bản trong system_config_versions (config_key = 'site.intro_video').
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +10,7 @@ import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { badRequest, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
+import { config } from '../config.js';
 
 const CONFIG_KEY = 'site.intro_video';
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -87,7 +89,23 @@ export async function resolveIntroVideo() {
 }
 
 /** Công khai (trang chủ, đăng nhập, đăng ký cũng cần): /api/site/intro-video */
+const DOWNLOAD_TTL_SEC = 10 * 60;
+function signDownload(name, exp) {
+  return crypto.createHmac('sha256', config.jwtSecret).update(`video-download:${name}:${exp}`).digest('base64url');
+}
 export const siteRouter = Router();
+/** Tải video bằng link ký số do admin xin (xem POST /api/admin/intro-video/files/:name/link). */
+siteRouter.get('/video-download/:name', (req, res) => {
+  const name = String(req.params.name || '');
+  const exp = Number(req.query.exp);
+  const sig = String(req.query.sig || '');
+  const good = Number.isFinite(exp) && SAFE_NAME.test(name) ? signDownload(name, exp) : '';
+  const ok = good && sig.length === good.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good));
+  if (!ok || exp < Date.now() / 1000) return res.status(403).json({ code: 'DOWNLOAD_LINK_EXPIRED', message: 'Link tải đã hết hạn, hãy bấm tải lại' });
+  if (!listVideos().some((f) => f.name === name)) return res.status(404).json({ code: 'VIDEO_FILE_NOT_FOUND', message: 'Không tìm thấy file video trên server' });
+  res.set('Cache-Control', 'private, no-store');
+  res.download(path.join(MEDIA_DIR, name), name);
+});
 siteRouter.get('/intro-video', async (_req, res) => {
   res.set('Cache-Control', 'public, max-age=60');
   res.json({ video: await resolveIntroVideo() });
@@ -98,11 +116,22 @@ export const introVideoAdminRouter = Router();
 introVideoAdminRouter.get('/', async (_req, res) => {
   res.json({ config: await readConfig(), files: listVideos(), media_dir: MEDIA_DIR, current: await resolveIntroVideo() });
 });
-/** Admin tải file video trên server về máy. */
+function assertVideoFile(name) {
+  if (!SAFE_NAME.test(name) || !listVideos().some((f) => f.name === name)) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Không tìm thấy file video trên server');
+}
+/** Admin tải file video trên server về máy (dùng được khi gọi kèm header Authorization). */
 introVideoAdminRouter.get('/files/:name', (req, res) => {
   const name = String(req.params.name || '');
-  if (!SAFE_NAME.test(name) || !listVideos().some((f) => f.name === name)) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Không tìm thấy file video trên server');
+  assertVideoFile(name);
   res.download(path.join(MEDIA_DIR, name), name);
+});
+/** Cấp link tải ký số, hạn ngắn, để trình duyệt tự tải file lớn (có thanh tiến trình, chạy được trên Safari iPhone),
+ * không phải nạp cả video vào bộ nhớ trang bằng fetch. */
+introVideoAdminRouter.post('/files/:name/link', (req, res) => {
+  const name = String(req.params.name || '');
+  assertVideoFile(name);
+  const exp = Math.floor(Date.now() / 1000) + DOWNLOAD_TTL_SEC;
+  res.json({ url: `/api/site/video-download/${encodeURIComponent(name)}?exp=${exp}&sig=${signDownload(name, exp)}`, expires_at: new Date(exp * 1000).toISOString() });
 });
 introVideoAdminRouter.put('/', async (req, res) => {
   const d = validate(z.object({
