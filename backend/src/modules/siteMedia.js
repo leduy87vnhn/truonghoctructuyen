@@ -98,6 +98,12 @@ export const introVideoAdminRouter = Router();
 introVideoAdminRouter.get('/', async (_req, res) => {
   res.json({ config: await readConfig(), files: listVideos(), media_dir: MEDIA_DIR, current: await resolveIntroVideo() });
 });
+/** Admin tải file video trên server về máy. */
+introVideoAdminRouter.get('/files/:name', (req, res) => {
+  const name = String(req.params.name || '');
+  if (!SAFE_NAME.test(name) || !listVideos().some((f) => f.name === name)) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Không tìm thấy file video trên server');
+  res.download(path.join(MEDIA_DIR, name), name);
+});
 introVideoAdminRouter.put('/', async (req, res) => {
   const d = validate(z.object({
     source: z.enum(['server', 'link', 'off']),

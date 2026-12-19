@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound, Video } from 'lucide-react';
-import { api } from '../../api.js';
+import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound, Video, Download } from 'lucide-react';
+import { api, download } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
@@ -555,6 +555,13 @@ function IntroVideoPanel({ onDirtyChange }) {
         </select> : <div className="form-error">Chưa có file .mp4/.webm nào trong thư mục video của server.</div>}
         <div className="xs muted mt-1">Thư mục trên server: <code>{mediaDir}</code>. Chép file .mp4 vào đây (vd. bằng scp) rồi tải lại trang này để chọn.</div>
       </Field>}
+      {files.length > 0 && <div className="stack-sm">
+        <b className="small">Tải video trên server về máy</b>
+        {files.map((f) => <div className="row between card-flat" key={f.name} style={{ padding: '8px 12px' }}>
+          <span className="small"><Video size={15} style={{ verticalAlign: 'text-bottom' }} /> {f.name} <span className="muted">· {fmtSize(f.size)}{current?.source === 'server' && current.url.includes(`/${encodeURIComponent(f.name)}?`) ? ' · đang hiển thị' : ''}</span></span>
+          <AsyncButton className="btn btn-soft btn-sm" onClick={async () => { try { toast.info('Đang tải video…'); await download(`/admin/intro-video/files/${encodeURIComponent(f.name)}`, f.name); } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); } }}><Download size={15} /> Tải về máy</AsyncButton>
+        </div>)}
+      </div>}
       {form.source === 'link' && <Field label="Link video (https)"><input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}
       {form.source !== 'off' && <Field label="Tiêu đề cửa sổ video (không bắt buộc)"><input className="input" maxLength={200} placeholder="Video giới thiệu Teacher Assistant" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>}
       <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" disabled={!dirty || (form.source === 'server' && !form.file) || (form.source === 'link' && !form.url.trim())} onClick={save}><Save size={16} /> Lưu</AsyncButton></div>
