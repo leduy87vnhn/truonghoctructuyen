@@ -1,6 +1,6 @@
 # Video giới thiệu — vị trí trên server và cách quản lý
 
-Cập nhật: 19/12/2026
+Cập nhật: 19/12/2026 (lời đọc: "AI" đọc là "Ây ai")
 
 ## Vị trí file
 
@@ -9,6 +9,7 @@ Cập nhật: 19/12/2026
 | Máy chủ | `ubuntu@103.116.104.4` (SSH cổng 2222) |
 | Thư mục video | `/home/ubuntu/truonghoctructuyen/media/` |
 | File đang dùng | `/home/ubuntu/truonghoctructuyen/media/intro.mp4` (bản V3, 2 phút, 1920×1080, H.264 + AAC) |
+| Bản quảng cáo mạng xã hội trên server | `/home/ubuntu/truonghoctructuyen/media/quangcao-mxh.mp4` (128 giây, chỉ để admin tải về đăng YouTube/TikTok/Facebook; không chọn làm video website) |
 | Địa chỉ phát | `https://lophoctructuyen.com.vn/api/media/intro.mp4` |
 | Bản gốc trên máy dựng | `D:\Projects\truonghoctructuyen\video\output\TeacherAssistant_GioiThieu_2phut_v3.mp4` |
 | Bản quảng cáo mạng xã hội | `D:\Projects\truonghoctructuyen\video\output\TeacherAssistant_QuangCao_MXH_v3.mp4` (chỉ đăng YouTube/TikTok/Facebook, không đặt trên website) |
@@ -26,6 +27,7 @@ Vì sao chọn thư mục này:
 - **Video trên server**: chọn một file `.mp4` có trong thư mục video ở trên.
 - **Link do quản trị dán**: YouTube, Google Drive, Vimeo (nhúng trong khung phát) hoặc link file `.mp4` trực tiếp; link khác sẽ mở ở tab mới. Chỉ nhận `https`.
 - **Không hiển thị**: ẩn nút xem video ở mọi trang.
+- **Tải về máy**: mục "Tải video trên server về máy" liệt kê mọi file trong thư mục video, bấm "Tải về máy" (chỉ admin; API `GET /api/admin/intro-video/files/<tên file>`).
 
 Cấu hình lưu theo phiên bản trong bảng `system_config_versions` (`config_key = 'site.intro_video'`). Khi chưa cấu hình, hệ thống dùng `intro.mp4` nếu file tồn tại.
 
