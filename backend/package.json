@@ -14,7 +14,8 @@
     "smoke": "node src/db/smoke.js",
     "test": "node --test",
     "db:export-sql": "node src/db/export-sql.js",
-    "models:download": "node scripts/download-models.mjs"
+    "models:download": "node scripts/download-models.mjs",
+    "guide:sync": "node scripts/sync-user-guide.mjs"
   },
   "engines": {
     "node": ">=20"
