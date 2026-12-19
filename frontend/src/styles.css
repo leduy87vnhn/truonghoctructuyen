@@ -842,4 +842,19 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .intro-video-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 16px; background: var(--surface); color: var(--text); }
 .intro-video-frame { position: relative; aspect-ratio: 16 / 9; background: #000; }
 .intro-video-frame video, .intro-video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.intro-video-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  padding: 20px;
+  background: rgba(10, 12, 30, 0.9);
+  color: #fff;
+}
+.intro-video-fallback .muted { color: rgba(255, 255, 255, 0.72); }
 @media (max-width: 640px) { .hero-with-video .intro-video-btn.on-hero { width: 100%; } }

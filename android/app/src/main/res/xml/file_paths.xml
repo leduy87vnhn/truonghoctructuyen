@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cho phép app nhận ảnh chụp từ camera qua nội dung URI (không lộ đường dẫn thật) -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-cache-path name="camera_photos" path="." />
+    <cache-path name="shared_photos" path="." />
+</paths>

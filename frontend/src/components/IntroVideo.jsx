@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, PlayCircle, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, PlayCircle, X } from 'lucide-react';
 import { api } from '../api.js';
 
 // Video giới thiệu do quản trị cấu hình (file trên server hoặc link ngoài). Tải một lần cho cả phiên.
@@ -20,13 +20,44 @@ export function useIntroVideo() {
   return video;
 }
 
-/** Cửa sổ phát video: file .mp4 → thẻ video; YouTube/Drive/Vimeo → iframe. */
+/** URL nhúng được cho iframe; null nếu link không nhúng được (không phải YouTube/Drive/Vimeo). */
+function embeddable(url) {
+  try {
+    const u = new URL(String(url || ''));
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      const v = u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)?.[1];
+      return v ? `https://www.youtube-nocookie.com/embed/${v}?autoplay=1&rel=0` : null;
+    }
+    if (host === 'youtu.be') return `https://www.youtube-nocookie.com/embed${u.pathname}?autoplay=1&rel=0`;
+    if (host === 'drive.google.com') {
+      const v = u.pathname.match(/\/file\/d\/([\w-]+)/)?.[1] || u.searchParams.get('id');
+      return v ? `https://drive.google.com/file/d/${v}/preview` : null;
+    }
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const v = u.pathname.match(/(\d{5,})/)?.[1];
+      return v ? `https://player.vimeo.com/video/${v}?autoplay=1` : null;
+    }
+    return null;
+  } catch { return null; }
+}
+
+/**
+ * Cửa sổ phát video.
+ * - kind 'video' (file .mp4/.webm trên server hoặc link file trực tiếp) → thẻ <video>, kèm thông báo
+ *   khi trình duyệt không tải được (mất mạng, server chặn, file lỗi) để không còn "màn hình đen".
+ * - kind 'embed' (YouTube/Drive/Vimeo) → iframe.
+ */
 export function IntroVideoPlayer({ video, onClose }) {
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  const src = video.kind === 'video' ? video.url : embeddable(video.url);
+  const isVideo = video.kind === 'video' || (video.kind === 'link' && /\.(mp4|webm)(\?|$)/i.test(String(video.url || '')));
+  const play = isVideo ? String(video.url || '') : null;
   return (
     <div className="intro-video-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={video.title}>
       <div className="intro-video-box" onClick={(e) => e.stopPropagation()}>
@@ -35,9 +66,27 @@ export function IntroVideoPlayer({ video, onClose }) {
           <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Đóng"><X size={18} /></button>
         </div>
         <div className="intro-video-frame">
-          {video.kind === 'video'
-            ? <video src={video.url} controls autoPlay playsInline preload="metadata" />
-            : <iframe src={video.embed} title={video.title} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
+          {play && !failed && <video
+            src={play}
+            controls
+            autoPlay
+            playsInline
+            preload="metadata"
+            onLoadedData={() => setFailed(false)}
+            onError={() => setFailed(true)}
+          />}
+          {!play && src && <iframe src={src} title={video.title} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
+          {failed && (
+            <div className="intro-video-fallback stack-sm">
+              <AlertTriangle size={28} />
+              <b>Không tải được video</b>
+              <span className="xs muted">Có thể do mất kết nối, file video chưa được tải lên hết, hoặc máy chủ/chrome đang chặn phát. Bạn thử lại hoặc mở video ở tab mới.</span>
+              <div className="row-wrap">
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => setFailed(false)}>Thử lại</button>
+                <a className="btn btn-soft btn-sm" href={play} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Mở tab mới</a>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

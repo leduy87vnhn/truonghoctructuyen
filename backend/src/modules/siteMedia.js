@@ -5,8 +5,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import multer from 'multer';
 import express, { Router } from 'express';
 import { z } from 'zod';
+import { config } from '../config.js';
 import { query, tx } from '../db/pool.js';
 import { badRequest, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
@@ -23,8 +25,58 @@ const DEFAULT_FILE = 'intro.mp4';
 
 /** Phục vụ file video (hỗ trợ tua - HTTP Range). Gắn ở /api/media để nginx proxy sẵn có. */
 export const mediaStatic = Router();
-mediaStatic.use(express.static(MEDIA_DIR, { index: false, dotfiles: 'ignore', maxAge: '1d', acceptRanges: true }));
+mediaStatic.use(express.static(MEDIA_DIR, {
+  index: false,
+  dotfiles: 'ignore',
+  maxAge: '1d',
+  acceptRanges: true,
+  // Video nặng: bật 206 + Content-Length để trình duyệt/mobile phát và tua được
+  setHeaders: (res, filePath) => {
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    if (path.extname(filePath).toLowerCase() === '.webm') res.type('video/webm');
+  },
+}));
 mediaStatic.use((_req, res) => res.status(404).json({ code: 'NOT_FOUND', message: 'Not found' }));
+
+/** Tên file an toàn, giữ gốc tiếng Việt/ASCII, chống path traversal và ghi đè file khác. */
+function safeVideoName(original) {
+  let name = String(original || '');
+  try {
+    const fixed = Buffer.from(name, 'latin1').toString('utf8'); // multer đọc theo latin1
+    // multer đọc tên file theo latin1 → đổi lại UTF-8 cho tên tiếng Việt; '?': ký tự không phải mã hợp lệ
+    if (!fixed.includes('?')) name = fixed;
+  } catch { /* giữ nguyên */ }
+  const ext = (path.extname(name).toLowerCase().match(VIDEO_EXT) || ['.mp4'])[0];
+  const base = path.basename(name, path.extname(name)).normalize('NFC')
+    .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'video';
+  const candidate = `${base}${ext}`;
+  if (!SAFE_NAME.test(candidate)) return `${base.replace(/[^\w.-]/g, '-')}${ext}`;
+  let out = candidate;
+  for (let i = 2; fs.existsSync(path.join(MEDIA_DIR, out)); i += 1) out = `${base}-${i}${ext}`;
+  return out;
+}
+
+const MAX_VIDEO_MB = Number(process.env.MAX_VIDEO_MB) || 200;
+const VIDEO_MIME = ['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'];
+
+/** Nhận video từ máy quản trị, ghi thẳng vào MEDIA_DIR. Nạp dần ra đĩa, không giữ trong RAM. */
+const uploadVideo = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      try {
+        fs.mkdirSync(MEDIA_DIR, { recursive: true });
+        cb(null, MEDIA_DIR);
+      } catch (err) { cb(err); }
+    },
+    filename: (_req, file, cb) => cb(null, safeVideoName(file.originalname)),
+  }),
+  limits: { fileSize: MAX_VIDEO_MB * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (VIDEO_EXT.test(safeVideoName(file.originalname)) || VIDEO_MIME.includes(file.mimetype)) cb(null, true);
+    else cb(badRequest('VIDEO_TYPE_NOT_ALLOWED', 'Chỉ nhận file video .mp4 hoặc .webm'));
+  },
+});
 
 function listVideos() {
   try {
@@ -114,7 +166,13 @@ siteRouter.get('/intro-video', async (_req, res) => {
 /** Quản trị: /api/admin/intro-video */
 export const introVideoAdminRouter = Router();
 introVideoAdminRouter.get('/', async (_req, res) => {
-  res.json({ config: await readConfig(), files: listVideos(), media_dir: MEDIA_DIR, current: await resolveIntroVideo() });
+  res.json({ config: await readConfig(), files: listVideos(), media_dir: MEDIA_DIR, current: await resolveIntroVideo(), max_video_mb: MAX_VIDEO_MB });
+});
+/** Tải video lên thư mục video của server (không cần scp). Trả về danh sách file mới nhất. */
+introVideoAdminRouter.post('/upload', uploadVideo.single('file'), async (req, res) => {
+  if (!req.file) throw badRequest('VIDEO_EMPTY', 'Chưa nhận được file video');
+  await audit(undefined, { userId: req.user.id, action: 'admin.intro_video.upload', entity: 'system_config', data: { file: req.file.filename, size: req.file.size } });
+  res.status(201).json({ file: req.file.filename, size: req.file.size, files: listVideos() });
 });
 function assertVideoFile(name) {
   if (!SAFE_NAME.test(name) || !listVideos().some((f) => f.name === name)) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Không tìm thấy file video trên server');

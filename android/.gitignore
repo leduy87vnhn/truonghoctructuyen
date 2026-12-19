@@ -1,0 +1,18 @@
+# Android build output
+app/build/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Gradle
+.gradle/
+local.properties
+build/
+
+# IDE
+*.iml
+.idea/
+captures/
+.externalNativeBuild/

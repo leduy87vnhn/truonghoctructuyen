@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound, Video, Download } from 'lucide-react';
+import { Bell, BookOpen, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
@@ -509,7 +509,12 @@ function NotificationChannelsPanel({ onDirtyChange }) {
 }
 
 const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
-const VIDEO_ERRORS = { VIDEO_FILE_NOT_FOUND: 'Không tìm thấy file video này trên server', VIDEO_LINK_INVALID: 'Link phải là địa chỉ https hợp lệ (YouTube, Google Drive, Vimeo hoặc file .mp4)' };
+const VIDEO_ERRORS = {
+  VIDEO_FILE_NOT_FOUND: 'Không tìm thấy file video này trên server. File có thể đã bị xóa hoặc đổi tên — hãy chọn lại file bên dưới.',
+  VIDEO_LINK_INVALID: 'Link phải là địa chỉ https hợp lệ (YouTube, Google Drive, Vimeo hoặc file .mp4)',
+  VIDEO_TYPE_NOT_ALLOWED: 'Chỉ nhận file video .mp4 hoặc .webm',
+  FILE_TOO_LARGE: 'File video vượt quá dung lượng cho phép',
+};
 
 /** Chọn video giới thiệu hiển thị ở trang tổng quan, đăng nhập, đăng ký và trợ lý hướng dẫn. */
 function IntroVideoPanel({ onDirtyChange }) {
@@ -517,10 +522,18 @@ function IntroVideoPanel({ onDirtyChange }) {
   const toast = useToast(), errText = useErrorText();
   const [form, setForm] = useState(null);
   const [preview, setPreview] = useState(null);
+  const fileInput = useRef(null);
   const cfg = data.data?.config;
+  const maxMb = data.data?.max_video_mb || 200;
   useEffect(() => {
-    if (cfg) setForm({ source: cfg.source || 'server', file: cfg.file || data.data.files[0]?.name || '', url: cfg.url || '', title: cfg.title || '' });
-  }, [data.data]);
+    // Không ghi đè lựa chọn đang có; chỉ lấy file mặc định khi lần đầu tải hoặc file cũ đã mất khỏi server.
+    setForm((f) => (f ? f : {
+      source: cfg.source || 'server',
+      file: files.some((x) => x.name === cfg.file) ? cfg.file : files[0]?.name || '',
+      url: cfg.url || '',
+      title: cfg.title || '',
+    }));
+  }, [data.data, files]);
   const dirty = !!(form && cfg && (form.source !== (cfg.source || 'server') || (form.source === 'server' && form.file !== (cfg.file || '')) || (form.source === 'link' && form.url !== (cfg.url || '')) || form.title !== (cfg.title || '')));
   useUnsavedGuard(dirty ? 1 : 0, onDirtyChange);
   if (data.loading || !form) return data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : <Spinner />;
@@ -533,6 +546,18 @@ function IntroVideoPanel({ onDirtyChange }) {
       refreshIntroVideo();
     } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
   };
+  /** Tải video từ máy lên thư mục media của server rồi chọn luôn, khỏi phải scp. */
+  const upload = async (file) => {
+    if (!file) return;
+    if (file.size > maxMb * 1048576) { toast.error(`File vượt quá ${maxMb} MB. Hãy nén lại hoặc dùng link ngoài.`); return; }
+    try {
+      const r = await api.upload('/admin/intro-video/upload', Object.assign(new FormData(), { file }));
+      setForm((f) => ({ ...f, source: 'server', file: r.file }));
+      toast.success(`Đã tải lên ${r.file} (${fmtSize(r.size)}). Bấm Lưu để áp dụng.`);
+      data.reload();
+    } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
+  };
+  const missing = form.source === 'server' && !files.some((f) => f.name === form.file);
   const option = (value, label, desc) => (
     <label className={`card-flat row ${form.source === value ? 'selected' : ''}`} style={{ alignItems: 'flex-start', cursor: 'pointer', padding: 12, borderColor: form.source === value ? 'var(--primary)' : undefined }}>
       <input type="radio" name="intro-source" checked={form.source === value} onChange={() => setForm({ ...form, source: value })} style={{ marginTop: 3 }} />
@@ -552,8 +577,14 @@ function IntroVideoPanel({ onDirtyChange }) {
       {form.source === 'server' && <Field label="File video trên server">
         {files.length ? <select className="select" value={form.file} onChange={(e) => setForm({ ...form, file: e.target.value })}>
           {files.map((f) => <option key={f.name} value={f.name}>{f.name} · {fmtSize(f.size)} · {fmtDateTime(f.modified_at)}</option>)}
+          {missing && <option value={form.file}>{form.file} — không còn trên server</option>}
         </select> : <div className="form-error">Chưa có file .mp4/.webm nào trong thư mục video của server.</div>}
-        <div className="xs muted mt-1">Thư mục trên server: <code>{mediaDir}</code>. Chép file .mp4 vào đây (vd. bằng scp) rồi tải lại trang này để chọn.</div>
+        {missing && <div className="form-error mt-1">File đang chọn không còn trên server nên video sẽ không hiện. Hãy tải lên file mới hoặc chọn file khác.</div>}
+        <div className="row-wrap mt-1">
+          <AsyncButton className="btn btn-soft btn-sm" onClick={() => fileInput.current?.click()}><Upload size={15} /> Tải video từ máy lên</AsyncButton>
+          <input ref={fileInput} hidden type="file" accept="video/mp4,video/webm,.mp4,.webm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(f); }} />
+          <span className="xs muted">Hoặc chép file .mp4/.webm vào <code>{mediaDir}</code> (vd. bằng scp) rồi tải lại trang này.</span>
+        </div>
       </Field>}
       {files.length > 0 && <div className="stack-sm">
         <b className="small">Tải video trên server về máy</b>
@@ -614,6 +645,52 @@ function ScreenVisibilityPanel() {
   </div>;
 }
 
+/** Panel cho admin: tải file APK ứng dụng di động (nếu đã có trên server). */
+function MobileAppPanel() {
+  const apkUrl = '/lop-hoc-truc-tuyen.apk';
+  const [checking, setChecking] = useState(false);
+  const [available, setAvailable] = useState(null); // null = chưa kiểm tra
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const res = await fetch(apkUrl, { method: 'HEAD' });
+      setAvailable(res.ok);
+    } catch { setAvailable(false); }
+    finally { setChecking(false); }
+  };
+
+  useEffect(() => { check(); }, []);
+
+  return (
+    <div className="stack">
+      <div className="card stack">
+        <h3 className="row"><MonitorSmartphone size={18} /> Ứng dụng di động (Android)</h3>
+        <p className="small muted">
+          Tải và cài đặt ứng dụng Lớp Học Trực Tuyến trên điện thoại Android.
+          Ứng dụng được đóng gói từ giao diện web hiện tại, bao gồm đầy đủ tính năng:
+          quản lý lớp học, tạo đề, chấm bài AI, giao bài, xem điểm…
+        </p>
+        {available === false && (
+          <div className="form-error">
+            File APK chưa được tải lên server. Đưa file <code>lop-hoc-truc-tuyen.apk</code> vào thư mục <code>frontend/public/</code> rồi build lại.
+          </div>
+        )}
+        {available === true && (
+          <div className="row-wrap">
+            <a className="btn btn-primary" href={apkUrl} download><Download size={16} /> Tải APK (Android 7.0+)</a>
+          </div>
+        )}
+        {available === null && <Spinner small />}
+        <div className="small muted mt-1">
+          <b>Hướng dẫn cài đặt:</b> Sau khi tải file APK về điện thoại, mở file và chọn "Cài đặt"
+          (có thể cần cho phép "Cài từ nguồn không xác định" trong Cài đặt → Bảo mật).
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const { data, loading, error, reload } = useApi('/admin/stats');
@@ -644,6 +721,7 @@ export default function AdminSystem() {
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'screens', label: 'Màn hình', icon: Eye },
         { key: 'intro-video', label: 'Video giới thiệu', icon: Video },
+        { key: 'mobile-app', label: 'Ứng dụng di động', icon: MonitorSmartphone },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
@@ -658,6 +736,7 @@ export default function AdminSystem() {
       {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'screens' && <ScreenVisibilityPanel />}
       {tab === 'intro-video' && <IntroVideoPanel onDirtyChange={onDirtyChange} />}
+      {tab === 'mobile-app' && <MobileAppPanel />}
       {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}
