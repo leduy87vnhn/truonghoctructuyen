@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Empty, ErrorBox, PageHead, Spinner, useApi } from '../../ui.jsx';
 import { AssignmentListItem } from '../student/LearnerAssignment.jsx';
 import { ParentJoinCard } from './ParentClasses.jsx';
+import IntroVideoButton from '../../components/IntroVideo.jsx';
 
 export function useChild() {
   const children = useApi('/parent/children');
@@ -48,7 +49,7 @@ export default function ParentHome() {
 
   return (
     <div className="stack">
-      <button className="btn btn-soft" style={{alignSelf:'flex-start'}} onClick={() => nav('/self-study')}><BookOpenCheck size={16}/> Tự Ôn Tập</button>
+      <div className="row-wrap"><button className="btn btn-soft" onClick={() => nav('/self-study')}><BookOpenCheck size={16}/> Tự Ôn Tập</button><IntroVideoButton variant="link" /></div>
       <PageHead title={t('parent.nav.portal')} sub={children.data.find((x) => x.id === id)?.full_name} />
       <ChildSelect children={children} id={id} setId={setId} />
       {items.loading ? <Spinner /> : items.error ? (

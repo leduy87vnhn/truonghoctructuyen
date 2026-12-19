@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Inbox, X } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Inbox, X } from 'lucide-react';
 import { api } from './api.js';
 
 // ============ Helpers ============
@@ -196,23 +196,94 @@ export function PageHead({ title, sub, back, actions }) {
   );
 }
 
-export function Tabs({ tabs, value, onChange }) {
+/**
+ * Cuộn ngang một hàng tab bằng chuột trên máy tính: lăn chuột, giữ chuột rồi kéo,
+ * và trả về trạng thái hai mép để hiện nút mũi tên khi còn tab bị khuất.
+ */
+export function useHorizontalScroll(deps = []) {
   const ref = useRef(null);
-  // Cuộn ngang để tab đang chọn luôn hiển thị trên màn hình nhỏ
+  const [edge, setEdge] = useState({ left: false, right: false });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (el) setEdge({ left: el.scrollLeft > 4, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    update();
+    const onWheel = (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    // Giữ chuột trái và kéo: chỉ áp dụng cho chuột (màn hình cảm ứng đã tự vuốt được).
+    let drag = null;
+    const onDown = (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
+      drag = { x: e.clientX, left: el.scrollLeft, moved: false };
+    };
+    const onMove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) < 5) return;
+      drag.moved = true;
+      el.classList.add('dragging');
+      el.scrollLeft = drag.left - dx;
+    };
+    const onUp = () => {
+      if (drag?.moved) {
+        // Vừa kéo xong thì bỏ qua cú click, để không vô tình chuyển tab.
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        el.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => el.removeEventListener('click', stop, { capture: true }), 0);
+      }
+      el.classList.remove('dragging');
+      drag = null;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('resize', update);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('resize', update);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  const scrollBy = (dir) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.7, behavior: 'smooth' });
+  return { ref, edge, update, scrollBy };
+}
+
+export function Tabs({ tabs, value, onChange }) {
+  const { ref, edge, update, scrollBy } = useHorizontalScroll([tabs.length]);
+  // Cuộn ngang để tab đang chọn luôn hiển thị
   useEffect(() => {
     const box = ref.current;
     const el = box?.querySelector('.tab.active');
-    if (box && el) box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
+    if (box && el && (el.offsetLeft < box.scrollLeft || el.offsetLeft + el.offsetWidth > box.scrollLeft + box.clientWidth)) {
+      box.scrollLeft = el.offsetLeft - (box.clientWidth - el.offsetWidth) / 2;
+    }
+    update();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
-    <div className="tabs" role="tablist" ref={ref}>
-      {tabs.map((t) => (
-        <button key={t.key} role="tab" className={`tab ${value === t.key ? 'active' : ''}`} onClick={() => onChange(t.key)}>
-          {t.icon && <t.icon size={16} />}
-          {t.label}
-          {t.badge ? <span className="badge">{t.badge}</span> : null}
-        </button>
-      ))}
+    <div className="subject-tabs">
+      {edge.left && <button type="button" className="subject-tabs-arrow left" onClick={() => scrollBy(-1)} aria-label="Cuộn trái"><ChevronLeft size={18} /></button>}
+      <div className="tabs" role="tablist" ref={ref} onScroll={update}>
+        {tabs.map((t) => (
+          <button key={t.key} type="button" role="tab" aria-selected={value === t.key} className={`tab ${value === t.key ? 'active' : ''}`} onClick={() => onChange(t.key)}>
+            {t.icon && <t.icon size={16} />}
+            {t.label}
+            {t.badge ? <span className="badge">{t.badge}</span> : null}
+          </button>
+        ))}
+      </div>
+      {edge.right && <button type="button" className="subject-tabs-arrow right" onClick={() => scrollBy(1)} aria-label="Cuộn phải"><ChevronRight size={18} /></button>}
     </div>
   );
 }

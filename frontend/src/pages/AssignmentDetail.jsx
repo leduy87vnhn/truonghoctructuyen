@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Camera, CheckCheck, ChevronRight, Image as ImageIcon, Plus, RefreshCw, Save, Send, Sparkles, Upload, UserRoundCog } from 'lucide-react';
+import { BarChart3, Camera, CheckCheck, ChevronRight, Image as ImageIcon, Lock, LockOpen, Plus, RefreshCw, Save, Send, Sparkles, Upload, UserRoundCog } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, ErrorBox, Field, fmtDateTime, fmtScore, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../ui.jsx';
@@ -195,6 +195,19 @@ export function AssignmentSubmissions({ assignmentId }) {
       list.reload();
     } catch (e) { toast.error(errText(e)); }
   };
+  const status = list.data?.assignment?.status;
+  const toggleLock = async () => {
+    const lock = status === 'PUBLISHED';
+    const ok = await confirm(lock
+      ? { title: 'Chốt điểm bài này', message: 'Sau khi chốt, học sinh và phụ huynh không thể nộp hoặc nộp lại bài nữa, kể cả khi chưa đến hạn. Bạn vẫn chấm, sửa điểm và nộp bài thay học sinh được, và có thể mở chốt bất cứ lúc nào.' }
+      : { title: 'Mở chốt điểm', message: 'Học sinh và phụ huynh sẽ nộp bài lại được (trong hạn nộp).' });
+    if (!ok) return;
+    try {
+      await api.post(`/v1/assignments/${assignmentId}/${lock ? 'lock-grades' : 'unlock-grades'}`);
+      toast.success(lock ? 'Đã chốt điểm. Học sinh, phụ huynh không nộp bài được nữa.' : 'Đã mở chốt. Học sinh, phụ huynh nộp bài được trở lại.');
+      list.reload();
+    } catch (e) { toast.error(errText(e)); }
+  };
   const reassignGuest = async () => {
     try {
       await api.post(`/v1/assignments/${assignmentId}/submissions/${reassignFor.id}/reassign`, { targetStudentId });
@@ -210,6 +223,20 @@ export function AssignmentSubmissions({ assignmentId }) {
           <div className="card center" key={l} style={{ padding: '10px 4px' }}><div className="stat-val">{v}</div><div className="xs muted">{l}</div></div>
         ))}
       </div>
+      {(status === 'PUBLISHED' || status === 'CLOSED') && (
+        <div className={`card row-wrap between grade-lock ${status === 'CLOSED' ? 'locked' : ''}`}>
+          <div className="row grow" style={{ minWidth: 220 }}>
+            {status === 'CLOSED' ? <Lock size={20} /> : <LockOpen size={20} />}
+            <div>
+              <b>{status === 'CLOSED' ? 'Đã chốt điểm' : 'Đang nhận bài nộp'}</b>
+              <div className="xs muted">{status === 'CLOSED' ? 'Học sinh, phụ huynh không thể nộp bài nữa. Bạn vẫn chấm và nộp bài thay được.' : 'Chốt điểm để khóa nộp bài ngay, kể cả khi chưa đến hạn.'}</div>
+            </div>
+          </div>
+          <AsyncButton className={`btn ${status === 'CLOSED' ? 'btn-soft' : 'btn-primary'}`} onClick={toggleLock}>
+            {status === 'CLOSED' ? <><LockOpen size={16} /> Mở chốt</> : <><Lock size={16} /> Chốt điểm</>}
+          </AsyncButton>
+        </div>
+      )}
       <ScoreAnalytics assignmentId={assignmentId} revision={count('graded')} />
       <div className="row-wrap">
         <AsyncButton className="btn btn-primary" onClick={gradeSelected} disabled={!selected.size}><CheckCheck size={16} /> Chấm điểm{selected.size ? ` (${selected.size})` : ''}</AsyncButton>

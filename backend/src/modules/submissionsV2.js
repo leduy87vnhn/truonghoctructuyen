@@ -306,6 +306,44 @@ r.post('/submissions/:id/ai-grade', requirePerm('grade.update', 'ai.use'), async
 });
 
 // AI chấm tất cả bài đã nộp chưa chấm (chạy nền). Giáo viên theo dõi ở danh sách bài nộp.
+/**
+ * Chốt điểm một bài giao: bài chuyển sang CLOSED, học sinh/phụ huynh không nộp hay nộp lại được nữa,
+ * kể cả khi chưa đến hạn. Giáo viên của lớp hoặc chính người ra đề / người giao bài vẫn chấm,
+ * nộp bài thay học sinh và có thể mở chốt để cho nộp tiếp.
+ */
+async function lockableAssignment(req, id) {
+  const a = (await query(
+    `SELECT a.*, sc.physical_class_id, e.created_by AS exam_author_id
+       FROM assignments a JOIN subject_classes sc ON sc.id = a.subject_class_id
+       LEFT JOIN exams e ON e.id = a.exam_id
+      WHERE a.id = $1 AND a.workspace_id = $2`,
+    [id, req.ws.id],
+  )).rows[0];
+  if (!a) throw notFound('ASSIGNMENT_NOT_FOUND');
+  const author = [a.created_by, a.exam_author_id].includes(req.user.id);
+  if (!author) await getAccessibleClass(req, a.physical_class_id, { manage: true });
+  return a;
+}
+
+async function setGradeLock(req, res, lock) {
+  const a = await lockableAssignment(req, req.params.id);
+  const from = lock ? 'PUBLISHED' : 'CLOSED';
+  if (a.status !== from) throw conflict(lock ? 'ASSIGNMENT_NOT_OPEN' : 'ASSIGNMENT_NOT_LOCKED');
+  const row = await tx(async (c) => {
+    const updated = (await c.query(
+      `UPDATE assignments SET status = $2, row_version = row_version + 1, updated_at = now() WHERE id = $1 AND status = $3 RETURNING id, status, updated_at`,
+      [a.id, lock ? 'CLOSED' : 'PUBLISHED', from],
+    )).rows[0];
+    if (!updated) throw conflict('ASSIGNMENT_STALE');
+    await audit(c, { workspaceId: req.ws.id, userId: req.user.id, action: lock ? 'assignment.grades_lock' : 'assignment.grades_unlock', entity: 'assignment', entityId: a.id });
+    return updated;
+  });
+  res.json(row);
+}
+
+r.post('/assignments/:id/lock-grades', requirePerm('grade.update'), (req, res) => setGradeLock(req, res, true));
+r.post('/assignments/:id/unlock-grades', requirePerm('grade.update'), (req, res) => setGradeLock(req, res, false));
+
 r.post('/assignments/:id/ai-grade-all', requirePerm('grade.update', 'ai.use'), async (req, res) => {
   const a = await ownedAssignment(req, req.params.id, { manage: true });
   const { rows } = await query(`SELECT id FROM submissions WHERE assignment_id = $1 AND status = 'submitted' AND current_revision > 0`, [a.id]);

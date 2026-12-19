@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound } from 'lucide-react';
+import { Bell, BookOpen, Building2, CalendarRange, Cpu, Eye, Gauge, Mail, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
+import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
 import { AsyncButton, Badge, ErrorBox, Field, fmtDate, fmtDateTime, Modal, PageHead, Spinner, StatCard, Tabs, useApi, useErrorText, useToast } from '../../ui.jsx';
 
 function MailPanel({ stats }) {
@@ -487,12 +488,12 @@ function NotificationChannelsPanel({ onDirtyChange }) {
       <SaveAllBar count={changed.length} onSave={saveAll} onReset={() => setDrafts({})} />
       <div className="card table-wrap">
         <table>
-          <thead><tr><th>Loại thông báo</th><th>Người nhận</th><th style={{ textAlign: 'center' }}>Web</th>{head('Email', pv.email)}{head('SMS', pv.sms)}{head('Đẩy trình duyệt', pv.web_push)}</tr></thead>
+          <thead><tr><th style={{ minWidth: 200 }}>Loại thông báo</th><th style={NOWRAP}>Người nhận</th><th style={{ textAlign: 'center' }}>Web</th>{head('Email', pv.email)}{head('SMS', pv.sms)}{head('Đẩy trình duyệt', pv.web_push)}</tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.event_type} style={same(r) ? undefined : DIRTY_ROW}>
                 <td><b>{r.label}</b><div className="xs muted">{r.event_type}</div></td>
-                <td className="small">{r.audience}</td>
+                <td className="small" style={NOWRAP}>{String(r.audience || '').split(',').map((g) => g.trim()).filter(Boolean).map((g, i) => <div key={i}>{g.charAt(0).toUpperCase() + g.slice(1)}</div>)}</td>
                 <td style={{ textAlign: 'center' }}><input type="checkbox" checked disabled style={{ width: 18, height: 18 }} title="Luôn bật" /></td>
                 <Cell r={r} k="email" ready={pv.email} />
                 <Cell r={r} k="sms" ready={pv.sms} />
@@ -505,6 +506,61 @@ function NotificationChannelsPanel({ onDirtyChange }) {
       {changed.length > 0 && <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" onClick={saveAll}><Save size={16} /> Lưu tất cả ({changed.length})</AsyncButton></div>}
     </div>
   );
+}
+
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+const VIDEO_ERRORS = { VIDEO_FILE_NOT_FOUND: 'Không tìm thấy file video này trên server', VIDEO_LINK_INVALID: 'Link phải là địa chỉ https hợp lệ (YouTube, Google Drive, Vimeo hoặc file .mp4)' };
+
+/** Chọn video giới thiệu hiển thị ở trang tổng quan, đăng nhập, đăng ký và trợ lý hướng dẫn. */
+function IntroVideoPanel({ onDirtyChange }) {
+  const data = useApi('/admin/intro-video');
+  const toast = useToast(), errText = useErrorText();
+  const [form, setForm] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const cfg = data.data?.config;
+  useEffect(() => {
+    if (cfg) setForm({ source: cfg.source || 'server', file: cfg.file || data.data.files[0]?.name || '', url: cfg.url || '', title: cfg.title || '' });
+  }, [data.data]);
+  const dirty = !!(form && cfg && (form.source !== (cfg.source || 'server') || (form.source === 'server' && form.file !== (cfg.file || '')) || (form.source === 'link' && form.url !== (cfg.url || '')) || form.title !== (cfg.title || '')));
+  useUnsavedGuard(dirty ? 1 : 0, onDirtyChange);
+  if (data.loading || !form) return data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : <Spinner />;
+  const { files, media_dir: mediaDir, current } = data.data;
+  const save = async () => {
+    try {
+      await api.put('/admin/intro-video', form);
+      toast.success('Đã lưu video giới thiệu.');
+      data.reload();
+      refreshIntroVideo();
+    } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
+  };
+  const option = (value, label, desc) => (
+    <label className={`card-flat row ${form.source === value ? 'selected' : ''}`} style={{ alignItems: 'flex-start', cursor: 'pointer', padding: 12, borderColor: form.source === value ? 'var(--primary)' : undefined }}>
+      <input type="radio" name="intro-source" checked={form.source === value} onChange={() => setForm({ ...form, source: value })} style={{ marginTop: 3 }} />
+      <div><b>{label}</b><div className="xs muted">{desc}</div></div>
+    </label>
+  );
+  return <div className="stack">
+    <div className="card stack">
+      <h3 className="row"><Video size={18} /> Video giới thiệu website</h3>
+      <p className="small muted">Video hiện ở đầu trang <b>Tổng quan</b> (cạnh lời chào), trang <b>đăng nhập</b>, <b>đăng ký</b>, tab <b>Hướng dẫn &amp; tra cứu</b> của Trợ lý AI và trang chủ của học sinh, phụ huynh.</p>
+      <div className="small">Đang hiển thị: {current ? <><Badge tone="green">{current.source === 'server' ? 'Video trên server' : 'Link ngoài'}</Badge> <button className="btn btn-ghost btn-xs" onClick={() => (current.kind === 'external' ? window.open(current.url, '_blank', 'noopener') : setPreview(current))}>Xem thử</button></> : <Badge tone="gray">Không hiển thị</Badge>}</div>
+      <div className="grid-3">
+        {option('server', 'Video trên server', 'Phát trực tiếp từ máy chủ của website.')}
+        {option('link', 'Link do quản trị dán', 'YouTube, Google Drive, Vimeo hoặc link file .mp4.')}
+        {option('off', 'Không hiển thị', 'Ẩn nút xem video ở mọi trang.')}
+      </div>
+      {form.source === 'server' && <Field label="File video trên server">
+        {files.length ? <select className="select" value={form.file} onChange={(e) => setForm({ ...form, file: e.target.value })}>
+          {files.map((f) => <option key={f.name} value={f.name}>{f.name} · {fmtSize(f.size)} · {fmtDateTime(f.modified_at)}</option>)}
+        </select> : <div className="form-error">Chưa có file .mp4/.webm nào trong thư mục video của server.</div>}
+        <div className="xs muted mt-1">Thư mục trên server: <code>{mediaDir}</code>. Chép file .mp4 vào đây (vd. bằng scp) rồi tải lại trang này để chọn.</div>
+      </Field>}
+      {form.source === 'link' && <Field label="Link video (https)"><input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}
+      {form.source !== 'off' && <Field label="Tiêu đề cửa sổ video (không bắt buộc)"><input className="input" maxLength={200} placeholder="Video giới thiệu Teacher Assistant" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" disabled={!dirty || (form.source === 'server' && !form.file) || (form.source === 'link' && !form.url.trim())} onClick={save}><Save size={16} /> Lưu</AsyncButton></div>
+    </div>
+    {preview && <IntroVideoPlayer video={preview} onClose={() => setPreview(null)} />}
+  </div>;
 }
 
 function ScreenVisibilityPanel() {
@@ -580,6 +636,7 @@ export default function AdminSystem() {
         { key: 'sms', label: 'SMS', icon: Smartphone },
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'screens', label: 'Màn hình', icon: Eye },
+        { key: 'intro-video', label: 'Video giới thiệu', icon: Video },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
         { key: 'auth', label: 'Xác thực', icon: Settings2 },
         { key: 'schools', label: 'Duyệt trường', icon: ShieldCheck },
@@ -593,6 +650,7 @@ export default function AdminSystem() {
       {tab === 'sms' && <SmsPanel />}
       {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'screens' && <ScreenVisibilityPanel />}
+      {tab === 'intro-video' && <IntroVideoPanel onDirtyChange={onDirtyChange} />}
       {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'auth' && <AuthPolicyPanel />}
       {tab === 'schools' && <SchoolVerificationPanel />}

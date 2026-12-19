@@ -7,6 +7,7 @@ import {
 import { useAuth } from '../auth.jsx';
 import { ClassChip, Empty, ErrorBox, fmtDateTime, Spinner, StatCard, useApi } from '../ui.jsx';
 import { wsLabel } from '../layout/AppLayout.jsx';
+import IntroVideoButton from '../components/IntroVideo.jsx';
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
@@ -25,10 +26,13 @@ export default function Dashboard() {
 
   return (
     <div className="stack">
-      <div className="hero">
-        <div className="small" style={{ opacity: 0.85 }}>{today}</div>
-        <h1 style={{ fontSize: '1.45rem', marginTop: 4 }}>{t('dashboard.hello', { name: firstName })} 👋</h1>
-        <div className="small mt-1" style={{ opacity: 0.9 }}>{wsLabel(workspace, t)}</div>
+      <div className="hero hero-with-video">
+        <div className="grow">
+          <div className="small" style={{ opacity: 0.85 }}>{today}</div>
+          <h1 style={{ fontSize: '1.45rem', marginTop: 4 }}>{t('dashboard.hello', { name: firstName })} 👋</h1>
+          <div className="small mt-1" style={{ opacity: 0.9 }}>{wsLabel(workspace, t)}</div>
+        </div>
+        <IntroVideoButton variant="hero" sub="2 phút làm quen với Teacher Assistant" />
       </div>
 
       {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : (

@@ -5,6 +5,7 @@ import { api, download } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
 import { useAuth } from '../auth.jsx';
 import SelfGrade from './SelfGrade.jsx';
+import IntroVideoButton from '../components/IntroVideo.jsx';
 
 const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
 
@@ -58,6 +59,7 @@ function GuideChat() {
       {!turns.length && <div className="stack" style={{ textAlign: 'center', padding: '28px 12px' }}>
         <Sparkles size={36} style={{ margin: '0 auto' }} /><b>Tôi có thể hướng dẫn sử dụng, tra cứu tài liệu và trả lời các câu hỏi khác</b>
         <div className="muted small">Câu hỏi về cách dùng website được trả lời theo tài liệu hướng dẫn, kèm nguồn tham khảo.</div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}><IntroVideoButton variant="card" label="Xem video giới thiệu" sub="Tổng quan các tính năng chính trong 2 phút" /></div>
         <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>{SUGGESTIONS.map((item) => <button key={item} className="btn btn-soft btn-sm" disabled={!sessionId || loading} onClick={(e) => send(e, item)}>{item}</button>)}</div>
       </div>}
       {turns.map((turn) => <div className="stack-sm" key={turn.id}>

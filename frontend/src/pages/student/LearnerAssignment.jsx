@@ -169,7 +169,7 @@ export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitEx
         </div>
       )}
 
-      {graded && !allowResubmit ? null : blocked ? <div className="form-error">Đã quá hạn và bài không cho phép nộp muộn.</div> : !canSubmit ? (
+      {a.status === 'CLOSED' ? <div className="form-error">Giáo viên đã chốt điểm bài này nên không thể nộp bài nữa.</div> : graded && !allowResubmit ? null : blocked ? <div className="form-error">Đã quá hạn và bài không cho phép nộp muộn.</div> : !canSubmit ? (
         <div className="form-error">Bạn chưa được giáo viên cấp quyền nộp bài thay con.</div>
       ) : (
         <div className="sticky-bottom stack-sm">

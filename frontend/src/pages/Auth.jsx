@@ -7,6 +7,7 @@ import { api } from '../api.js';
 import { LANGUAGES } from '../i18n/index.js';
 import { Field, Spinner, useErrorText, useToast } from '../ui.jsx';
 import SiteFooter from '../components/SiteFooter.jsx';
+import IntroVideoButton from '../components/IntroVideo.jsx';
 
 export function LangSwitch() {
   const { i18n } = useTranslation();
@@ -33,6 +34,7 @@ function AuthShell({ title, sub, children, footer }) {
         </div>
         <div className="card stack" style={{ padding: 22 }}>{children}</div>
         {footer && <div className="center small">{footer}</div>}
+        <IntroVideoButton variant="card" label="Xem video giới thiệu website" sub="2 phút để biết Teacher Assistant giúp gì cho thầy cô và phụ huynh" />
         <LangSwitch />
       </div>
       <SiteFooter floating />
