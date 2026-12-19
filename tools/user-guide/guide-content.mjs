@@ -335,9 +335,9 @@ export const SECTIONS = [
 
   // ---------- Quản trị ----------
   { slug: 'guide-admin', role: 'ALL', route: '/admin/system', group: 'Quản trị hệ thống', title: 'Dành cho quản trị hệ thống', shot: 'admin-system',
-    keywords: ['quản trị', 'admin', 'hệ thống', 'người dùng', 'kênh thông báo', 'định tuyến ai', 'năm học', 'cấu hình video'],
+    keywords: ['quản trị', 'admin', 'hệ thống', 'người dùng', 'kênh thông báo', 'định tuyến ai', 'năm học', 'cấu hình video', 'lỗi tạo đề'],
     bullets: [
-      'Người dùng: tìm, lọc theo loại tài khoản/gói, khóa/mở khóa, đặt gói VIP. Kho đề hệ thống: xem mọi đề của giáo viên và phụ huynh.',
+      'Người dùng: tìm, lọc theo loại tài khoản/gói, khóa/mở khóa, đặt gói VIP. Kho đề hệ thống: xem mọi đề của giáo viên và phụ huynh. Lỗi tạo đề: xem từng lần tạo đề bị lỗi (người tạo, khối, môn, loại đề, lỗi máy chủ), tải file ma trận Excel và chuyển trạng thái Mới / Đang xử lý / Đã xử lý / Bỏ qua.',
       'Hệ thống có các tab Email, SMS, Kênh thông báo, Màn hình, Video giới thiệu, Hạn mức, Xác thực, Duyệt trường, Tài liệu AI, Định tuyến AI, Năm học, Tổ chức, Nhật ký. Hàng tab cuộn ngang bằng lăn chuột, giữ chuột kéo hoặc nút mũi tên.',
       'Tab Video giới thiệu: chọn video đặt trên server, dán link ngoài (YouTube, Google Drive, Vimeo, file .mp4) hoặc tắt hiển thị.',
       'Năm học và học kỳ chỉ quản trị viên tạo. Kênh gửi từng loại thông báo (web, email, SMS, đẩy trình duyệt) do quản trị viên chọn, mặc định chỉ trên web.',
