@@ -415,6 +415,7 @@ export default function ChatPage() {
   const toast = useToast(), errText = useErrorText();
   const [params, setParams] = useSearchParams();
   const [rooms, setRooms] = useState(null);
+  const [roomsError, setRoomsError] = useState(null);
   const [selected, setSelected] = useState(params.get('room'));
   const [sideTab, setSideTab] = useState(params.get('tab') === 'friends' ? 'friends' : 'rooms');
   const [friendRequests, setFriendRequests] = useState(0);
@@ -428,11 +429,17 @@ export default function ChatPage() {
   selectedRef.current = selected;
 
   const loadRooms = useCallback(async () => {
+    setRoomsError(null);
     try {
       const data = await api.get('/chat/rooms');
       setRooms(data);
       return data;
-    } catch (e) { toast.error(errText(e)); return []; }
+    } catch (e) {
+      setRooms([]);
+      setRoomsError(e);
+      toast.error(errText(e));
+      return [];
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -539,6 +546,7 @@ export default function ChatPage() {
       {sideTab === 'friends' ? <div className="zc-friends"><FriendsPanel onOpenDm={openDm} onCountChange={setFriendRequests} /></div> : (
         <div className="zc-list">
           {rooms === null ? <div className="zc-center"><Spinner /></div>
+            : roomsError ? <div className="zc-center muted small"><div>Không thể tải danh sách hội thoại.</div><button type="button" className="btn btn-soft btn-sm" onClick={() => { setRooms(null); loadRooms(); }}>Thử lại</button></div>
             : !shown.length ? <div className="zc-center muted small">{q ? 'Không tìm thấy hội thoại' : 'Chưa có hội thoại nào'}</div>
               : shown.map((r) => {
                 const unread = r.unread_count > 0 && r.id !== selected;
