@@ -66,3 +66,6 @@ tools/e2e/last-run.json
 # ---------- Model AI chạy cục bộ (tải bằng npm run models:download) ----------
 backend/models/
 backend/matrix-files/
+
+# Dữ liệu cào đề (scripts/scrape) — chỉ là cache, tạo lại được bằng npm run scrape:tnr
+backend/scripts/scrape/cache/

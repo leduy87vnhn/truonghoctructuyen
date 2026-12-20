@@ -15,7 +15,10 @@
     "test": "node --test",
     "db:export-sql": "node src/db/export-sql.js",
     "models:download": "node scripts/download-models.mjs",
-    "guide:sync": "node scripts/sync-user-guide.mjs"
+    "guide:sync": "node scripts/sync-user-guide.mjs",
+    "scrape:tnr": "node scripts/scrape/tnr-crawl.mjs",
+    "derive:answers": "node scripts/scrape/derive-answers.mjs",
+    "import:tnr": "node scripts/scrape/tnr-import.mjs"
   },
   "engines": {
     "node": ">=20"
