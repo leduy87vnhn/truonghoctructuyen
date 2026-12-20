@@ -42,6 +42,7 @@ import selfGradeRoutes from './modules/selfGrade.js';
 import classJoinRoutes from './modules/classJoin.js';
 import selfStudyRoutes from './modules/selfStudy.js';
 import publicAssignmentRoutes from './modules/publicAssignments.js';
+import knowledgeSummaryRoutes from './modules/knowledgeSummaries.js';
 import { introVideoAdminRouter, mediaStatic, siteRouter } from './modules/siteMedia.js';
 import { examErrorsAdminRouter } from './modules/examGenErrors.js';
 
@@ -112,6 +113,7 @@ export function createApp() {
   app.use('/api/web-assistant', authRequired, webAssistantRoutes);
   app.use('/api/self-grade', authRequired, selfGradeRoutes);
   app.use('/api/self-study', authRequired, selfStudyRoutes);
+  app.use('/api/knowledge-summaries', authRequired, knowledgeSummaryRoutes);
   app.use('/api/knowledge', authRequired, knowledgeRoutes);
   app.use('/api/chat', authRequired, chatRoutes);
   app.use('/api/dashboard', ws, dashboardRouter);

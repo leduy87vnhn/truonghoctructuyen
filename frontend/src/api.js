@@ -66,6 +66,11 @@ api.put = (p, body) => api(p, { method: 'PUT', body });
 api.patch = (p, body) => api(p, { method: 'PATCH', body });
 api.del = (p) => api(p, { method: 'DELETE' });
 api.upload = (p, form) => api(p, { method: 'POST', form });
+// Gửi bản nháp khi tab/app chuyển nền hoặc đóng. keepalive cho phép trình duyệt
+// hoàn tất request nhỏ ngay cả khi trang đang bị unload.
+api.keepalivePut = (p, body) => fetch(BASE + p, {
+  method: 'PUT', headers: headers({ 'Content-Type': 'application/json' }), body: JSON.stringify(body), keepalive: true,
+}).catch(() => null);
 
 /** Tải file (Excel...) có kèm header xác thực. Trả về headers của phản hồi. */
 export async function download(path, filename) {

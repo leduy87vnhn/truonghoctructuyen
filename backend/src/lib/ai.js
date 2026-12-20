@@ -441,6 +441,22 @@ Always answer in ${langName(locale)}. Return JSON: {"answer":"<markdown>"}`;
   return String(data.answer || '');
 }
 
+/** Tạo bản tổng hợp kiến thức cốt lõi theo khối và môn; kết quả được cache trong DB. */
+export async function curriculumKnowledgeSummary({ gradeLevel, subject, route }) {
+  const data = await chatJson([
+    { role: 'system', content: `Bạn là chuyên gia chương trình giáo dục phổ thông Việt Nam. Hãy tổng hợp kiến thức cốt lõi môn ${subject}, lớp ${gradeLevel}, bám Chương trình GDPT 2018 và phần giao nhau giữa các bộ sách giáo khoa đang sử dụng. Không khẳng định tên bài hay thứ tự chương nếu có thể khác giữa các bộ sách. Viết chính xác, dễ ôn tập, phù hợp lứa tuổi. Không bịa số liệu, trích dẫn hay quy định. Trả JSON duy nhất theo mẫu: {"overview":"...","topics":[{"title":"...","knowledge":["..."],"skills":["..."],"remember":["..."]}],"connections":["..."],"studyAdvice":["..."]}. Bao quát toàn bộ các mạch nội dung chính trong năm học; 6-14 chủ đề, mỗi danh sách ngắn gọn.` },
+    { role: 'user', content: `Tạo bản Tổng Hợp Kiến Thức môn ${subject}, khối ${gradeLevel}.` },
+  ], { temperature: 0.2, category: 'CURRICULUM_SUMMARY', route });
+  const list = (v, max = 20) => (Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean).slice(0, max) : []);
+  return {
+    overview: String(data.overview || '').trim(),
+    topics: (Array.isArray(data.topics) ? data.topics : []).slice(0, 16).map((x) => ({
+      title: String(x?.title || '').trim(), knowledge: list(x?.knowledge), skills: list(x?.skills), remember: list(x?.remember),
+    })).filter((x) => x.title),
+    connections: list(data.connections, 12), studyAdvice: list(data.studyAdvice, 12),
+  };
+}
+
 /**
  * Sinh đáp án + hướng dẫn chấm cho đề (mục "HƯỚNG DẪN CHẤM VÀ ĐÁP ÁN").
  * - Câu khách quan thiếu đáp án: trả về đáp án ngắn ("C", "Đúng", "7,5").

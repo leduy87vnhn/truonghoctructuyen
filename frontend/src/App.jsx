@@ -46,6 +46,7 @@ import AdminExamErrors from './pages/admin/AdminExamErrors.jsx';
 import JoinClass from './pages/JoinClass.jsx';
 import SelfStudy from './pages/SelfStudy.jsx';
 import PublicAssignment from './pages/PublicAssignment.jsx';
+import KnowledgeSummary from './pages/KnowledgeSummary.jsx';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -107,6 +108,7 @@ export default function App() {
         <Route path="/join-class/:code" element={<JoinClass />} />
         <Route element={<AppLayout student />}>
           <Route path="/self-study" element={<SelfStudy />} />
+          <Route path="/knowledge-summary" element={<KnowledgeSummary />} />
           <Route path="/s" element={isParent ? <ParentHome /> : <StudentHome />} />
           <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
           <Route path="/s/grades" element={isParent ? <ParentGrades /> : <StudentGrades />} />
@@ -142,6 +144,7 @@ export default function App() {
       <Route path="/register" element={<Navigate to={home} replace />} />
       <Route element={<AppLayout />}>
         <Route path="/self-study" element={<SelfStudy />} />
+        <Route path="/knowledge-summary" element={<KnowledgeSummary />} />
         <Route path="/invite/:token" element={<Invite />} />
         <Route path="/workspaces" element={<Workspaces />} />
         <Route path="/settings" element={<Settings />} />

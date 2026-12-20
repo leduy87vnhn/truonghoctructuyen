@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  AlertTriangle, Bell, BookOpen, BookOpenCheck, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
+  AlertTriangle, Bell, BookMarked, BookOpen, BookOpenCheck, Building2, CalendarDays, ChartColumn, Check, ChevronDown, ClipboardCheck, ClipboardList, Grid2x2, Home, Library, LogOut, MessageCircle, Plus, Settings as SettingsIcon, ShieldCheck,
   Sparkles, Star, User, Users, UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
@@ -192,6 +192,7 @@ function TeacherSidebar() {
               <Sub to="/assignments" label={t('nav.assigned')} />
               <Sub to="/grading" label={t('nav.toGrade')} />
               <Sub to="/self-study" label="Tự Ôn Tập" />
+              <Sub to="/knowledge-summary" label="Tổng Hợp Kiến Thức" />
             </div>
           </div>
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
@@ -212,6 +213,7 @@ function TeacherSidebar() {
       )}
       <div style={{ marginTop: 'auto' }}>
         {!workspace && <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />}
+        {!workspace && <L to="/knowledge-summary" icon={BookMarked} label="Tổng Hợp Kiến Thức" />}
         <L to="/workspaces" icon={Library} label={t('nav.workspaces')} />
         <PlanLink />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
@@ -236,6 +238,7 @@ function StudentSidebar() {
       <L to="/s/classes" icon={Users} label={t('student.nav.classes')} />
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />
+      <L to="/knowledge-summary" icon={BookMarked} label="Tổng Hợp Kiến Thức" />
       <L to="/ai" icon={Sparkles} label="Trợ lý" />
       <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
       {isParent && workspace && can('exam.manage') && (
@@ -293,7 +296,7 @@ export default function AppLayout({ student }) {
         { to: '/assignments', icon: ClipboardList, label: t('nav.exercisesShort'), match: starts('/exams', '/questions', '/assignments', '/self-study') },
         { to: '/grading', icon: ClipboardCheck, label: t('nav.grading') },
         { to: '/chat', icon: MessageCircle, label: 'Chat' },
-        { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin') },
+        { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin', '/knowledge-summary') },
       ]
     : [
         ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }, { to: '/admin/exams', icon: ClipboardList, label: 'Kho đề hệ thống' }, { to: '/admin/exam-errors', icon: AlertTriangle, label: 'Lỗi tạo đề' }] : []),
@@ -301,7 +304,7 @@ export default function AppLayout({ student }) {
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];
   const studentItems = [
-    { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments','/self-study') },
+    { to: '/s', end: true, icon: ClipboardList, label: isParent ? t('parent.nav.children') : t('student.nav.assignments'), match: starts('/s/assignments','/self-study','/knowledge-summary') },
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
     ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams', '/questions') }] : []),
