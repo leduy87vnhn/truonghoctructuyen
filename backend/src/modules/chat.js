@@ -7,6 +7,13 @@ import { config } from '../config.js';
 import { broadcastToRoom, revokeSubscription } from '../lib/chatWs.js';
 import { checkLookupRate, findAccountByContact } from '../lib/guardians.js';
 import { createNotification } from '../lib/notifyChannels.js';
+import crypto from 'node:crypto';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import multer from 'multer';
+import sharp from 'sharp';
+import { audit } from '../lib/util.js';
+import { CHAT_LIMITS, CHAT_UPLOAD_DIR, deleteChatFiles, getChatSettings, saveChatSettings } from '../lib/chatSettings.js';
 
 const r = Router();
 
@@ -88,12 +95,9 @@ async function isBlocked(a, b) {
 }
 
 // ── GET /api/chat/rooms ───────────────────────────────────────────────────────
+// unread_count: số tin CHƯA XEM của người khác kể từ lần xem trước (tối đa 100 để không quét cả phòng lớn).
 r.get('/rooms', async (req, res) => {
   await ensureCommunityMember(req.user.id, req.user.accountType);
-  const cursor = req.query.cursor ? new Date(req.query.cursor) : null;
-  const params = [req.user.id];
-  let cursorClause = '';
-  if (cursor) { params.push(cursor); cursorClause = `AND cr.created_at < $${params.length}`; }
   const { rows } = await query(
     `SELECT cr.id, cr.kind, cr.scope_id, cr.status, cr.community_code,
             CASE
@@ -103,37 +107,75 @@ r.get('/rooms', async (req, res) => {
               WHEN cr.kind='COMMUNITY' AND cr.community_code='PARENTS' THEN 'Cộng Đồng Phụ Huynh'
               WHEN cr.kind='COMMUNITY' AND cr.community_code='STUDENTS' THEN 'Nhóm Bạn Cùng Tiến'
               WHEN cr.kind='COMMUNITY' THEN 'Cộng đồng giáo viên & phụ huynh'
-              WHEN cr.kind='DM' THEN (SELECT ou.full_name FROM chat_dm_pairs dp JOIN users ou ON ou.id = CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END WHERE dp.room_id=cr.id)
-              ELSE NULL
+              WHEN cr.kind='DM' THEN peer.full_name
             END AS display_name,
-            CASE WHEN cr.kind='DM' THEN (SELECT CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END FROM chat_dm_pairs dp WHERE dp.room_id=cr.id) END AS peer_id,
+            peer.id AS peer_id,
+            CASE WHEN peer.avatar_path IS NOT NULL THEN '/uploads/' || peer.avatar_path END AS avatar_url,
             cm.last_read_seq, cm.muted_until, cm.role,
-            (SELECT COUNT(*)::int FROM chat_messages m
-             WHERE m.room_id=cr.id AND m.seq > cm.last_read_seq AND m.status='VISIBLE') AS unread_count,
-            (SELECT MAX(seq) FROM chat_messages WHERE room_id=cr.id AND status='VISIBLE') AS last_seq
-     FROM chat_members cm
-     JOIN chat_rooms cr ON cr.id=cm.room_id
-     LEFT JOIN classes cls ON cr.kind='CLASS' AND cls.id=cr.scope_id
-     LEFT JOIN schools sch ON cr.kind='SCHOOL' AND sch.id=cr.scope_id
-     WHERE cm.account_id=$1 AND cm.left_at IS NULL ${cursorClause}
-     ORDER BY (cr.kind='COMMUNITY') DESC, last_seq DESC NULLS LAST, cr.created_at DESC
-     LIMIT 50`,
-    params,
+            (SELECT count(*)::int FROM (
+               SELECT 1 FROM chat_messages m
+                WHERE m.room_id=cr.id AND m.seq > cm.last_read_seq AND m.seq >= cm.joined_seq
+                  AND m.sender_id<>$1 AND m.status='VISIBLE' LIMIT 100) x) AS unread_count,
+            lm.seq AS last_seq, lm.kind AS last_kind, left(lm.body_text, 120) AS last_text, lm.created_at AS last_at,
+            lm.sender_id AS last_sender_id, lu.full_name AS last_sender_name
+       FROM chat_members cm
+       JOIN chat_rooms cr ON cr.id=cm.room_id
+       LEFT JOIN classes cls ON cr.kind='CLASS' AND cls.id=cr.scope_id
+       LEFT JOIN schools sch ON cr.kind='SCHOOL' AND sch.id=cr.scope_id
+       LEFT JOIN LATERAL (
+         SELECT u.id, u.full_name, u.avatar_path FROM chat_dm_pairs dp
+           JOIN users u ON u.id = CASE WHEN dp.account_low=$1 THEN dp.account_high ELSE dp.account_low END
+          WHERE cr.kind='DM' AND dp.room_id=cr.id) peer ON true
+       LEFT JOIN LATERAL (
+         SELECT m.seq, m.kind, m.body_text, m.created_at, m.sender_id FROM chat_messages m
+          WHERE m.room_id=cr.id AND m.status='VISIBLE' AND m.seq >= cm.joined_seq
+          ORDER BY m.seq DESC LIMIT 1) lm ON true
+       LEFT JOIN users lu ON lu.id=lm.sender_id
+      WHERE cm.account_id=$1 AND cm.left_at IS NULL
+      ORDER BY COALESCE(lm.created_at, cr.created_at) DESC
+      LIMIT 200`,
+    [req.user.id],
   );
   res.json(rows);
 });
 
+/** Cấu hình chat cho giao diện: có cho gửi ảnh / video không và dung lượng tối đa. */
+r.get('/settings', async (_req, res) => {
+  const s = await getChatSettings();
+  res.json({ imageEnabled: s.imageEnabled, videoEnabled: s.videoEnabled, maxImageMb: s.maxImageMb, maxVideoMb: s.maxVideoMb, retentionDays: s.retentionDays, pageSize: PAGE_SIZE });
+});
+
+/** Thành viên phòng — dùng cho gợi ý khi gõ @. Phòng cộng đồng rất đông nên luôn tìm theo tên, tối đa 20. */
+r.get('/rooms/:id/members', async (req, res) => {
+  await requireMember(req.params.id, req.user.id);
+  const q = String(req.query.q || '').trim().slice(0, 60);
+  const { rows } = await query(
+    `SELECT u.id, u.full_name, u.account_type, CASE WHEN u.avatar_path IS NOT NULL THEN '/uploads/' || u.avatar_path END AS avatar_url,
+            count(*) OVER()::int AS total
+       FROM chat_members cm JOIN users u ON u.id=cm.account_id AND u.status='active'
+      WHERE cm.room_id=$1 AND cm.left_at IS NULL AND u.id<>$2 AND ($3='' OR u.full_name ILIKE '%'||$3||'%')
+      ORDER BY u.full_name LIMIT 20`,
+    [req.params.id, req.user.id, q],
+  );
+  const memberCount = Number((await query(`SELECT count(*)::int AS n FROM chat_members WHERE room_id=$1 AND left_at IS NULL`, [req.params.id])).rows[0].n);
+  res.json({ items: rows.map(({ total, ...x }) => x), member_count: memberCount });
+});
+
 // ── GET /api/chat/rooms/:id/messages ─────────────────────────────────────────
+// Mở phòng: 100 tin gần nhất. Kéo lên: ?before_seq=<seq tin cũ nhất đang có> để lấy trang trước (tối đa 100).
+const PAGE_SIZE = 100;
+const MESSAGE_COLUMNS = `m.id, m.room_id, m.seq, m.sender_id, m.client_msg_id, m.body_text, m.kind, m.attachment, m.mentions,
+            m.status, m.created_at, m.deleted_at, u.full_name AS sender_name,
+            CASE WHEN u.avatar_path IS NOT NULL THEN '/uploads/' || u.avatar_path END AS sender_avatar_url`;
 r.get('/rooms/:id/messages', async (req, res) => {
   const member = await requireMember(req.params.id, req.user.id);
   const before = req.query.before_seq !== undefined ? parseInt(req.query.before_seq, 10) : null;
-  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+  const limit = Math.min(Math.max(Number(req.query.limit) || PAGE_SIZE, 1), PAGE_SIZE);
   const params = [req.params.id, limit, member.joined_seq];
   let beforeClause = '';
-  if (before !== null) { params.push(before); beforeClause = `AND m.seq < $${params.length}`; }
+  if (Number.isFinite(before)) { params.push(before); beforeClause = `AND m.seq < $${params.length}`; }
   const { rows } = await query(
-    `SELECT m.id, m.seq, m.sender_id, m.body_text, m.status, m.created_at, m.deleted_at,
-            u.full_name AS sender_name
+    `SELECT ${MESSAGE_COLUMNS}
      FROM chat_messages m JOIN users u ON u.id=m.sender_id
      WHERE m.room_id=$1 AND m.seq >= $3 ${beforeClause} AND m.status != 'DELETED'
      ORDER BY m.seq DESC
@@ -143,44 +185,26 @@ r.get('/rooms/:id/messages', async (req, res) => {
   res.json(rows);
 });
 
-// ── POST /api/chat/rooms/:id/messages ─────────────────────────────────────────
-r.post('/rooms/:id/messages', async (req, res) => {
-  checkRate(req.user.id);
-  const room = await requireRoomActive(req.params.id);
-  if (room.status === 'LOCKED') throw forbidden('CHAT_ROOM_LOCKED');
-  await requireMember(req.params.id, req.user.id);
-  const d = validate(
-    z.object({
-      client_msg_id: z.string().trim().min(1).max(128),
-      text: z.string().trim().min(1).max(config.chat.maxMessageLen),
-    }),
-    req.body,
-  );
-
-  // Check block (for DM rooms)
-  if (room.kind === 'DM') {
-    const pair = (await query(`SELECT account_low, account_high FROM chat_dm_pairs WHERE room_id=$1`, [room.id])).rows[0];
-    if (pair) {
-      const other = pair.account_low === req.user.id ? pair.account_high : pair.account_low;
-      const blocks = (await query(
-        `SELECT blocker_id, blocked_id FROM chat_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`,
-        [req.user.id, other],
-      )).rows;
-      if (blocks.length) throw forbidden('CHAT_BLOCKED');
-    }
-  }
-
-  // Sanitize: reject multipart, base64 images, HTML
-  if (/<[a-z][\s\S]*>/i.test(d.text)) throw badRequest('CHAT_NO_HTML', 'HTML is not allowed in messages');
-
-  // Idempotency: return existing message if same client_msg_id
+/**
+ * Tạo tin nhắn (chữ / ảnh / video), phát qua WebSocket và báo cho người được @.
+ * Dùng chung cho POST /messages và POST /media.
+ */
+async function createMessage(req, room, { clientMsgId, text, kind = 'TEXT', attachment = null, mentionIds = [] }) {
+  // Idempotency: gửi lại cùng client_msg_id thì trả tin cũ
   const existing = (await query(
-    `SELECT m.*, u.full_name AS sender_name
-     FROM chat_messages m JOIN users u ON u.id=m.sender_id
-     WHERE m.room_id=$1 AND m.sender_id=$2 AND m.client_msg_id=$3`,
-    [room.id, req.user.id, d.client_msg_id],
+    `SELECT ${MESSAGE_COLUMNS} FROM chat_messages m JOIN users u ON u.id=m.sender_id
+      WHERE m.room_id=$1 AND m.sender_id=$2 AND m.client_msg_id=$3`,
+    [room.id, req.user.id, clientMsgId],
   )).rows[0];
-  if (existing) return res.json(existing);
+  if (existing) return { msg: existing, created: false };
+
+  // Chỉ @ được thành viên đang ở trong phòng; tên lấy từ CSDL (không tin tên client gửi)
+  const ids = [...new Set(mentionIds)].filter((x) => x !== req.user.id).slice(0, 20);
+  const mentions = ids.length ? (await query(
+    `SELECT u.id, u.full_name AS name FROM chat_members cm JOIN users u ON u.id=cm.account_id
+      WHERE cm.room_id=$1 AND cm.left_at IS NULL AND u.id = ANY($2::uuid[])`,
+    [room.id, ids],
+  )).rows : [];
 
   const msg = await tx(async (c) => {
     await c.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, [req.user.id]);
@@ -189,44 +213,147 @@ r.post('/rooms/:id/messages', async (req, res) => {
       [req.user.id],
     )).rows[0].count);
     if (sent >= 100) throw new HttpError(429, 'CHAT_HOURLY_LIMIT', 'Bạn chỉ được gửi tối đa 100 tin nhắn trong 1 giờ trên tất cả các kênh.');
-    // Allocate seq atomically
-    const { rows: seqRows } = await c.query(
-      `UPDATE chat_rooms SET next_seq=next_seq+1 WHERE id=$1 RETURNING next_seq-1 AS seq`,
-      [room.id],
-    );
-    const seq = seqRows[0].seq;
+    const seq = (await c.query(`UPDATE chat_rooms SET next_seq=next_seq+1 WHERE id=$1 RETURNING next_seq-1 AS seq`, [room.id])).rows[0].seq;
     const { rows } = await c.query(
-      `INSERT INTO chat_messages(room_id, seq, sender_id, client_msg_id, body_text)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [room.id, seq, req.user.id, d.client_msg_id, d.text],
+      `INSERT INTO chat_messages(room_id, seq, sender_id, client_msg_id, body_text, kind, attachment, mentions)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [room.id, seq, req.user.id, clientMsgId, text, kind, attachment ? JSON.stringify(attachment) : null, JSON.stringify(mentions)],
     );
-    return rows[0];
+    // Người gửi đã "xem" tin của chính mình
+    await c.query(`UPDATE chat_members SET last_read_seq=GREATEST(last_read_seq,$3) WHERE room_id=$1 AND account_id=$2`, [room.id, req.user.id, seq]);
+    return (await c.query(`SELECT ${MESSAGE_COLUMNS} FROM chat_messages m JOIN users u ON u.id=m.sender_id WHERE m.id=$1`, [rows[0].id])).rows[0];
   });
 
-  const sender = (await query(`SELECT full_name FROM users WHERE id=$1`, [msg.sender_id])).rows[0];
-  const normalizedMsg = { ...msg, sender_name: sender?.full_name || '' };
-  const event = {
-    type: 'message.created',
-    id: msg.id,
-    event_id: msg.id,
-    room_id: room.id,
-    seq: msg.seq,
-    sender_id: msg.sender_id,
-    sender_name: normalizedMsg.sender_name,
-    body_text: msg.body_text,
-    status: msg.status,
-    created_at: msg.created_at,
-  };
-  broadcastToRoom(room.id, event);
-  res.status(201).json(normalizedMsg);
+  broadcastToRoom(room.id, { type: 'message.created', event_id: msg.id, ...msg });
+  // Báo người được @ (thông báo trên web; email/SMS theo cấu hình kênh của quản trị)
+  if (mentions.length) {
+    const roomName = await roomDisplayName(room);
+    const preview = kind === 'IMAGE' ? '[Ảnh]' : kind === 'VIDEO' ? '[Video]' : text.slice(0, 140);
+    for (const m of mentions) {
+      if (await isBlocked(req.user.id, m.id)) continue;
+      await createNotification(null, {
+        userId: m.id, type: 'chat_mention', category: 'SYSTEM', link: `/chat?room=${room.id}`,
+        title: `${msg.sender_name} đã nhắc đến bạn${roomName ? ` trong ${roomName}` : ''}`, body: preview,
+      }).catch((e) => console.error('[chat mention]', e.message));
+    }
+  }
+  return { msg, created: true };
+}
+
+async function roomDisplayName(room) {
+  if (room.kind === 'CLASS') return (await query(`SELECT name FROM classes WHERE id=$1`, [room.scope_id])).rows[0]?.name || 'lớp học';
+  if (room.kind === 'SCHOOL') return (await query(`SELECT name FROM schools WHERE id=$1`, [room.scope_id])).rows[0]?.name || 'trường';
+  if (room.kind === 'COMMUNITY') return { TEACHERS: 'Cộng Đồng Giáo Viên', PARENTS: 'Cộng Đồng Phụ Huynh', STUDENTS: 'Nhóm Bạn Cùng Tiến' }[room.community_code] || 'cộng đồng';
+  return '';
+}
+
+/** Kiểm tra quyền gửi vào phòng (phòng hoạt động, là thành viên, không bị chặn trong tin riêng). */
+async function prepareSend(req) {
+  checkRate(req.user.id);
+  const room = await requireRoomActive(req.params.id);
+  if (room.status === 'LOCKED') throw forbidden('CHAT_ROOM_LOCKED');
+  await requireMember(req.params.id, req.user.id);
+  if (room.kind === 'DM') {
+    const p = (await query(`SELECT account_low, account_high FROM chat_dm_pairs WHERE room_id=$1`, [room.id])).rows[0];
+    if (p && await isBlocked(req.user.id, p.account_low === req.user.id ? p.account_high : p.account_low)) throw forbidden('CHAT_BLOCKED');
+  }
+  return room;
+}
+
+const mentionList = z.array(z.string().uuid()).max(20).default([]);
+
+// ── POST /api/chat/rooms/:id/messages ─────────────────────────────────────────
+r.post('/rooms/:id/messages', async (req, res) => {
+  const room = await prepareSend(req);
+  const d = validate(z.object({
+    client_msg_id: z.string().trim().min(1).max(128),
+    text: z.string().trim().min(1).max(config.chat.maxMessageLen),
+    mentions: mentionList,
+  }), req.body);
+  if (/<[a-z][\s\S]*>/i.test(d.text)) throw badRequest('CHAT_NO_HTML', 'HTML is not allowed in messages');
+  const { msg, created } = await createMessage(req, room, { clientMsgId: d.client_msg_id, text: d.text, mentionIds: d.mentions });
+  res.status(created ? 201 : 200).json(msg);
+});
+
+// ── POST /api/chat/rooms/:id/media — gửi ảnh / video (kèm chú thích) ──────────
+const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
+const VIDEO_MIME = ['video/mp4', 'video/webm', 'video/quicktime'];
+const chatUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, CHAT_UPLOAD_DIR),
+    filename: (_req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${path.extname(file.originalname || '').toLowerCase().replace(/[^.\w]/g, '').slice(0, 6)}`),
+  }),
+  limits: { fileSize: CHAT_LIMITS.maxVideoMb * 1048576, files: 1 },
+  fileFilter: (_req, file, cb) => (IMAGE_MIME.includes(file.mimetype) || VIDEO_MIME.includes(file.mimetype)
+    ? cb(null, true) : cb(badRequest('CHAT_FILE_TYPE', 'Chỉ gửi được ảnh (JPG, PNG, WEBP, GIF, HEIC) hoặc video (MP4, WEBM, MOV)'))),
+});
+r.post('/rooms/:id/media', (req, res, next) => chatUpload.single('file')(req, res, (err) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') return next(badRequest('CHAT_FILE_TOO_LARGE', 'File quá lớn'));
+  return next(err);
+}), async (req, res) => {
+  const file = req.file;
+  if (!file) throw badRequest('CHAT_FILE_REQUIRED', 'Chưa chọn ảnh hoặc video');
+  const toDelete = [file.filename];
+  try {
+    const room = await prepareSend(req);
+    const s = await getChatSettings();
+    const isImage = IMAGE_MIME.includes(file.mimetype);
+    if (isImage && !s.imageEnabled) throw forbidden('CHAT_IMAGE_DISABLED', 'Quản trị viên chưa cho phép gửi ảnh');
+    if (!isImage && !s.videoEnabled) throw forbidden('CHAT_VIDEO_DISABLED', 'Quản trị viên chưa cho phép gửi video');
+    const maxMb = isImage ? s.maxImageMb : s.maxVideoMb;
+    if (file.size > maxMb * 1048576) throw badRequest('CHAT_FILE_TOO_LARGE', `File vượt quá ${maxMb} MB`);
+    const d = validate(z.object({
+      client_msg_id: z.string().trim().min(1).max(128),
+      text: z.string().trim().max(config.chat.maxMessageLen).default(''),
+      mentions: z.preprocess((v) => { try { return typeof v === 'string' ? JSON.parse(v || '[]') : v; } catch { return []; } }, mentionList),
+    }), req.body);
+    if (/<[a-z][\s\S]*>/i.test(d.text)) throw badRequest('CHAT_NO_HTML', 'HTML is not allowed in messages');
+
+    let attachment;
+    if (isImage) {
+      // Nén ảnh: xoay đúng chiều, tối đa 1600px, WEBP — giảm dung lượng lưu trữ / băng thông. GIF giữ nguyên (ảnh động).
+      if (file.mimetype === 'image/gif') {
+        const meta = await sharp(file.path, { animated: true }).metadata().catch(() => ({}));
+        attachment = { path: file.filename, mime: 'image/gif', size: file.size, width: meta.width || null, height: meta.pageHeight || meta.height || null };
+      } else {
+        const out = `${path.basename(file.filename, path.extname(file.filename))}.webp`;
+        let info;
+        try {
+          info = await sharp(file.path).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80 }).toFile(path.join(CHAT_UPLOAD_DIR, out));
+        } catch {
+          throw badRequest('CHAT_IMAGE_UNREADABLE', 'Không đọc được ảnh này, hãy chọn ảnh JPG hoặc PNG');
+        }
+        toDelete.push(out);
+        await fsp.unlink(file.path).catch(() => {});
+        toDelete.shift();
+        attachment = { path: out, mime: 'image/webp', size: info.size, width: info.width, height: info.height };
+      }
+    } else {
+      attachment = { path: file.filename, mime: file.mimetype, size: file.size };
+    }
+    attachment.url = `/uploads/chat/${attachment.path}`;
+    attachment.name = String(Buffer.from(file.originalname || '', 'latin1').toString('utf8')).slice(0, 120);
+
+    const { msg, created } = await createMessage(req, room, {
+      clientMsgId: d.client_msg_id, text: d.text, kind: isImage ? 'IMAGE' : 'VIDEO', attachment, mentionIds: d.mentions,
+    });
+    if (!created) await deleteChatFiles([attachment.path]); // gửi trùng: tin cũ đã có file riêng
+    res.status(created ? 201 : 200).json(msg);
+  } catch (e) {
+    await deleteChatFiles(toDelete);
+    throw e;
+  }
 });
 
 // ── POST /api/chat/rooms/:id/read ─────────────────────────────────────────────
 r.post('/rooms/:id/read', async (req, res) => {
   await requireMember(req.params.id, req.user.id);
   const d = validate(z.object({ seq: z.number().int().min(0) }), req.body);
+  // Không cho đánh dấu vượt quá tin mới nhất của phòng
   await query(
-    `UPDATE chat_members SET last_read_seq=GREATEST(last_read_seq,$3) WHERE room_id=$1 AND account_id=$2`,
+    `UPDATE chat_members cm SET last_read_seq=GREATEST(cm.last_read_seq, LEAST($3, cr.next_seq - 1))
+       FROM chat_rooms cr WHERE cr.id=cm.room_id AND cm.room_id=$1 AND cm.account_id=$2`,
     [req.params.id, req.user.id, d.seq],
   );
   broadcastToRoom(req.params.id, { type: 'read.updated', room_id: req.params.id, account_id: req.user.id, seq: d.seq });
@@ -383,9 +510,10 @@ r.delete('/messages/:id', async (req, res) => {
   const msg = await requireSender(req.params.id, req.user.id);
   if (msg.status === 'DELETED') return res.status(204).end();
   await query(
-    `UPDATE chat_messages SET status='DELETED', deleted_at=now() WHERE id=$1`,
+    `UPDATE chat_messages SET status='DELETED', deleted_at=now(), attachment=NULL WHERE id=$1`,
     [req.params.id],
   );
+  await deleteChatFiles([msg.attachment?.path]);
   broadcastToRoom(msg.room_id, { type: 'message.hidden', room_id: msg.room_id, message_id: msg.id, seq: msg.seq, reason: 'DELETED' });
   res.status(204).end();
 });
@@ -425,6 +553,27 @@ r.delete('/blocks/:blocked_id', async (req, res) => {
 // ── Admin: room provisioning ──────────────────────────────────────────────────
 
 export const chatAdminRouter = Router();
+
+/** GET/PUT /api/admin/chat/settings — bật/tắt gửi ảnh, video; dung lượng tối đa; số ngày tự xóa tin. */
+chatAdminRouter.get('/settings', async (_req, res) => {
+  const s = await getChatSettings({ fresh: true });
+  const usage = (await query(
+    `SELECT count(*)::int AS messages, count(*) FILTER (WHERE kind='IMAGE')::int AS images, count(*) FILTER (WHERE kind='VIDEO')::int AS videos,
+            COALESCE(sum((attachment->>'size')::bigint),0)::bigint AS bytes, min(created_at) AS oldest
+       FROM chat_messages WHERE status<>'DELETED'`,
+  )).rows[0];
+  res.json({ settings: s, limits: CHAT_LIMITS, usage: { ...usage, bytes: Number(usage.bytes) } });
+});
+chatAdminRouter.put('/settings', async (req, res) => {
+  const d = validate(z.object({
+    imageEnabled: z.boolean(),
+    videoEnabled: z.boolean(),
+    maxImageMb: z.number().int().min(1).max(CHAT_LIMITS.maxImageMb),
+    maxVideoMb: z.number().int().min(1).max(CHAT_LIMITS.maxVideoMb),
+    retentionDays: z.number().int().min(0).max(CHAT_LIMITS.retentionDays),
+  }), req.body);
+  res.json(await saveChatSettings(d, { userId: req.user.id, audit }));
+});
 
 /** POST /api/admin/chat/rooms — provision a SCHOOL or CLASS room idempotently */
 chatAdminRouter.post('/rooms', async (req, res) => {

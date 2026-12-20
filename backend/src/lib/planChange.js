@@ -50,6 +50,14 @@ const fmtDate = (d) => new Date(d).toLocaleDateString('vi-VN', { timeZone: 'Asia
 
 /** Nội dung thông báo/email cho một sự kiện PLAN_CHANGED. */
 export function planChangeMessage({ plan, previous, endsAt, source }) {
+  if (source === 'welcome') {
+    return {
+      title: `Chào mừng! Bạn được tặng ${WELCOME_GIFT.months} tháng gói ${label(plan)} miễn phí`,
+      body: `Chào mừng bạn đến với Lớp Học Trực Tuyến! Tài khoản mới của bạn được tặng miễn phí ${WELCOME_GIFT.months} tháng gói ${label(plan)} — gói cao nhất, dùng đầy đủ các tính năng AI: sinh câu hỏi, ra đề, trợ lý soạn bài, AI chấm bài và chấm bài từ ảnh chụp. `
+        + `Quà tặng có hiệu lực đến hết ngày ${fmtDate(endsAt)}. Sau thời gian này tài khoản tự chuyển về gói Standard miễn phí, dữ liệu của bạn vẫn được giữ nguyên; bạn có thể nâng cấp bất cứ lúc nào tại trang Gói tài khoản.`,
+      link: '/subscription',
+    };
+  }
   const up = (RANK[plan] ?? 0) > (RANK[previous] ?? 0);
   const title = `Gói tài khoản của bạn đã chuyển sang ${label(plan)}`;
   const why = source === 'admin' ? ' theo cập nhật của quản trị viên'
@@ -74,6 +82,48 @@ export async function handlePlanChanged(c, e) {
   await queueChannels(c, { notificationId: n.id, userId: p.accountId, eventType: 'subscription' });
   // Email luôn gửi cho thay đổi gói, kể cả khi quản trị chưa bật kênh email cho loại thông báo này.
   await c.query(`INSERT INTO notification_deliveries(notification_id, channel, status) VALUES ($1,'EMAIL','QUEUED') ON CONFLICT DO NOTHING`, [n.id]);
+}
+
+/** Quà tài khoản mới: WELCOME_GIFT_MONTHS tháng gói Pro (mặc định 1; đặt 0 để tắt). */
+export const WELCOME_GIFT = { plan: 'SUPER_VIP', months: Math.max(0, Number(process.env.WELCOME_GIFT_MONTHS ?? 1) || 0) };
+
+let lastGift = 0;
+/**
+ * Worker: tặng gói Pro cho tài khoản vừa chuyển sang active (đăng ký, xác minh email, đặt mật khẩu qua link mời,
+ * admin tạo/mở khóa…), mỗi tài khoản đúng một lần. Gói kết thúc vào cuối ngày (giờ Việt Nam) sau đúng N tháng.
+ * Email báo quà tặng đi qua cơ chế đổi gói (PLAN_CHANGED, source 'welcome').
+ */
+export async function runWelcomeGiftCycle(tx) {
+  if (Date.now() - lastGift < 15000) return false;
+  lastGift = Date.now();
+  if (!WELCOME_GIFT.months) return false;
+  const ids = await tx(async (c) => (await c.query(
+    `SELECT id FROM users WHERE welcome_gift_state IS NULL AND status = 'active' ORDER BY created_at LIMIT 50`,
+  )).rows.map((r) => r.id));
+  for (const id of ids) {
+    await tx(async (c) => {
+      const u = (await c.query(`SELECT id, is_system_admin, welcome_gift_state, status FROM users WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+      if (!u || u.welcome_gift_state || u.status !== 'active') return;
+      const paid = (await c.query(`SELECT 1 FROM account_subscriptions WHERE account_id = $1 AND state = 'ACTIVE' AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())`, [id])).rows[0];
+      if (u.is_system_admin || paid) {
+        await c.query(`UPDATE users SET welcome_gift_state = 'SKIPPED', welcome_gift_at = now() WHERE id = $1`, [id]);
+        return;
+      }
+      const sub = (await c.query(
+        `INSERT INTO account_subscriptions(account_id, plan_version_id, starts_at, ends_at, state)
+         SELECT $1, v.id, now(),
+                (((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + make_interval(months => $3) + interval '1 day')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') - interval '1 second',
+                'ACTIVE'
+           FROM plan_versions v JOIN subscription_plans p ON p.id = v.plan_id
+          WHERE p.code = $2 AND v.status = 'ACTIVE' ORDER BY v.version DESC LIMIT 1 RETURNING id`,
+        [id, WELCOME_GIFT.plan, WELCOME_GIFT.months],
+      )).rows[0];
+      if (!sub) { console.error('[welcome-gift] không có phiên bản gói đang hoạt động cho', WELCOME_GIFT.plan); return; }
+      await c.query(`UPDATE users SET welcome_gift_state = 'GRANTED', welcome_gift_at = now() WHERE id = $1`, [id]);
+      await syncPlanState(c, id, { source: 'welcome' });
+    });
+  }
+  return false;
 }
 
 /**

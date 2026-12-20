@@ -10,7 +10,8 @@ import { purgeExpiredImages } from '../lib/uploadRetention.js';
 import { config } from '../config.js';
 import { sendSms } from '../lib/sms.js';
 import { queueChannels } from '../lib/notifyChannels.js';
-import { handlePlanChanged, runPlanReconcileCycle } from '../lib/planChange.js';
+import { handlePlanChanged, runPlanReconcileCycle, runWelcomeGiftCycle } from '../lib/planChange.js';
+import { runChatRetentionCycle } from '../lib/chatSettings.js';
 
 const taskMode = { DRAFT_ASSIGNMENT: 'free', DRAFT_TEACHING_PLAN: 'lesson_plan', SUMMARIZE_CLASS: 'remedial', EXPLAIN_GRADEBOOK: 'feedback' };
 
@@ -71,7 +72,7 @@ async function runOutboxCycle(){return tx(async c=>{const{rows}=await c.query(`S
 
 async function runSuppressionCycle(){const{rowCount}=await pool.query(`WITH x AS(SELECT d.id FROM notification_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN users u ON u.id=n.user_id WHERE d.channel='EMAIL' AND d.status IN('QUEUED','FAILED_RETRYABLE') AND (u.email_verified_at IS NULL OR EXISTS(SELECT 1 FROM notification_suppressions s WHERE s.channel='EMAIL' AND s.destination_hash=encode(digest(lower(u.email),'sha256'),'hex') AND s.active)) ORDER BY d.created_at FOR UPDATE OF d SKIP LOCKED LIMIT 1) UPDATE notification_deliveries d SET status='FAILED_PERMANENT',updated_at=now() FROM x WHERE d.id=x.id`);return rowCount>0;}
 
-export async function runJobCycle(){if(await runRetentionCycle())return true;if(await runUploadRetentionCycle())return true;if(await runSubscriptionExpiryCycle())return true;if(await runPlanReconcileCycle(tx))return true;if(await runAnalyticsReportCycle())return true;if(await runOutboxCycle())return true;if(await runSuppressionCycle())return true;if(await runAssistantCycle())return true;if(await runGradingCycle())return true;if(await runReminderCycle())return true;if(await runDeliveryCycle())return true;if(await runSmsCycle())return true;return runPushCycle();}
+export async function runJobCycle(){if(await runRetentionCycle())return true;if(await runUploadRetentionCycle())return true;if(await runSubscriptionExpiryCycle())return true;if(await runWelcomeGiftCycle(tx))return true;if(await runPlanReconcileCycle(tx))return true;if(await runChatRetentionCycle())return true;if(await runAnalyticsReportCycle())return true;if(await runOutboxCycle())return true;if(await runSuppressionCycle())return true;if(await runAssistantCycle())return true;if(await runGradingCycle())return true;if(await runReminderCycle())return true;if(await runDeliveryCycle())return true;if(await runSmsCycle())return true;return runPushCycle();}
 
 export function startWorkers({ intervalMs = 2000 } = {}) {
   let stopped=false,busy=false;

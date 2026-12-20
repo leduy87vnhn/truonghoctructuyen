@@ -271,10 +271,14 @@ export const SECTIONS = [
       '"Lịch sử làm bài" lưu các lượt đã làm để xem lại tiến bộ.',
     ] },
   { slug: 'guide-chat', role: 'ALL', route: '/chat', group: 'Công cụ khác', title: 'Tin nhắn và cộng đồng', shot: 'chat',
-    keywords: ['chat', 'tin nhắn', 'cộng đồng giáo viên', 'cộng đồng phụ huynh', 'nhóm bạn cùng tiến', 'nhắn tin', 'kết bạn', '100 tin'],
+    keywords: ['chat', 'tin nhắn', 'cộng đồng giáo viên', 'cộng đồng phụ huynh', 'nhóm bạn cùng tiến', 'nhắn tin', 'kết bạn', '100 tin', 'emoji', 'gửi ảnh', 'gửi video', 'tag', 'nhắc tên', '@', 'tin chưa đọc', 'tự xóa'],
     bullets: [
       'Tin nhắn có phòng theo lớp, chat riêng với bạn bè và các phòng cộng đồng: Cộng Đồng Giáo Viên, Cộng Đồng Phụ Huynh (giáo viên và phụ huynh), Nhóm Bạn Cùng Tiến (dành riêng học sinh).',
       'Kết bạn bằng email hoặc số điện thoại. Mỗi tài khoản gửi tối đa 100 tin trong 60 phút trên mọi kênh.',
+      'Danh sách hội thoại hiện tin nhắn cuối và số tin chưa xem (chỉ đếm tin của người khác từ lần xem trước; không có tin mới thì không hiện số). Mở hội thoại là đã xem.',
+      'Mở một hội thoại hiện 100 tin gần nhất; kéo lên trên cùng để xem các tin cũ hơn.',
+      'Bấm biểu tượng mặt cười để chèn emoji; tab Biểu tượng gửi ngay một emoji cỡ lớn. Gửi ảnh, video bằng nút ảnh/video nếu quản trị viên cho phép (có giới hạn dung lượng).',
+      'Trong phòng nhóm, gõ @ rồi tên để nhắc một thành viên; người được nhắc nhận thông báo. Tin nhắn có thể tự xóa sau số ngày quản trị viên đặt.',
       'Không đăng nội dung chính trị, dung tục, thù ghét, quấy rối, bắt nạt; không chia sẻ mật khẩu hay dữ liệu cá nhân của người khác.',
     ] },
   { slug: 'guide-notifications', role: 'ALL', route: '/notifications', group: 'Công cụ khác', title: 'Thông báo', shot: 'notifications',
@@ -295,7 +299,7 @@ export const SECTIONS = [
     keywords: ['cài đặt', 'ảnh đại diện', 'đổi mật khẩu', 'đổi email', 'gói tài khoản', 'standard', 'plus', 'pro', 'vip', 'nâng cấp', 'đăng xuất'],
     bullets: [
       'Cài đặt: đổi ảnh đại diện, họ tên, số điện thoại, email đăng nhập (có mã xác nhận), ngôn ngữ, bật thông báo trình duyệt, đổi mật khẩu và Đăng xuất.',
-      'Gói tài khoản: Standard (miễn phí), Plus và Pro (trước đây gọi là VIP và Super VIP) với số lượt AI mỗi tháng khác nhau cho sinh câu hỏi, sinh đề, trợ lý soạn bài, AI chấm bài trên web và chấm từ ảnh chụp. Mỗi khi gói tài khoản thay đổi (nâng cấp, quản trị viên đổi gói hoặc gói hết hạn), bạn nhận được thông báo trên web và email.',
+      'Gói tài khoản: Standard (miễn phí), Plus và Pro (trước đây gọi là VIP và Super VIP) với số lượt AI mỗi tháng khác nhau cho sinh câu hỏi, sinh đề, trợ lý soạn bài, AI chấm bài trên web và chấm từ ảnh chụp. Tài khoản mới được tặng miễn phí 1 tháng gói Pro kể từ khi kích hoạt; hết 1 tháng tài khoản tự về gói Standard, dữ liệu giữ nguyên. Mỗi khi gói tài khoản thay đổi (được tặng, nâng cấp, quản trị viên đổi gói hoặc gói hết hạn), bạn nhận được thông báo trên web và email.',
       'Bảng "So sánh lợi ích các gói" cho biết quyền lợi từng gói; số lượt được làm mới đầu mỗi tháng. Liên hệ quản trị viên để nâng gói.',
     ] },
 

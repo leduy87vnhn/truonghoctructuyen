@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
+import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
@@ -552,6 +552,53 @@ async function fetchVideoInChunks(url, type, onProgress, signal) {
   return new File(parts, url.split('/').pop().split('?')[0], { type });
 }
 
+const RETENTION_OPTIONS = [[0, 'Không tự xóa'], [7, '7 ngày'], [30, '30 ngày'], [90, '90 ngày'], [180, '6 tháng'], [365, '1 năm']];
+/** Cấu hình Tin nhắn: cho gửi ảnh/video không (tốn dung lượng), dung lượng tối đa, số ngày tự xóa tin. */
+function ChatSettingsPanel({ onDirtyChange }) {
+  const data = useApi('/admin/chat/settings');
+  const toast = useToast(), errText = useErrorText();
+  const [form, setForm] = useState(null);
+  const s = data.data?.settings;
+  useEffect(() => { if (s) setForm({ imageEnabled: s.imageEnabled, videoEnabled: s.videoEnabled, maxImageMb: s.maxImageMb, maxVideoMb: s.maxVideoMb, retentionDays: s.retentionDays }); }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = !!(form && s && Object.keys(form).some((k) => form[k] !== s[k]));
+  useUnsavedGuard(dirty ? 1 : 0, onDirtyChange);
+  if (data.loading || !form) return data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : <Spinner />;
+  const { limits, usage } = data.data;
+  const custom = !RETENTION_OPTIONS.some(([v]) => v === form.retentionDays);
+  const num = (k, max) => <input className="input" type="number" min={1} max={max} value={form[k]} onChange={(e) => setForm({ ...form, [k]: Math.max(1, Math.min(max, Number(e.target.value) || 1)) })} style={{ maxWidth: 120 }} />;
+  const save = async () => {
+    if (form.retentionDays > 0 && form.retentionDays < (s.retentionDays || Infinity) && !window.confirm(`Tin nhắn, ảnh và video cũ hơn ${form.retentionDays} ngày sẽ bị XÓA VĨNH VIỄN trong vòng 1 giờ tới. Tiếp tục?`)) return;
+    try { await api.put('/admin/chat/settings', form); toast.success('Đã lưu cấu hình tin nhắn.'); data.reload(); }
+    catch (e) { toast.error(errText(e)); }
+  };
+  return <div className="card stack">
+    <h3 className="row"><MessageCircle size={18} /> Tin nhắn</h3>
+    <div className="small muted">Hiện có {usage.messages.toLocaleString('vi-VN')} tin nhắn · {usage.images} ảnh · {usage.videos} video · file chiếm {fmtSize(usage.bytes || 0)}{usage.oldest ? ` · tin cũ nhất ${fmtDateTime(usage.oldest)}` : ''}.</div>
+    <div className="grid-2">
+      <div className="card-flat stack-sm" style={{ padding: 12 }}>
+        <label className="row" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={form.imageEnabled} onChange={(e) => setForm({ ...form, imageEnabled: e.target.checked })} /> <b>Cho phép gửi ảnh</b></label>
+        <span className="xs muted">Ảnh được nén còn tối đa 1600px (định dạng WEBP) trước khi lưu.</span>
+        <Field label="Dung lượng tối đa mỗi ảnh (MB)">{num('maxImageMb', limits.maxImageMb)}</Field>
+      </div>
+      <div className="card-flat stack-sm" style={{ padding: 12 }}>
+        <label className="row" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={form.videoEnabled} onChange={(e) => setForm({ ...form, videoEnabled: e.target.checked })} /> <b>Cho phép gửi video</b></label>
+        <span className="xs muted">Video lưu nguyên bản nên tốn dung lượng và băng thông hơn ảnh nhiều.</span>
+        <Field label="Dung lượng tối đa mỗi video (MB)">{num('maxVideoMb', limits.maxVideoMb)}</Field>
+      </div>
+    </div>
+    <Field label="Tự xóa tin nhắn sau" hint="Áp dụng cho mọi phòng chat, gồm cả ảnh/video đính kèm. Tin đang bị báo cáo vi phạm được giữ tới khi xử lý xong.">
+      <div className="row-wrap">
+        <select className="select" style={{ maxWidth: 200 }} value={custom ? 'custom' : form.retentionDays} onChange={(e) => setForm({ ...form, retentionDays: e.target.value === 'custom' ? 60 : Number(e.target.value) })}>
+          {RETENTION_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          <option value="custom">Số ngày khác…</option>
+        </select>
+        {custom && <><input className="input" type="number" min={1} max={limits.retentionDays} value={form.retentionDays} onChange={(e) => setForm({ ...form, retentionDays: Math.max(1, Math.min(limits.retentionDays, Number(e.target.value) || 1)) })} style={{ maxWidth: 110 }} /> <span className="small">ngày</span></>}
+      </div>
+    </Field>
+    <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" disabled={!dirty} onClick={save}><Save size={16} /> Lưu</AsyncButton></div>
+  </div>;
+}
+
 /** Một dòng file video trên server + nút tải về máy. */
 function VideoDownloadRow({ file: f, showing }) {
   const toast = useToast(), errText = useErrorText();
@@ -806,6 +853,7 @@ export default function AdminSystem() {
         { key: 'sms', label: 'SMS', icon: Smartphone },
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'screens', label: 'Màn hình', icon: Eye },
+        { key: 'chat', label: 'Tin nhắn', icon: MessageCircle },
         { key: 'intro-video', label: 'Video giới thiệu', icon: Video },
         { key: 'mobile-app', label: 'Ứng dụng di động', icon: MonitorSmartphone },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },
@@ -821,6 +869,7 @@ export default function AdminSystem() {
       {tab === 'sms' && <SmsPanel />}
       {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'screens' && <ScreenVisibilityPanel />}
+      {tab === 'chat' && <ChatSettingsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'intro-video' && <IntroVideoPanel onDirtyChange={onDirtyChange} />}
       {tab === 'mobile-app' && <MobileAppPanel />}
       {tab === 'limits' && <LimitsPanel onDirtyChange={onDirtyChange} />}

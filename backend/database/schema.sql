@@ -1,6 +1,6 @@
 -- =====================================================================
 -- Teacher Workspace - FULL DATABASE SCHEMA (tự sinh, KHÔNG sửa tay)
--- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql, 039_ui_screen_visibility.sql, 040_exam_library_ai_origin_illustrations.sql, 041_exam_score_comment_box.sql, 042_chat_community_rooms_and_hourly_limit.sql, 043_registration_terms_and_guide_refresh.sql, 044_class_qr_join_and_optional_phone.sql, 045_assignment_score_analytics.sql, 046_self_study.sql, 047_user_login_count.sql, 048_admin_email_broadcasts.sql, 049_exam_business_origins.sql, 050_exam_oral_assessment_type.sql, 051_public_assignment_submissions.sql, 052_user_last_seen.sql, 053_user_avatar.sql
+-- Sinh bởi: npm run db:export-sql   |   Migrations: 001_init.sql, 002_admin_email.sql, 003_core01_core03_foundation.sql, 004_core02_f01_foundation.sql, 005_core01_relationships.sql, 006_f02_gradebook.sql, 007_f03_assignments.sql, 008_f04_notifications.sql, 009_f05_ai_grading.sql, 010_f06_calendar.sql, 011_f07_analytics.sql, 012_f08_assistant.sql, 013_core04_subscriptions.sql, 014_core02_workflows.sql, 015_f02_policy_lifecycle.sql, 016_f07_report_alert_rules.sql, 017_core04_f05_quota_trigger.sql, 018_admin_email_compatibility.sql, 019_enable_pgcrypto.sql, 020_f09_web_assistant.sql, 021_f10_chat.sql, 022_fix_ai_routing_chat_rooms.sql, 023_seed_user_guide_kb.sql, 024_fix_user_guide_versions.sql, 025_question_cognitive_levels.sql, 026_user_guide_rag_references.sql, 027_knowledge_library.sql, 028_ai_routing_matrix.sql, 029_v2_learning_flow.sql, 030_exam_answer_key.sql, 031_subject_catalog.sql, 032_subject_with_grade.sql, 033_notification_channel_policies.sql, 034_exam_share_code.sql, 035_exam_bookmarks.sql, 036_ai_routing_fallback.sql, 037_self_grading.sql, 038_friends_community.sql, 039_ui_screen_visibility.sql, 040_exam_library_ai_origin_illustrations.sql, 041_exam_score_comment_box.sql, 042_chat_community_rooms_and_hourly_limit.sql, 043_registration_terms_and_guide_refresh.sql, 044_class_qr_join_and_optional_phone.sql, 045_assignment_score_analytics.sql, 046_self_study.sql, 047_user_login_count.sql, 048_admin_email_broadcasts.sql, 049_exam_business_origins.sql, 050_exam_oral_assessment_type.sql, 051_public_assignment_submissions.sql, 052_user_last_seen.sql, 053_user_avatar.sql, 054_exam_participation_stats.sql, 055_exam_generation_errors.sql, 056_exam_source_url.sql, 057_chat_media_mentions.sql, 058_welcome_pro_gift.sql
 --
 -- Cách dùng trên server (PostgreSQL 13+):
 --   1) sudo -u postgres psql -p <cổng-postgres> -f create_database.sql
@@ -2410,6 +2410,102 @@ INSERT INTO schema_migrations(name) VALUES ('052_user_last_seen.sql');
 -- avatar là ảnh gần nhất do người dùng chủ động chọn, không tự hết hạn.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_path text;
 INSERT INTO schema_migrations(name) VALUES ('053_user_avatar.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 054_exam_participation_stats.sql
+-- ---------------------------------------------------------------------
+-- Index phục vụ thống kê làm đề ở Kho đề thi (số lượt làm, phổ điểm theo đề):
+-- tra self_study_attempts theo đề, tra assignments theo đề khi đếm bài nộp bài giao.
+CREATE INDEX IF NOT EXISTS self_study_exam ON self_study_attempts(exam_id);
+CREATE INDEX IF NOT EXISTS assignments_exam ON assignments(exam_id);
+INSERT INTO schema_migrations(name) VALUES ('054_exam_participation_stats.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 055_exam_generation_errors.sql
+-- ---------------------------------------------------------------------
+-- Lịch sử lỗi khi tạo đề (AI soạn đề theo ma trận, nhập đề có sẵn) để quản trị viên theo dõi và xử lý.
+-- File ma trận Excel tương ứng được lưu ngoài thư mục /uploads công khai; chỉ admin tải được qua API.
+CREATE TABLE IF NOT EXISTS exam_generation_errors (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  user_id          uuid REFERENCES users(id) ON DELETE SET NULL,
+  workspace_id     uuid REFERENCES workspaces(id) ON DELETE SET NULL,
+  action           text NOT NULL CHECK (action IN ('GENERATE_EXAM', 'IMPORT_EXAM')),
+  grade_level      text,
+  subject          text,
+  exam_kind        text,
+  assessment_type  text,
+  title            text,
+  question_count   integer,
+  http_status      integer,
+  error_code       text,
+  error_message    text NOT NULL,
+  error_detail     text,
+  request_summary  jsonb NOT NULL DEFAULT '{}'::jsonb,
+  matrix_file_path text,
+  matrix_file_name text,
+  status           text NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW', 'IN_PROGRESS', 'RESOLVED', 'IGNORED')),
+  admin_note       text,
+  updated_by       uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS exam_generation_errors_created ON exam_generation_errors(created_at DESC);
+CREATE INDEX IF NOT EXISTS exam_generation_errors_status ON exam_generation_errors(status, created_at DESC);
+INSERT INTO schema_migrations(name) VALUES ('055_exam_generation_errors.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 056_exam_source_url.sql
+-- ---------------------------------------------------------------------
+-- Thêm cột source_url cho exams: lưu link nguồn đề khi import từ web công khai.
+-- Dùng để (1) chống tạo trùng khi chạy import lại (idempotency theo URL nguồn),
+-- (2) ghi công nguồn / dẫn học sinh-giáo viên về đề gốc, (3) crawl lại & cập nhật về sau.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS source_url text;
+CREATE INDEX IF NOT EXISTS exams_source_url ON exams(source_url) WHERE source_url IS NOT NULL;
+INSERT INTO schema_migrations(name) VALUES ('056_exam_source_url.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 057_chat_media_mentions.sql
+-- ---------------------------------------------------------------------
+-- Chat: tin nhắn ảnh / video, gắn thẻ @ và tự xóa tin cũ theo cấu hình quản trị.
+--   kind        TEXT | IMAGE | VIDEO
+--   attachment  {path, url, mime, size, width, height, name} — file nằm ở uploads/chat/ (không thuộc file_assets,
+--               nên chính sách dọn ảnh theo gói không đụng tới; chat tự dọn theo chat.settings.retentionDays)
+--   mentions    [{id, name}] người được @ trong tin
+-- Cấu hình (bật ảnh/video, dung lượng tối đa, số ngày giữ tin) lưu ở system_config_versions,
+-- config_key = 'chat.settings' (xem backend/src/lib/chatSettings.js).
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'TEXT';
+ALTER TABLE chat_messages DROP CONSTRAINT IF EXISTS chat_messages_kind_check;
+ALTER TABLE chat_messages ADD CONSTRAINT chat_messages_kind_check CHECK (kind IN ('TEXT','IMAGE','VIDEO'));
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachment jsonb;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS mentions jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+-- Job tự xóa quét theo thời gian tạo
+CREATE INDEX IF NOT EXISTS chat_messages_created_idx ON chat_messages(created_at);
+
+-- Số tin chưa đọc trước đây sai (chỉ cập nhật "đã đọc" khi người dùng gửi tin). Từ bản này giao diện tự đánh dấu
+-- đã xem khi mở phòng; coi mọi tin hiện có là đã xem để không hiện số cũ không chính xác.
+UPDATE chat_members cm SET last_read_seq = GREATEST(cm.last_read_seq, cr.next_seq - 1)
+  FROM chat_rooms cr WHERE cr.id = cm.room_id;
+INSERT INTO schema_migrations(name) VALUES ('057_chat_media_mentions.sql');
+
+-- ---------------------------------------------------------------------
+-- Migration: 058_welcome_pro_gift.sql
+-- ---------------------------------------------------------------------
+-- Tài khoản mới khi chuyển sang active được tặng 1 tháng gói Pro (SUPER_VIP) — worker xử lý (lib/planChange.js).
+--   welcome_gift_state NULL      = chưa xét (tài khoản mới)
+--                      'GRANTED' = đã tặng
+--                      'SKIPPED' = không tặng (tài khoản có từ trước khi có chính sách, quản trị hệ thống,
+--                                  hoặc lúc kích hoạt đã có gói trả phí)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS welcome_gift_state text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS welcome_gift_at timestamptz;
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_welcome_gift_state_check;
+ALTER TABLE users ADD CONSTRAINT users_welcome_gift_state_check CHECK (welcome_gift_state IS NULL OR welcome_gift_state IN ('GRANTED','SKIPPED'));
+
+-- Tài khoản đã hoạt động / đã khóa từ trước: không áp dụng. Tài khoản đang chờ xác minh (pending) vẫn được tặng khi kích hoạt.
+UPDATE users SET welcome_gift_state = 'SKIPPED' WHERE welcome_gift_state IS NULL AND status <> 'pending';
+
+CREATE INDEX IF NOT EXISTS users_welcome_gift_pending ON users(created_at) WHERE welcome_gift_state IS NULL;
+INSERT INTO schema_migrations(name) VALUES ('058_welcome_pro_gift.sql');
 
 -- ---------------------------------------------------------------------
 -- Quyền & vai trò hệ thống (RBAC)

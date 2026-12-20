@@ -41,6 +41,7 @@ export default defineConfig({
     proxy: {
       '/api': API,
       '/uploads': API,
+      '/ws': { target: API, ws: true }, // WebSocket chat (production: nginx chuyển /ws)
     },
   },
 });
