@@ -390,7 +390,7 @@ function AcademicYearPanel() {
 }
 
 const AI_LABELS={WEB_ASSISTANT:'AI Chat / RAG',QUESTION_GENERATION:'Sinh câu hỏi',EXAM_GENERATION:'Sinh đề kiểm tra',ASSIST_TEXT:'Trợ lý soạn bài',GRADE_TEXT:'Chấm bài văn bản',GRADE_VISION:'Chấm bài từ ảnh'};
-const PLAN_LABELS={FREE:'Standard / Free',VIP:'VIP',SUPER_VIP:'Super VIP'};
+const PLAN_LABELS={FREE:'Standard',VIP:'Plus',SUPER_VIP:'Pro'};
 const routeOf=(cur)=>({provider:cur?.provider||'DISABLED',quota:String(Number(cur?.quota_units||0)),fbProvider:cur?.fallback_provider||'DISABLED',fbQuota:String(Number(cur?.fallback_quota_units||0))});
 const sameRoute=(a,b)=>a.provider===b.provider&&Number(a.quota)===Number(b.quota)&&a.fbProvider===b.fbProvider&&Number(a.fbQuota)===Number(b.fbQuota)&&a.quota!==''&&a.fbQuota!=='';
 const badQuota=(q)=>q===''||!Number.isInteger(Number(q))||Number(q)<0;
@@ -526,14 +526,17 @@ function IntroVideoPanel({ onDirtyChange }) {
   const cfg = data.data?.config;
   const maxMb = data.data?.max_video_mb || 200;
   useEffect(() => {
-    // Không ghi đè lựa chọn đang có; chỉ lấy file mặc định khi lần đầu tải hoặc file cũ đã mất khỏi server.
+    if (!cfg) return;
+    const list = data.data.files || [];
+    // Không ghi đè lựa chọn đang có (vd. vừa tải video lên rồi data.reload); chỉ khởi tạo ở lần tải đầu.
+    // Lần đầu: nếu file đã lưu không còn trên server thì chọn sẵn file đầu tiên.
     setForm((f) => (f ? f : {
       source: cfg.source || 'server',
-      file: files.some((x) => x.name === cfg.file) ? cfg.file : files[0]?.name || '',
+      file: list.some((x) => x.name === cfg.file) ? cfg.file : list[0]?.name || '',
       url: cfg.url || '',
       title: cfg.title || '',
     }));
-  }, [data.data, files]);
+  }, [data.data]);
   const dirty = !!(form && cfg && (form.source !== (cfg.source || 'server') || (form.source === 'server' && form.file !== (cfg.file || '')) || (form.source === 'link' && form.url !== (cfg.url || '')) || form.title !== (cfg.title || '')));
   useUnsavedGuard(dirty ? 1 : 0, onDirtyChange);
   if (data.loading || !form) return data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : <Spinner />;

@@ -73,7 +73,7 @@ export async function listMyWorkspaces(userId, isSystemAdmin = false) {
   return [...rows, ...others.rows.map((w) => ({ ...w, role_key: 'system_admin', role_name: 'Quản trị hệ thống', permissions: FULL_STAFF_PERMS }))];
 }
 
-/** Gói đang dùng (Standard/Free khi không có gói trả phí) và số ngày còn lại — hiển thị ở menu tài khoản. */
+/** Gói đang dùng (Standard khi không có gói trả phí) và số ngày còn lại — hiển thị ở menu tài khoản. */
 async function currentPlan(userId) {
   const { rows } = await query(
     `SELECT p.code, p.name, s.starts_at, s.ends_at,
@@ -83,7 +83,7 @@ async function currentPlan(userId) {
       ORDER BY s.starts_at DESC LIMIT 1`,
     [userId],
   );
-  return rows[0] || { code: 'FREE', name: 'Free', starts_at: null, ends_at: null, days_left: null };
+  return rows[0] || { code: 'FREE', name: 'Standard', starts_at: null, ends_at: null, days_left: null };
 }
 
 async function pendingInvites(email) {

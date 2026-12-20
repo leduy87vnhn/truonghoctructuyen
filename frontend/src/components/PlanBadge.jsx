@@ -1,8 +1,10 @@
-// Hiển thị gói tài khoản (Standard / VIP / Super VIP) và số ngày còn lại.
+// Hiển thị gói tài khoản (Standard / Plus / Pro) và số ngày còn lại.
+// Mã gói trong CSDL vẫn là FREE / VIP / SUPER_VIP; luôn hiển thị qua PLAN_LABEL.
 import { Crown, Star } from 'lucide-react';
 import { fmtDate } from '../ui.jsx';
 
-export const PLAN_LABEL = { FREE: 'Standard', VIP: 'VIP', SUPER_VIP: 'Super VIP' };
+export const PLAN_LABEL = { FREE: 'Standard', VIP: 'Plus', SUPER_VIP: 'Pro' };
+export const planLabel = (code, fallback) => PLAN_LABEL[code] || fallback || code;
 const PLAN_STYLE = {
   FREE: { background: 'var(--gray-100, #f1f5f9)', color: 'var(--muted, #475569)' },
   VIP: { background: '#fff4d6', color: '#9a6700' },

@@ -9,6 +9,7 @@ import { badRequest, conflict, notFound, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
 import { issueEmailToken } from '../lib/emailTokens.js';
 import { mailConfigured, mailProviderLabel, sendMail } from '../lib/mailer.js';
+import { syncPlanState } from '../lib/planChange.js';
 import { ensurePersonalWorkspace, passwordSchema } from './auth.js';
 import { AUTH_POLICY_MODES, normalizePhone } from '../lib/identity.js';
 import { effectiveLimit, listDailyLimits, normalizeCategory } from '../lib/dailyLimits.js';
@@ -106,6 +107,7 @@ router.get('/users', async (req, res) => {
 
 // Admin đặt thẳng gói của một tài khoản. Vĩnh viễn (không hạn) chỉ admin đặt được;
 // gói mua qua thanh toán luôn có hạn 1 năm. Chọn FREE = hủy gói trả phí, về Standard.
+// Mã gói: FREE = Standard, VIP = Plus, SUPER_VIP = Pro (xem lib/planChange.js).
 router.put('/users/:id/plan', async (req, res) => {
   const d = validate(z.object({
     planCode: z.enum(['FREE', 'VIP', 'SUPER_VIP']),
@@ -137,6 +139,8 @@ router.put('/users/:id/plan', async (req, res) => {
     }
     await audit(c, { userId: req.user.id, action: 'admin.user.plan', entity: 'user', entityId: user.id,
       data: { email: user.email, planCode: d.planCode, permanent: d.permanent, endsAt, cancelled, reason: d.reason || null } });
+    // Gói thay đổi => thông báo web + email cho người dùng (worker gửi).
+    await syncPlanState(c, user.id, { source: 'admin', actorId: req.user.id });
     return { planCode: d.planCode, endsAt, permanent: d.planCode !== 'FREE' && d.permanent, cancelled };
   });
   res.json(result);
