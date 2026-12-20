@@ -66,7 +66,7 @@ async function callOnce(exam, mcqs) {
       { role: 'system', content: SYSTEM },
       { role: 'user', content: buildPrompt(exam, mcqs) },
     ],
-    max_completion_tokens: 4096,
+    max_completion_tokens: 16384,
   });
   return res.choices?.[0]?.message?.content ?? '';
 }
