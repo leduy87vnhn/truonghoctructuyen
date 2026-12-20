@@ -314,6 +314,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .subject-tabs-arrow.left { left: -6px; }
 .subject-tabs-arrow.right { right: -6px; }
 
+/* Đề cương Tổng Hợp Kiến Thức */
+.knowledge-lesson { padding: 18px 0; border-top: 1px solid var(--border); }
+.knowledge-lesson:first-of-type { border-top: 0; }
+.knowledge-lesson p, .knowledge-lesson li { line-height: 1.7; }
+.knowledge-figure { width: min(100%, 520px); margin: 8px auto; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+.knowledge-figure svg { display: block; width: 100%; max-height: 260px; }
+.knowledge-figure svg :is(line, polygon, polyline, circle, ellipse, rect, path) { fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linejoin: round; }
+.knowledge-figure svg .fill { fill: var(--primary); stroke: none; }
+.knowledge-figure svg text { fill: var(--text); font-size: 13px; font-weight: 700; }
+.knowledge-figure figcaption { display: flex; flex-direction: column; gap: 3px; text-align: center; font-size: .85rem; }
+.knowledge-figure figcaption span { color: var(--muted); }
+.knowledge-examples, .knowledge-mistakes { padding: 14px; border-radius: 12px; background: #f0f7ff; }
+.knowledge-examples > div { margin-top: 10px; }
+.knowledge-examples p { margin: 4px 0 0; white-space: pre-line; }
+.knowledge-mistakes { background: #fff8e8; }
+
 /* ============ List ============ */
 .list { display: flex; flex-direction: column; }
 .list-item { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--border); min-width: 0; }

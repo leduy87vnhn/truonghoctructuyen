@@ -463,6 +463,33 @@ export async function curriculumKnowledgeSummary({ gradeLevel, subject, route })
  * - Câu tự luận: chia thành các bước, mỗi bước có điểm; tổng điểm các bước = điểm của câu.
  * @returns {Promise<{answers: Record<string,string>, essays: Record<string, Array<{content:string, points:number}>>}>}
  */
+export async function curriculumKnowledgeSummaryV2({ gradeLevel, subject, route }) {
+  const data = await chatJson([
+    { role: 'system', content: `Bạn là nhóm biên soạn đề cương ôn tập dành cho học sinh và phụ huynh Việt Nam. Viết đề cương ĐẦY ĐỦ môn ${subject}, lớp ${gradeLevel}, bám phần giao nhau của Chương trình GDPT 2018 giữa các bộ sách.
+Học sinh phải dùng được tài liệu này để ôn toàn bộ năm học. Chia theo chương/mạch và từng bài hoặc cụm bài. Mỗi bài giải thích kiến thức bằng câu hoàn chỉnh, có điểm cần nhớ, kỹ năng, ví dụ ngắn có lời giải và lỗi thường gặp. Môn tính toán phải có công thức, điều kiện và đơn vị. Hình học, vật lí, hoá học cần đề xuất hình minh hoạ đơn giản khi hữu ích.
+Không sao chép nguyên văn sách, không bịa ngữ liệu, số liệu hay quy định. Dùng Unicode dễ đọc (x², √a, a/b), không dùng LaTeX.
+Trả JSON duy nhất: {"schemaVersion":2,"overview":"3-6 câu","chapters":[{"title":"chương/mạch","lessons":[{"title":"bài/cụm bài","summary":"2-5 câu","keyPoints":["kiến thức cụ thể"],"skills":["kỹ năng"],"formulas":[{"name":"tên","expression":"công thức","note":"điều kiện/đơn vị"}],"examples":[{"question":"ví dụ","solution":"lời giải từng bước"}],"mistakes":["lỗi và cách tránh"],"figure":{"type":"triangle|circle|coordinate|ray|circuit|force|atom|none","title":"tên hình","labels":["A","B","C"],"caption":"mô tả hình"}}]}],"quickReference":[{"title":"nhóm tra cứu","items":["công thức/khái niệm"]}],"studyPlan":["cách ôn"],"parentTips":["cách hỗ trợ"]}.
+Yêu cầu 6-14 chương/mạch và tối thiểu 18 bài/cụm bài đối với môn kiến thức chính. Không tạo hình nếu không hữu ích.` },
+    { role: 'user', content: `Biên soạn đề cương ôn tập toàn năm môn ${subject}, lớp ${gradeLevel}. Ưu tiên độ chính xác, hệ thống và khả năng tự học.` },
+  ], { temperature: 0.2, category: 'CURRICULUM_SUMMARY_V2', route });
+  const list = (v, max = 30) => (Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean).slice(0, max) : []);
+  const formulas = (v) => (Array.isArray(v) ? v : []).slice(0, 20).map((x) => ({ name: String(x?.name || '').trim(), expression: String(x?.expression || '').trim(), note: String(x?.note || '').trim() })).filter((x) => x.name || x.expression);
+  const examples = (v) => (Array.isArray(v) ? v : []).slice(0, 6).map((x) => ({ question: String(x?.question || '').trim(), solution: String(x?.solution || '').trim() })).filter((x) => x.question && x.solution);
+  const figure = (x) => ({ type: ['triangle','circle','coordinate','ray','circuit','force','atom'].includes(x?.type) ? x.type : 'none', title: String(x?.title || '').trim(), labels: list(x?.labels, 12), caption: String(x?.caption || '').trim() });
+  return {
+    schemaVersion: 2, overview: String(data.overview || '').trim(),
+    chapters: (Array.isArray(data.chapters) ? data.chapters : []).slice(0, 16).map((chapter) => ({
+      title: String(chapter?.title || '').trim(),
+      lessons: (Array.isArray(chapter?.lessons) ? chapter.lessons : []).slice(0, 20).map((x) => ({
+        title: String(x?.title || '').trim(), summary: String(x?.summary || '').trim(), keyPoints: list(x?.keyPoints), skills: list(x?.skills),
+        formulas: formulas(x?.formulas), examples: examples(x?.examples), mistakes: list(x?.mistakes), figure: figure(x?.figure),
+      })).filter((x) => x.title),
+    })).filter((x) => x.title && x.lessons.length),
+    quickReference: (Array.isArray(data.quickReference) ? data.quickReference : []).slice(0, 20).map((x) => ({ title: String(x?.title || '').trim(), items: list(x?.items) })).filter((x) => x.title && x.items.length),
+    studyPlan: list(data.studyPlan, 20), parentTips: list(data.parentTips, 20),
+  };
+}
+
 export async function generateAnswerKey({ items, subject, gradeLevel, locale = 'vi', route }) {
   const system = `You are an experienced${subject ? ` ${subject}` : ''} teacher${gradeLevel ? ` (grade ${gradeLevel})` : ''} writing the official answer key and grading guide ("Hướng dẫn chấm và đáp án") of a Vietnamese school exam.
 Solve every question yourself carefully and correctly; double-check calculations.
