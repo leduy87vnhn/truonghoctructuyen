@@ -516,6 +516,91 @@ const VIDEO_ERRORS = {
   FILE_TOO_LARGE: 'File video vượt quá dung lượng cho phép',
 };
 
+// Safari iPhone/iPad: trình tải xuống của Safari hay báo "tải không thành công" ở gần cuối với video lớn
+// (server đã gửi đủ byte), còn tải cả file một lần bằng fetch thì bị đứt giữa chừng. Nên trên iOS tải
+// từng đoạn nhỏ (HTTP Range, đoạn lỗi tự thử lại), ghép thành file rồi mở bảng Chia sẻ để lưu.
+const IS_IOS = typeof navigator !== 'undefined'
+  && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+const CHUNK_BYTES = 4 * 1048576;
+
+async function fetchVideoInChunks(url, type, onProgress, signal) {
+  const parts = [];
+  let pos = 0, total = null;
+  while (total === null || pos < total) {
+    let buf = null;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const r = await fetch(url, { headers: { Range: `bytes=${pos}-${pos + CHUNK_BYTES - 1}` }, cache: 'no-store', signal });
+        if (r.status === 200) { // server bỏ qua Range: nhận nguyên file
+          buf = await r.arrayBuffer(); parts.length = 0; pos = 0; total = buf.byteLength; break;
+        }
+        if (r.status !== 206) throw Object.assign(new Error(`HTTP ${r.status}`), { fatal: r.status === 404 });
+        total = Number(String(r.headers.get('Content-Range') || '').split('/')[1]) || null;
+        buf = await r.arrayBuffer();
+        if (!buf.byteLength) throw new Error('Đoạn rỗng');
+        break;
+      } catch (e) {
+        if (signal?.aborted || e.fatal || attempt >= 5) throw e;
+        await new Promise((res) => setTimeout(res, 1000 * attempt));
+      }
+    }
+    parts.push(buf);
+    pos += buf.byteLength;
+    if (total === null) total = pos; // không có Content-Range: coi như đã đủ
+    onProgress(pos, total);
+  }
+  return new File(parts, url.split('/').pop().split('?')[0], { type });
+}
+
+/** Một dòng file video trên server + nút tải về máy. */
+function VideoDownloadRow({ file: f, showing }) {
+  const toast = useToast(), errText = useErrorText();
+  const [state, setState] = useState(null); // { pct } khi đang tải; { file } khi xong (iOS)
+  const abort = useRef(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const type = /\.webm$/i.test(f.name) ? 'video/webm' : 'video/mp4';
+  /** Máy tính / Android: để trình duyệt tự tải bằng link ký số (có tiến trình trong mục tải xuống). */
+  const browserDownload = async () => {
+    try {
+      const { url } = await api.post(`/admin/intro-video/files/${encodeURIComponent(f.name)}/link`);
+      const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      toast.info('Trình duyệt đang tải video, xem tiến trình ở mục tải xuống');
+    } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
+  };
+  const iosDownload = async () => {
+    const ctrl = new AbortController(); abort.current = ctrl;
+    setState({ pct: 0 });
+    try {
+      const file = await fetchVideoInChunks(`/api/media/${encodeURIComponent(f.name)}`, type, (done, total) => setState({ pct: Math.floor((done / total) * 100) }), ctrl.signal);
+      setState({ file });
+      toast.success('Đã tải xong. Bấm "Lưu video" để lưu vào máy.');
+    } catch (e) {
+      setState(null);
+      if (!ctrl.signal.aborted) toast.error(`Tải video không thành công (${e.message}). Kiểm tra mạng rồi bấm tải lại.`);
+    }
+  };
+  /** Phải gọi ngay trong lần bấm của người dùng thì Safari mới cho mở bảng Chia sẻ. */
+  const save = async () => {
+    const file = state.file;
+    try {
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: f.name }); return; }
+    } catch (e) { if (e.name === 'AbortError') return; }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  return <div className="row between card-flat" style={{ padding: '8px 12px', flexWrap: 'wrap', gap: 8 }}>
+    <span className="small"><Video size={15} style={{ verticalAlign: 'text-bottom' }} /> {f.name} <span className="muted">· {fmtSize(f.size)}{showing ? ' · đang hiển thị' : ''}</span></span>
+    {!IS_IOS && <AsyncButton className="btn btn-soft btn-sm" onClick={browserDownload}><Download size={15} /> Tải về máy</AsyncButton>}
+    {IS_IOS && !state && <button type="button" className="btn btn-soft btn-sm" onClick={iosDownload}><Download size={15} /> Tải về máy</button>}
+    {IS_IOS && state && state.pct != null && <span className="row" style={{ gap: 8 }}>
+      <progress max={100} value={state.pct} style={{ width: 110 }} /> <span className="xs">{state.pct}%</span>
+      <button type="button" className="btn btn-ghost btn-xs" onClick={() => abort.current?.abort()}>Hủy</button>
+    </span>}
+    {IS_IOS && state?.file && <button type="button" className="btn btn-primary btn-sm" onClick={save}><Download size={15} /> Lưu video</button>}
+  </div>;
+}
+
 /** Chọn video giới thiệu hiển thị ở trang tổng quan, đăng nhập, đăng ký và trợ lý hướng dẫn. */
 function IntroVideoPanel({ onDirtyChange }) {
   const data = useApi('/admin/intro-video');
@@ -591,10 +676,8 @@ function IntroVideoPanel({ onDirtyChange }) {
       </Field>}
       {files.length > 0 && <div className="stack-sm">
         <b className="small">Tải video trên server về máy</b>
-        {files.map((f) => <div className="row between card-flat" key={f.name} style={{ padding: '8px 12px' }}>
-          <span className="small"><Video size={15} style={{ verticalAlign: 'text-bottom' }} /> {f.name} <span className="muted">· {fmtSize(f.size)}{current?.source === 'server' && current.url.includes(`/${encodeURIComponent(f.name)}?`) ? ' · đang hiển thị' : ''}</span></span>
-          <AsyncButton className="btn btn-soft btn-sm" onClick={async () => { try { const { url } = await api.post(`/admin/intro-video/files/${encodeURIComponent(f.name)}/link`); const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); toast.info('Trình duyệt đang tải video, xem tiến trình ở mục tải xuống'); } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); } }}><Download size={15} /> Tải về máy</AsyncButton>
-        </div>)}
+        {files.map((f) => <VideoDownloadRow key={f.name} file={f} showing={current?.source === 'server' && current.url.includes(`/${encodeURIComponent(f.name)}?`)} />)}
+        {IS_IOS && <span className="xs muted">Trên iPhone/iPad: video được tải từng đoạn ngay trong trang (mất mạng giữa chừng sẽ tự thử lại), xong bấm <b>Lưu video</b> rồi chọn <b>Lưu video</b> (vào Ảnh) hoặc <b>Lưu vào Tệp</b>.</span>}
       </div>}
       {form.source === 'link' && <Field label="Link video (https)"><input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}
       {form.source !== 'off' && <Field label="Tiêu đề cửa sổ video (không bắt buộc)"><input className="input" maxLength={200} placeholder="Video giới thiệu Teacher Assistant" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>}
