@@ -70,6 +70,7 @@ function ExamLibrarySearch({ open, onClose, onSaved }) {
 }
 
 const STATUSES = ['', 'draft', 'pending_review', 'published'];
+const PAGE = 24; // số thẻ đề mỗi trang
 
 /** "de-ab 12cd" → "DE-AB12CD"; null nếu không giống mã đề. */
 export function shareCodeOf(raw) {
@@ -231,14 +232,22 @@ export default function Exams() {
   const tabs = useMemo(() => buildSubjectTabs(subjectCounts, catalog, t('common.all')), [subjectCounts, catalog, t]);
   const current = tab && tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key || null;
   const subjectParam = current && current !== ALL ? current : '';
+  const [page, setPage] = useState(0);
+  // Đổi bộ lọc (tìm kiếm / tab bộ môn / khối / loại kiểm tra / chế độ xem toàn bộ) thì quay về trang đầu.
+  useEffect(() => { setPage(0); }, [status, search, current, filters.gradeLevel, filters.assessmentType, showAll]);
   const qs = new URLSearchParams({
     ...(showAll && { public: '1' }),
     ...(status && { status }), ...(search && { q: search }),
     ...(subjectParam && { subject: subjectParam }),
     ...(filters.gradeLevel && { gradeLevel: filters.gradeLevel }),
     ...(filters.assessmentType && { assessmentType: filters.assessmentType }),
+    limit: PAGE,
+    ...(page > 0 && { offset: page * PAGE }),
   }).toString();
   const { data, loading, error, reload } = useApi(`/exams${qs ? `?${qs}` : ''}`, [qs]);
+  const items = data?.items || [];
+  const total = data?.total ?? items.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
   const [info, setInfo] = useState(emptyExamInfo());
   const [assigning, setAssigning] = useState(null);
   const [copying, setCopying] = useState(null);
@@ -314,13 +323,14 @@ export default function Exams() {
         ))}
       </div>}
 
-      {loading || countsLoading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
+      {loading || countsLoading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : items.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
         <SharedExamCard code={shareCodeOf(search)} onCopied={(r) => nav(`/exams/${r.id}`)} />
-      ) : data.length === 0 ? (
+      ) : items.length === 0 ? (
         <Empty icon={ClipboardList} title={t('exams.empty')} desc={t('exams.emptyDesc')} />
       ) : (
+        <>
         <div className="grid-cards">
-          {data.map((e) => (
+          {items.map((e) => (
             <div key={`${e.saved ? 's' : 'm'}-${e.id}`} className="card stack-sm clickable" style={e.saved ? { borderStyle: 'dashed' } : undefined} onClick={() => { if (showAll && !e.saved) return; nav(e.saved ? `/exams/shared/${e.share_code}` : `/exams/${e.id}`); }}>
               <div className="row" style={{ alignItems: 'flex-start' }}>
                 <div className="grow">
@@ -360,6 +370,17 @@ export default function Exams() {
             </div>
           ))}
         </div>
+        {pages > 1 && (
+          <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <span className="small muted">{page * PAGE + 1}–{Math.min((page + 1) * PAGE, total)} / {total} đề</span>
+            <div className="row">
+              <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Trước</button>
+              <span className="small" style={{ padding: '0 10px' }}>Trang {page + 1}/{pages}</span>
+              <button className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Sau ›</button>
+            </div>
+          </div>
+        )}
+        </>
       )}
       {can('exam.manage') && <button className="fab" onClick={() => { setInfo(emptyExamInfo()); setParams({ new: '1' }); }}><Plus size={26} /></button>}
 

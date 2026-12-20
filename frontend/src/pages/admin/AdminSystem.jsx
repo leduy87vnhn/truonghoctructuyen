@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
@@ -826,6 +827,7 @@ function MobileAppPanel() {
 
 export default function AdminSystem() {
   const { t } = useTranslation();
+  const nav = useNavigate();
   const { data, loading, error, reload } = useApi('/admin/stats');
   const [tab, setTab] = useState('mail');
   const [unsaved, setUnsaved] = useState(0);
@@ -842,10 +844,10 @@ export default function AdminSystem() {
     <div className="stack">
       <PageHead title={t('nav.system')} sub={t('admin.systemSub')} />
       <div className="grid-2 grid-4">
-        <StatCard icon={UsersRound} value={data.users} label={t('admin.users')} tone="primary" />
-        <StatCard icon={UsersRound} value={data.teachers} label={t('admin.type.teacher')} tone="sky" />
-        <StatCard icon={UsersRound} value={data.students} label={t('admin.type.student')} tone="green" />
-        <StatCard icon={Building2} value={data.organizations} label={t('admin.organizations')} tone="orange" />
+        <StatCard icon={UsersRound} value={data.users} label={t('admin.users')} tone="primary" onClick={() => nav('/admin/users')} title="Xem danh sách người dùng" />
+        <StatCard icon={UsersRound} value={data.teachers} label={t('admin.type.teacher')} tone="sky" onClick={() => nav('/admin/users?type=teacher')} title="Xem danh sách giáo viên" />
+        <StatCard icon={UsersRound} value={data.students} label={t('admin.type.student')} tone="green" onClick={() => nav('/admin/users?type=student')} title="Xem danh sách học sinh" />
+        <StatCard icon={Building2} value={data.organizations} label={t('admin.organizations')} tone="orange" onClick={() => changeTab('orgs')} title="Xem danh sách tổ chức" />
       </div>
       {data.mail_failed_7d > 0 && <div className="form-error">{t('admin.mailFailed', { n: data.mail_failed_7d })}</div>}
       <Tabs value={tab} onChange={changeTab} tabs={[

@@ -34,7 +34,7 @@ export default function AssignModal({ open, onClose, onDone, examId, classId }) 
       gradeCategory: 'assignment',
       gradeWeight: 1,
     });
-    if (!examId) api.get('/exams?status=published').then(setExams).catch(() => setExams([]));
+    if (!examId) api.get('/exams?status=published').then((r) => setExams(r.items || [])).catch(() => setExams([]));
     // Chỉ giao bài cho lớp do chính mình tạo
     if (!classId) api.get('/classes').then((list) => setClasses((list || []).filter((c) => c.created_by === user?.id))).catch(() => setClasses([]));
   }, [open, examId, classId]);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Crown, KeyRound, Mail, MoreVertical, Pencil, RotateCcw, Search, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../../api.js';
@@ -174,7 +175,9 @@ function PlanForm({ user, onClose, onSaved }) {
 export default function AdminUsers() {
   const { t, i18n } = useTranslation();
   const { user: me } = useAuth();
-  const [filters, setFilters] = useState({ q: '', type: '', status: '', plan: '' });
+  const [sp] = useSearchParams();
+  // Nhận bộ lọc ban đầu từ URL (vd. /admin/users?type=teacher bấm từ thẻ thống kê ở trang Hệ thống).
+  const [filters, setFilters] = useState({ q: '', type: TYPES.includes(sp.get('type')) ? sp.get('type') : '', status: '', plan: '' });
   const [planFor, setPlanFor] = useState(null);
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);

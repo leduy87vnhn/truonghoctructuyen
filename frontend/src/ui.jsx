@@ -341,9 +341,9 @@ export function Field({ label, children, hint, required }) {
   );
 }
 
-export function StatCard({ icon: Icon, value, label, tone = 'primary', onClick }) {
+export function StatCard({ icon: Icon, value, label, tone = 'primary', onClick, title }) {
   return (
-    <div className={`card stat ${onClick ? 'clickable' : ''}`} onClick={onClick}>
+    <div className={`card stat ${onClick ? 'clickable' : ''}`} onClick={onClick} title={title}>
       <div className={`stat-ic tone-${tone}`}><Icon size={20} /></div>
       <div className="stat-val">{value ?? '—'}</div>
       <div className="stat-label">{label}</div>

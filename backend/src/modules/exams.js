@@ -126,17 +126,23 @@ router.get('/', async (req, res) => {
   const COLS = `e.*, u.full_name AS created_by_name,
             (SELECT count(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
             (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points`;
+  // Phân trang limit/offset (mặc định 300 để giữ tương thích nơi gọi cũ); total đếm theo đúng bộ lọc đang áp dụng.
+  const limit = Math.min(Math.max(Number(req.query.limit) || 300, 1), 300);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const { rows: cntRows } = await query(`SELECT count(*)::int AS n FROM exams e WHERE ${where}`, params);
+  const total = cntRows[0].n;
+  params.push(limit, offset);
   const { rows } = await query(
     `SELECT ${COLS}, ${savedExpr},
             (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id AND a.workspace_id = e.workspace_id) AS assignment_count
        FROM exams e LEFT JOIN users u ON u.id = e.created_by
-      WHERE ${where} ORDER BY e.updated_at DESC LIMIT 300`,
+      WHERE ${where} ORDER BY e.updated_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   );
   // Đề đã "Lưu" (của người khác, đã xuất bản): hiện cùng Kho đề, không sao chép.
   // Chế độ public=1 đã gồm sẵn đề công khai trong danh sách chính, không gộp riêng nữa.
   let saved = [];
-  if (!publicAll && req.query.mine !== '1' && (!req.query.status || req.query.status === 'published')) {
+  if (offset === 0 && !publicAll && req.query.mine !== '1' && (!req.query.status || req.query.status === 'published')) {
     const sp = [req.user.id, req.ws.id];
     let sw = '';
     if (req.query.q) { sp.push(`%${req.query.q}%`, normalizeShareCode(req.query.q)); sw = ` AND (e.title ILIKE $3 OR e.share_code = $4)`; }
@@ -157,7 +163,7 @@ router.get('/', async (req, res) => {
   const all = [...rows, ...saved];
   const taken = await participationCounts(all.map((r) => r.id));
   for (const r of all) r.taken_count = taken.get(r.id) || 0;
-  res.json(all);
+  res.json({ items: all, total });
 });
 
 // Số đề theo từng bộ môn — cho thanh tab bộ môn ở Kho đề (gồm cả đề đã lưu của người khác).
