@@ -142,7 +142,12 @@ async function callChatJson(messages, { temperature, category, route }) {
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const res = await client.chat.completions.create(
-        { model, messages, temperature, response_format: { type: 'json_object' } },
+        {
+          model, messages, temperature, response_format: { type: 'json_object' },
+          ...(route.provider === 'LOCAL' && category === 'CURRICULUM_SUMMARY_V2'
+            ? { reasoning_effort: 'none', max_tokens: 12000 }
+            : {}),
+        },
         { timeout: AI_TIMEOUT_MS },
       );
       const choice = res.choices[0];
