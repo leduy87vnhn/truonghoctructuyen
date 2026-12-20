@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookMarked, CheckCircle2, Lightbulb, Link2 } from 'lucide-react';
-import { Empty, ErrorBox, PageHead, Spinner, useApi } from '../ui.jsx';
+import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
 
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
 
@@ -18,9 +18,9 @@ export default function KnowledgeSummary() {
     <PageHead title="Tổng Hợp Kiến Thức" sub="Ôn nhanh các mạch kiến thức trọng tâm theo khối lớp và bộ môn." />
     <div className="card stack-sm">
       <b>Khối lớp</b>
-      <div className="tabs" style={{ overflowX: 'auto', maxWidth: '100%', alignSelf: 'stretch' }}>{GRADES.map((x) => <button key={x} className={`tab ${grade === x ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setGrade(x)}>Lớp {x}</button>)}</div>
+      <Tabs tabs={GRADES.map((x) => ({ key: x, label: `Lớp ${x}` }))} value={grade} onChange={setGrade} />
       <b>Bộ môn</b>
-      {catalog.loading ? <Spinner small /> : catalog.error ? <ErrorBox error={catalog.error} onRetry={catalog.reload} /> : <div className="tabs" style={{ overflowX: 'auto', maxWidth: '100%', alignSelf: 'stretch' }}>{(catalog.data || []).map((x) => <button key={x.id} className={`tab ${subjectId === x.id ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setSubjectId(x.id)}>{x.name}</button>)}</div>}
+      {catalog.loading ? <Spinner small /> : catalog.error ? <ErrorBox error={catalog.error} onRetry={catalog.reload} /> : <Tabs tabs={(catalog.data || []).map((x) => ({ key: x.id, label: x.name }))} value={subjectId} onChange={setSubjectId} />}
     </div>
     {!subjectId ? <Empty title="Khối lớp này chưa có môn học phù hợp" /> : summary.loading ? <div className="card center stack-sm"><Spinner /><b>Đang chuẩn bị bản tổng hợp kiến thức…</b><span className="small muted">Lần mở đầu tiên của một khối–môn có thể mất thêm thời gian; các lần sau dùng bản đã lưu.</span></div> : summary.error ? <ErrorBox error={summary.error} onRetry={summary.reload} /> : d && <>
       <div className="card stack-sm"><div className="row"><BookMarked /><h2>{d.subject.name} · Lớp {d.gradeLevel}</h2></div><p>{d.content.overview}</p><p className="xs muted">{d.note}</p></div>
