@@ -10,7 +10,7 @@ import { api, store } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Spinner, colorFor, initials, useErrorText, useToast } from '../ui.jsx';
 import FriendsPanel from '../components/FriendsPanel.jsx';
-import { EMOJI_GROUPS, STICKERS, isJumboEmoji, pushRecentEmoji, recentEmoji } from '../components/emojiData.js';
+import { CUSTOM_STICKERS, EMOJI_GROUPS, STICKERS, customSticker, isJumboEmoji, pushRecentEmoji, recentEmoji } from '../components/emojiData.js';
 
 const PAGE = 100;
 const GROUP_GAP_MS = 5 * 60 * 1000;
@@ -44,7 +44,7 @@ function shortTime(d) {
 function preview(room, meId) {
   if (!room.last_seq) return 'Chưa có tin nhắn';
   const who = room.last_sender_id === meId ? 'Bạn: ' : room.kind !== 'DM' && room.last_sender_name ? `${room.last_sender_name.split(' ').pop()}: ` : '';
-  const body = room.last_kind === 'IMAGE' ? '[Hình ảnh]' : room.last_kind === 'VIDEO' ? '[Video]' : room.last_text;
+  const body = room.last_kind === 'IMAGE' ? '[Hình ảnh]' : room.last_kind === 'VIDEO' ? '[Video]' : customSticker(room.last_text) ? '[Cảm xúc Lớp Học]' : room.last_text;
   return who + body;
 }
 
@@ -65,23 +65,23 @@ function RichText({ text, mentions, meId }) {
 }
 
 function EmojiPicker({ onPick, onClose }) {
-  const [tab, setTab] = useState(recentEmoji().length ? 'recent' : 'smileys');
+  const [tab, setTab] = useState('lhtt');
   const ref = useRef(null);
   useEffect(() => {
     const off = (e) => { if (ref.current && !ref.current.contains(e.target) && !e.target.closest('.zc-emoji-toggle')) onClose(); };
     document.addEventListener('pointerdown', off);
     return () => document.removeEventListener('pointerdown', off);
   }, [onClose]);
-  const groups = [{ key: 'recent', label: 'Gần đây', icon: '🕘', items: recentEmoji() }, { key: 'stickers', label: 'Biểu tượng', icon: '⭐', items: STICKERS, big: true }, ...EMOJI_GROUPS];
-  const g = groups.find((x) => x.key === tab) || groups[2];
+  const groups = [{ key: 'lhtt', label: 'Cảm xúc Lớp Học', icon: '🤖', items: CUSTOM_STICKERS, custom: true, big: true }, { key: 'recent', label: 'Gần đây', icon: '🕘', items: recentEmoji() }, { key: 'stickers', label: 'Biểu tượng', icon: '⭐', items: STICKERS, big: true }, ...EMOJI_GROUPS];
+  const g = groups.find((x) => x.key === tab) || groups[0];
   return <div className="zc-emoji" ref={ref} role="dialog" aria-label="Chọn emoji">
-    <div className="zc-emoji-title">{g.big ? 'Biểu tượng — bấm để gửi ngay' : g.label}</div>
-    <div className={`zc-emoji-grid ${g.big ? 'big' : ''}`}>
-      {g.items.length ? g.items.map((e, i) => <button key={`${e}${i}`} type="button" onClick={() => { pushRecentEmoji(e); onPick(e, !!g.big); }}>{e}</button>)
+    <div className="zc-emoji-title">{g.custom ? 'Cảm xúc Lớp Học — bộ mặc định' : g.big ? 'Biểu tượng — bấm để gửi ngay' : g.label}</div>
+    <div className={`zc-emoji-grid ${g.big ? 'big' : ''} ${g.custom ? 'custom' : ''}`}>
+      {g.items.length ? g.items.map((e, i) => <button key={`${g.custom?e.id:e}${i}`} type="button" title={g.custom?e.label:undefined} aria-label={g.custom?e.label:undefined} onClick={() => { if(!g.custom)pushRecentEmoji(e); onPick(g.custom?e.token:e, !!g.big); }}>{g.custom?<span className="lhtt-sticker" style={{'--sticker-x':`${e.col*33.333}%`,'--sticker-y':`${e.row*33.333}%`}}/>:e}</button>)
         : <div className="xs muted" style={{ gridColumn: '1/-1', padding: 12 }}>Chưa dùng emoji nào</div>}
     </div>
     <div className="zc-emoji-tabs">
-      {groups.map((x) => <button key={x.key} type="button" title={x.label} className={x.key === tab ? 'active' : ''} onClick={() => setTab(x.key)}>{x.icon}</button>)}
+      {groups.map((x) => <button key={x.key} type="button" title={x.label} className={`${x.key === tab ? 'active' : ''} ${x.custom ? 'featured' : ''}`} onClick={() => setTab(x.key)}>{x.icon}{x.custom&&<small>Lớp Học</small>}</button>)}
     </div>
   </div>;
 }
@@ -248,7 +248,8 @@ function Composer({ room, settings, onSent, disabled, apiRef }) {
 
 function Message({ msg, mine, first, last, meId, isGroup, onImage, onDelete, onReport, onMention, active, setActive }) {
   const gone = msg.status === 'HIDDEN' || msg.status === 'DELETED';
-  const jumbo = !gone && msg.kind === 'TEXT' && isJumboEmoji(msg.body_text);
+  const mascotSticker = !gone && msg.kind === 'TEXT' ? customSticker(msg.body_text) : null;
+  const jumbo = !!mascotSticker || (!gone && msg.kind === 'TEXT' && isJumboEmoji(msg.body_text));
   const media = !gone && msg.attachment;
   const mentionedMe = (msg.mentions || []).some((m) => m.id === meId);
   return <div className={`zc-row ${mine ? 'mine' : ''} ${first ? 'first' : ''} ${last ? 'last' : ''}`}>
@@ -262,7 +263,7 @@ function Message({ msg, mine, first, last, meId, isGroup, onImage, onDelete, onR
               style={msg.attachment.width ? { aspectRatio: `${msg.attachment.width} / ${msg.attachment.height}` } : undefined}
               onClick={(e) => { e.stopPropagation(); onImage(msg.attachment.url); }} />}
             {msg.kind === 'VIDEO' && media && <video className="zc-video" src={msg.attachment.url} controls playsInline preload="metadata" onClick={(e) => e.stopPropagation()} />}
-            {msg.body_text && <div className="zc-text"><RichText text={msg.body_text} mentions={msg.mentions} meId={meId} /></div>}
+            {mascotSticker ? <div className="zc-custom-message" title={mascotSticker.label}><span className="lhtt-sticker" style={{'--sticker-x':`${mascotSticker.col*33.333}%`,'--sticker-y':`${mascotSticker.row*33.333}%`}}/></div> : msg.body_text && <div className="zc-text"><RichText text={msg.body_text} mentions={msg.mentions} meId={meId} /></div>}
           </>}
           {last && !jumbo && <div className="zc-time">{timeOf(msg.created_at)}</div>}
         </div>

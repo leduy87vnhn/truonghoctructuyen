@@ -639,10 +639,17 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .zc-emoji-grid.big { grid-template-columns: repeat(5, 1fr); }
 .zc-emoji-grid button { border: 0; background: none; font-size: 1.45rem; height: 38px; border-radius: 8px; cursor: pointer; }
 .zc-emoji-grid.big button { font-size: 2.2rem; height: 56px; }
+.zc-emoji-grid.custom { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.zc-emoji-grid.custom button { height: 72px; padding: 2px; }
+.lhtt-sticker { display: inline-block; width: 64px; height: 64px; max-width: 100%; background-image: url('/chat/lop-hoc-emotions-v1.webp'); background-size: 400% 400%; background-position: var(--sticker-x) var(--sticker-y); background-repeat: no-repeat; vertical-align: middle; }
+.zc-custom-message .lhtt-sticker { width: 120px; height: 120px; max-width: none; }
+.zc-custom-message { line-height: 0; padding: 2px; }
 .zc-emoji-grid button:hover { background: #f1f4fa; }
 .zc-emoji-tabs { display: flex; border-top: 1px solid var(--border); overflow-x: auto; }
 .zc-emoji-tabs button { flex: 1; min-width: 34px; border: 0; background: none; height: 36px; font-size: 1.1rem; cursor: pointer; opacity: .6; }
 .zc-emoji-tabs button.active { opacity: 1; box-shadow: inset 0 -2px 0 var(--zc-blue); }
+.zc-emoji-tabs button.featured { min-width: 74px; opacity: 1; color: var(--zc-blue); background: #eef3ff; display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.zc-emoji-tabs button.featured small { font-size: .62rem; font-weight: 700; }
 .zc-mention-pop { position: absolute; bottom: 100%; left: 10px; right: 10px; max-width: 360px; z-index: 21; background: #fff; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); max-height: 260px; overflow-y: auto; margin-bottom: 6px; padding: 4px; }
 .zc-mention-pop button { display: flex; gap: 10px; align-items: center; width: 100%; border: 0; background: none; padding: 6px 8px; border-radius: 8px; cursor: pointer; text-align: left; font: inherit; color: var(--text); }
 .zc-mention-pop .zc-mp-name { flex: 1; min-width: 0; }
