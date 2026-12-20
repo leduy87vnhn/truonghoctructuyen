@@ -84,8 +84,19 @@ router.post('/library/:id/save', requirePerm('exam.manage', 'question.manage'), 
 
 router.get('/', async (req, res) => {
   const params = [req.ws.id];
-  let where = `e.workspace_id = $1 AND e.status <> 'archived'`;
-  if (req.query.status) {
+  // public=1: "Xem toàn bộ kho đề" — toàn bộ đề gốc đã xuất bản (không phải bản sao), trừ workspace hiện tại.
+  const publicAll = req.query.public === '1';
+  let savedExpr = 'false AS saved';
+  let where;
+  if (publicAll) {
+    params.push(req.user.id);
+    const userIdx = params.length;
+    where = `e.status = 'published' AND e.workspace_id <> $1 AND e.source_exam_id IS NULL AND e.created_by <> $${userIdx}`;
+    savedExpr = `(EXISTS(SELECT 1 FROM exam_bookmarks b WHERE b.exam_id = e.id AND b.user_id = $${userIdx})) AS saved`;
+  } else {
+    where = `e.workspace_id = $1 AND e.status <> 'archived'`;
+  }
+  if (!publicAll && req.query.status) {
     params.push(req.query.status);
     where += ` AND e.status = $${params.length}`;
   }
@@ -94,7 +105,7 @@ router.get('/', async (req, res) => {
     params.push(`%${req.query.q}%`, normalizeShareCode(req.query.q));
     where += ` AND (e.title ILIKE $${params.length - 1} OR e.share_code = $${params.length})`;
   }
-  if (req.query.mine === '1') {
+  if (!publicAll && req.query.mine === '1') {
     params.push(req.user.id);
     where += ` AND e.created_by = $${params.length}`;
   }
@@ -116,15 +127,16 @@ router.get('/', async (req, res) => {
             (SELECT count(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
             (SELECT COALESCE(sum(points),0) FROM exam_questions eq WHERE eq.exam_id = e.id) AS total_points`;
   const { rows } = await query(
-    `SELECT ${COLS}, false AS saved,
+    `SELECT ${COLS}, ${savedExpr},
             (SELECT count(*) FROM assignments a WHERE a.exam_id = e.id AND a.workspace_id = e.workspace_id) AS assignment_count
        FROM exams e LEFT JOIN users u ON u.id = e.created_by
       WHERE ${where} ORDER BY e.updated_at DESC LIMIT 300`,
     params,
   );
   // Đề đã "Lưu" (của người khác, đã xuất bản): hiện cùng Kho đề, không sao chép.
+  // Chế độ public=1 đã gồm sẵn đề công khai trong danh sách chính, không gộp riêng nữa.
   let saved = [];
-  if (req.query.mine !== '1' && (!req.query.status || req.query.status === 'published')) {
+  if (!publicAll && req.query.mine !== '1' && (!req.query.status || req.query.status === 'published')) {
     const sp = [req.user.id, req.ws.id];
     let sw = '';
     if (req.query.q) { sp.push(`%${req.query.q}%`, normalizeShareCode(req.query.q)); sw = ` AND (e.title ILIKE $3 OR e.share_code = $4)`; }
@@ -150,6 +162,16 @@ router.get('/', async (req, res) => {
 
 // Số đề theo từng bộ môn — cho thanh tab bộ môn ở Kho đề (gồm cả đề đã lưu của người khác).
 router.get('/subject-counts', async (req, res) => {
+  // public=1: số đề đã xuất bản theo bộ môn trên toàn thư viện công khai (khi bật "Xem toàn bộ kho đề").
+  if (req.query.public === '1') {
+    const { rows } = await query(
+      `SELECT subject, count(*)::int AS n FROM exams
+        WHERE status = 'published' AND workspace_id <> $1 AND source_exam_id IS NULL AND created_by <> $2
+        GROUP BY subject`,
+      [req.ws.id, req.user.id],
+    );
+    return res.json(rows);
+  }
   const { rows } = await query(
     `SELECT subject, count(*)::int AS n FROM (
        SELECT subject FROM exams WHERE workspace_id = $1 AND status <> 'archived'

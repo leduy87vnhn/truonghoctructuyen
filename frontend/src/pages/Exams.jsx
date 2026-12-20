@@ -225,12 +225,14 @@ export default function Exams() {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState(null); // tên môn | NONE | ALL; null = chưa chọn (lấy tab đầu)
   const [filters, setFilters] = useState({ gradeLevel: '', assessmentType: '' });
+  const [showAll, setShowAll] = useState(false); // "Xem toàn bộ kho đề": xem mọi đề đã xuất bản, không chỉ kho của mình
   const catalog = useSubjects();
-  const { data: subjectCounts, loading: countsLoading } = useApi('/exams/subject-counts');
+  const { data: subjectCounts, loading: countsLoading } = useApi(showAll ? '/exams/subject-counts?public=1' : '/exams/subject-counts', [showAll]);
   const tabs = useMemo(() => buildSubjectTabs(subjectCounts, catalog, t('common.all')), [subjectCounts, catalog, t]);
   const current = tab && tabs.some((x) => x.key === tab) ? tab : tabs[0]?.key || null;
   const subjectParam = current && current !== ALL ? current : '';
   const qs = new URLSearchParams({
+    ...(showAll && { public: '1' }),
     ...(status && { status }), ...(search && { q: search }),
     ...(subjectParam && { subject: subjectParam }),
     ...(filters.gradeLevel && { gradeLevel: filters.gradeLevel }),
@@ -302,12 +304,15 @@ export default function Exams() {
           <option value="">Loại kiểm tra: Tất cả</option>
           {ASSESSMENT_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
+        <label className="check" style={{ flex: '1 1 100%' }} title="Xem toàn bộ đề đã xuất bản trong thư viện công khai">
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Xem toàn bộ kho đề
+        </label>
       </div>
-      <div className="chips">
+      {!showAll && <div className="chips">
         {STATUSES.map((s) => (
           <button key={s} className={`chip ${status === s ? 'active' : ''}`} onClick={() => setParams(s ? { status: s } : {})}>{s ? t(`exam.status.${s}`) : t('common.all')}</button>
         ))}
-      </div>
+      </div>}
 
       {loading || countsLoading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : data.length === 0 && shareCodeOf(search) && can('exam.manage') ? (
         <SharedExamCard code={shareCodeOf(search)} onCopied={(r) => nav(`/exams/${r.id}`)} />
@@ -316,13 +321,13 @@ export default function Exams() {
       ) : (
         <div className="grid-cards">
           {data.map((e) => (
-            <div key={`${e.saved ? 's' : 'm'}-${e.id}`} className="card stack-sm clickable" style={e.saved ? { borderStyle: 'dashed' } : undefined} onClick={() => nav(e.saved ? `/exams/shared/${e.share_code}` : `/exams/${e.id}`)}>
+            <div key={`${e.saved ? 's' : 'm'}-${e.id}`} className="card stack-sm clickable" style={e.saved ? { borderStyle: 'dashed' } : undefined} onClick={() => { if (showAll && !e.saved) return; nav(e.saved ? `/exams/shared/${e.share_code}` : `/exams/${e.id}`); }}>
               <div className="row" style={{ alignItems: 'flex-start' }}>
                 <div className="grow">
                   <div className="bold">{e.title}</div>
                   <div className="small muted">{[e.subject, e.grade_level && `${t('common.grade')} ${e.grade_level}`].filter(Boolean).join(' · ') || '—'}</div>
                 </div>
-                <div className="dropdown" onClick={(ev) => ev.stopPropagation()}>
+                {!(showAll && !e.saved) && <div className="dropdown" onClick={(ev) => ev.stopPropagation()}>
                   <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setMenu(menu === e.id ? null : e.id)}><MoreVertical size={18} /></button>
                   {menu === e.id && (
                     <div className="menu" onMouseLeave={() => setMenu(null)}>
@@ -333,7 +338,7 @@ export default function Exams() {
                       {e.saved && <button onClick={async () => { setMenu(null); await api.del(`/exams/saved/${e.id}`); toast.success('Đã bỏ lưu đề.'); reload(); }}><BookmarkX size={16} /> Bỏ lưu đề</button>}
                     </div>
                   )}
-                </div>
+                </div>}
               </div>
               <div className="row-wrap">
                 {e.saved ? <Badge tone="sky"><Bookmark size={12} /> Đã lưu</Badge> : <ExamStatusBadge status={e.status} />}
@@ -345,8 +350,11 @@ export default function Exams() {
                 {e.assignment_count > 0 && <Badge tone="green">{t('exams.assignedN', { n: e.assignment_count })}</Badge>}
                 {Number(e.taken_count) > 0 && <ExamStatsBadge examId={e.id} count={e.taken_count} />}
               </div>
+              {showAll && !e.saved && (
+                <AsyncButton className="btn btn-primary btn-sm" onClick={async (ev) => { ev.stopPropagation(); try { await api.post(`/exams/library/${e.id}/save`); toast.success('Đã lưu đề vào kho của bạn.'); reload(); } catch (err) { toast.error(errText(err)); } }}><Bookmark size={15} /> Lưu đề</AsyncButton>
+              )}
               <div className="row between"><span className="xs muted">{e.created_by_name}</span><ShareCode code={e.share_code} compact /></div>
-              {e.status === 'published' && can('assignment.manage') && (
+              {e.status === 'published' && can('assignment.manage') && !showAll && (
                 <button className="btn btn-soft btn-sm" onClick={(ev) => { ev.stopPropagation(); setAssigning(e); }}><Send size={15} /> {t('assignments.assign')}</button>
               )}
             </div>
