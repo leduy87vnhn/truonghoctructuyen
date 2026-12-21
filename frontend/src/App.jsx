@@ -47,6 +47,7 @@ import JoinClass from './pages/JoinClass.jsx';
 import SelfStudy from './pages/SelfStudy.jsx';
 import PublicAssignment from './pages/PublicAssignment.jsx';
 import KnowledgeSummary from './pages/KnowledgeSummary.jsx';
+import { useVisitTracking } from './trackVisit.js';
 
 function RequireLogin() {
   const loc = useLocation();
@@ -66,6 +67,9 @@ const PUBLIC_ASSIGNMENT_ROUTE = <Route path="/do-bai/:token" element={<PublicAss
 
 export default function App() {
   const { loading, user, isStudent, isParent, isAdmin, workspace } = useAuth();
+
+  // Đếm lượt truy cập trang chủ (gửi 1 lần/lần tải trang, ID ẩn danh).
+  useVisitTracking();
 
   if (loading) {
     return (

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
+import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Globe, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
@@ -825,6 +825,81 @@ function MobileAppPanel() {
   );
 }
 
+/** Panel thống kê lượt truy cập website (trang chủ). Số liệu từ /admin/stats/visits. */
+function VisitsPanel() {
+  const [days, setDays] = useState(30);
+  const { data, loading, error, reload } = useApi(`/admin/stats/visits?days=${days}`);
+  const s = data?.summary;
+  const series = data?.series || [];
+  const maxVisits = Math.max(1, ...series.map((d) => d.visits));
+  const delta = s ? s.today - s.yesterday : 0;
+
+  return (
+    <div className="stack">
+      <div className="card stack">
+        <h3 className="row"><Globe size={18} /> Lượt truy cập website</h3>
+        <p className="small muted">
+          Đếm theo thiết bị ẩn danh: mỗi thiết bị tối đa 1 lượt/ngày khi thống kê theo ngày,
+          bot và trình duyệt tự động bị bỏ qua. Số liệu có thể lệch 1–2 ngày so với Google Analytics.
+        </p>
+        <div className="row-wrap">
+          <span className="small muted">Khoảng thời gian:</span>
+          {[7, 30, 90].map((d) => (
+            <button key={d} className={`btn btn-sm ${days === d ? 'btn-primary' : 'btn-soft'}`} onClick={() => setDays(d)}>
+              {d} ngày
+            </button>
+          ))}
+          <AsyncButton className="btn btn-soft btn-sm" onClick={reload}>Làm mới</AsyncButton>
+        </div>
+      </div>
+      {error && <ErrorBox error={error} onRetry={reload} />}
+      {loading && <Spinner />}
+      {s && (
+        <div className="grid-2 grid-4">
+          <StatCard icon={Globe} value={s.today} label="Hôm nay" tone="primary"
+            title={delta === 0 ? 'Bằng hôm qua' : delta > 0 ? `+${delta} so với hôm qua` : `${delta} so với hôm qua`} />
+          <StatCard icon={Globe} value={s.yesterday} label="Hôm qua" tone="sky" />
+          <StatCard icon={Globe} value={s.last7} label="7 ngày gần nhất" tone="green" />
+          <StatCard icon={Globe} value={s.last30} label="30 ngày gần nhất" tone="orange" />
+          <StatCard icon={UsersRound} value={s.uniqueVisitors} label={`Khách riêng (${data.days} ngày)`} tone="sky" />
+          <StatCard icon={Gauge} value={s.totalVisits} label="Tổng lượt ghi nhận" tone="primary" />
+        </div>
+      )}
+      {data && (
+        <>
+          <div className="card stack">
+            <h3>Truy cập {data.days} ngày gần nhất</h3>
+            <div className="row" style={{ alignItems: 'flex-end', gap: 3, overflowX: 'auto' }}>
+              {series.map((d) => (
+                <div key={d.day} title={`${fmtDate(d.day)}: ${d.visits} khách · ${d.visits} lượt`}
+                  style={{ flex: 1, minWidth: 6, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: 80 }}>
+                  <div style={{ height: Math.max(2, Math.round((d.visits / maxVisits) * 80)), background: 'var(--primary, #4f7cff)', borderRadius: 2 }} />
+                </div>
+              ))}
+            </div>
+            <div className="row small muted" style={{ justifyContent: 'space-between' }}>
+              <span>{series[0] ? fmtDate(series[0].day) : ''}</span>
+              <span>Hôm nay</span>
+            </div>
+          </div>
+          {data.topPaths?.length > 0 && (
+            <div className="card table-wrap">
+              <table>
+                <thead><tr><th>Trang</th><th>Khách.unique</th><th>Lượt</th></tr></thead>
+                <tbody>
+                  {data.topPaths.map((p) => (
+                    <tr key={p.path}><td><code>{p.path}</code></td><td>{p.visitors}</td><td>{p.visits}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function AdminSystem() {
   const { t } = useTranslation();
   const nav = useNavigate();
@@ -855,6 +930,7 @@ export default function AdminSystem() {
         { key: 'sms', label: 'SMS', icon: Smartphone },
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'screens', label: 'Màn hình', icon: Eye },
+        { key: 'visits', label: 'Lượt truy cập', icon: Globe },
         { key: 'chat', label: 'Tin nhắn', icon: MessageCircle },
         { key: 'intro-video', label: 'Video giới thiệu', icon: Video },
         { key: 'mobile-app', label: 'Ứng dụng di động', icon: MonitorSmartphone },
@@ -871,6 +947,7 @@ export default function AdminSystem() {
       {tab === 'sms' && <SmsPanel />}
       {tab === 'notify' && <NotificationChannelsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'screens' && <ScreenVisibilityPanel />}
+      {tab === 'visits' && <VisitsPanel />}
       {tab === 'chat' && <ChatSettingsPanel onDirtyChange={onDirtyChange} />}
       {tab === 'intro-video' && <IntroVideoPanel onDirtyChange={onDirtyChange} />}
       {tab === 'mobile-app' && <MobileAppPanel />}

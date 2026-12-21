@@ -45,6 +45,7 @@ import publicAssignmentRoutes from './modules/publicAssignments.js';
 import knowledgeSummaryRoutes from './modules/knowledgeSummaries.js';
 import { introVideoAdminRouter, mediaStatic, siteRouter } from './modules/siteMedia.js';
 import { examErrorsAdminRouter } from './modules/examGenErrors.js';
+import { visitStatsRouter, visitsRouter } from './modules/siteVisits.js';
 
 export function createApp() {
   const app = express();
@@ -80,6 +81,8 @@ export function createApp() {
   // Video giới thiệu: file trong MEDIA_DIR (ngoài repo) + cấu hình công khai cho trang chủ/đăng nhập
   app.use('/api/media', mediaStatic);
   app.use('/api/site', siteRouter);
+  // Đếm lượt truy cập trang chủ (công khai, không cần đăng nhập)
+  app.use('/api/site', visitsRouter);
   app.use('/api/auth', authRoutes);
   app.use('/api/class-join', classJoinRoutes);
   app.use('/api/public-assignments', optionalAuth, publicAssignmentRoutes);
@@ -93,6 +96,8 @@ export function createApp() {
   app.use('/api/v1', authRequired, studentPortalV2Routes);
   app.use('/api/admin/intro-video', authRequired, requireSystemAdmin, introVideoAdminRouter);
   app.use('/api/admin/exam-errors', authRequired, requireSystemAdmin, examErrorsAdminRouter);
+  // Thống kê lượt truy cập — đặt trước '/api/admin' bắt chung
+  app.use('/api/admin', authRequired, requireSystemAdmin, visitStatsRouter);
   app.use('/api/admin', authRequired, requireSystemAdmin, adminRoutes);
   app.use('/api/admin/web-assistant', authRequired, waAdminRouter);
   app.use('/api/admin/knowledge', authRequired, knowledgeAdminRouter);
