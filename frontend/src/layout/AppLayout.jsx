@@ -278,13 +278,21 @@ export default function AppLayout({ student }) {
   const unread = useUnread();
   const nav = useNavigate();
   const loc = useLocation();
+  const mainRef = useRef(null);
   const [scrolled, setScrolled] = useState(false);
+  // Mobile (.main tự cuộn) theo dõi scrollTop của .main; desktop cuộn trên cửa sổ như trước.
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 4);
-    window.addEventListener('scroll', on, { passive: true });
-    return () => window.removeEventListener('scroll', on);
+    const onMain = () => setScrolled((mainRef.current?.scrollTop || 0) > 4);
+    const onWindow = () => setScrolled(window.scrollY > 4);
+    mainRef.current?.addEventListener('scroll', onMain, { passive: true });
+    window.addEventListener('scroll', onWindow, { passive: true });
+    return () => {
+      mainRef.current?.removeEventListener('scroll', onMain);
+      window.removeEventListener('scroll', onWindow);
+    };
   }, []);
   useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
     window.scrollTo(0, 0);
   }, [loc.pathname]);
 
@@ -331,7 +339,7 @@ export default function AppLayout({ student }) {
           </button>}
           <UserMenu />
         </header>
-        <main className="content">
+        <main className="content" ref={mainRef}>
           {screenEnabled(currentScreen) ? <Outlet key={workspace?.id || 'none'} /> : <div className="card stack"><h2>Màn hình đang được ẩn</h2><p className="muted">Quản trị viên hệ thống hiện không cho phép tài khoản thông thường truy cập màn hình này.</p></div>}
           <SiteFooter />
         </main>
