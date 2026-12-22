@@ -44,7 +44,7 @@ import selfStudyRoutes from './modules/selfStudy.js';
 import publicAssignmentRoutes from './modules/publicAssignments.js';
 import knowledgeSummaryRoutes from './modules/knowledgeSummaries.js';
 import { introVideoAdminRouter, mediaStatic, siteRouter } from './modules/siteMedia.js';
-import cartoonRoutes, { cartoonsAdminRouter } from './modules/cartoons.js';
+import cartoonRoutes, { cartoonsAdminRouter, cartoonStreamRouter } from './modules/cartoons.js';
 import { examErrorsAdminRouter } from './modules/examGenErrors.js';
 import { visitStatsRouter, visitsRouter } from './modules/siteVisits.js';
 
@@ -84,6 +84,7 @@ export function createApp() {
   // Video giới thiệu: file trong MEDIA_DIR (ngoài repo) + cấu hình công khai cho trang chủ/đăng nhập
   app.use('/api/media', mediaStatic);
   app.use('/api/site', siteRouter);
+  app.use('/api/cartoon-stream', cartoonStreamRouter);
   // Đếm lượt truy cập trang chủ (công khai, không cần đăng nhập)
   app.use('/api/site', visitsRouter);
   app.use('/api/auth', authRoutes);

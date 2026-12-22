@@ -10,6 +10,9 @@ import { z } from 'zod';
 import { query } from '../db/pool.js';
 import { badRequest, notFound, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
+import crypto from 'node:crypto';
+import { config } from '../config.js';
+import { packageHls, KEY_URI_PLACEHOLDER } from '../lib/hls.js';
 import { MEDIA_DIR, parseVideoLink } from './siteMedia.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +29,33 @@ export function slugify(name) {
 }
 export const episodeDir = (grade, subjectName) => `cartoons/lop-${grade}/${slugify(subjectName)}`;
 export const episodeBase = (no) => `tap-${String(no).padStart(2, '0')}`;
+
+/* ---------- chống tải video: HLS mã hóa + link ký số gắn người xem, hết hạn sau STREAM_TTL ---------- */
+const STREAM_TTL_SEC = 4 * 3600;
+const sign = (epId, uid, exp) => crypto.createHmac('sha256', config.jwtSecret).update(`cartoon-stream:${epId}:${uid}:${exp}`).digest('base64url');
+export function streamToken(epId, uid) {
+  const exp = Math.floor(Date.now() / 1000) + STREAM_TTL_SEC;
+  return `${uid}.${exp}.${sign(epId, uid, exp)}`;
+}
+function verifyToken(epId, token) {
+  const [uid, expS, sig] = String(token || '').split('.');
+  const exp = Number(expS);
+  if (!uid || !sig || !Number.isFinite(exp) || exp < Date.now() / 1000) return false;
+  const good = sign(epId, uid, exp);
+  return sig.length === good.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good));
+}
+const hlsDirOf = (ep) => `${episodeDir(ep.grade_level, ep.subject_name)}/${episodeBase(ep.episode_no)}-hls`;
+const hlsReady = (row) => !!(row.hls_dir && row.hls_key && fs.existsSync(path.join(abs(row.hls_dir), 'index.m3u8')));
+
+/** Đóng gói (lại) video trên server thành HLS mã hóa; lưu khóa vào DB. */
+export async function buildHls(ep) {
+  const src = ep.video_file && fileInfo(ep.video_file);
+  if (!src) throw badRequest('VIDEO_FILE_MISSING', 'Tập này chưa có video trên server');
+  const dir = hlsDirOf(ep);
+  const { key, segments } = await packageHls(abs(ep.video_file), abs(dir));
+  await query(`UPDATE cartoon_episodes SET hls_dir=$2, hls_key=$3, hls_ready_at=now(), updated_at=now() WHERE id=$1`, [ep.id, dir, key]);
+  return { dir, segments };
+}
 
 /** Chuyển phụ đề .srt sang WebVTT (thẻ <track> của trình duyệt chỉ đọc WebVTT). */
 export function srtToVtt(text) {
@@ -61,15 +91,16 @@ function cardOf(row) {
   };
 }
 
-/** Cách phát tập phim theo nguồn quản trị đã chọn (null nếu nguồn đó chưa sẵn sàng). */
-function playbackOf(row) {
+/** Cách phát tập phim theo nguồn quản trị đã chọn (null nếu nguồn đó chưa sẵn sàng).
+ * Nguồn server chỉ phát dạng HLS mã hóa (không bao giờ đưa link .mp4 cho người xem). */
+function playbackOf(row, uid) {
   if (row.video_source === 'youtube') {
     const yt = youtubeInfo(row.video_url);
     return yt ? { source: 'youtube', kind: 'embed', url: yt.embed } : null;
   }
-  const video = fileInfo(row.video_file);
-  if (!video) return null;
-  return { source: 'server', kind: 'video', url: video.url, subtitle_url: fileInfo(row.subtitle_file)?.url || null, poster_url: fileInfo(row.thumbnail_file)?.url || null };
+  if (!hlsReady(row)) return null;
+  const t = uid ? streamToken(row.id, uid) : '';
+  return { source: 'server', kind: 'hls', url: `/api/cartoon-stream/${row.id}/index.m3u8?t=${encodeURIComponent(t)}`, subtitle_url: fileInfo(row.subtitle_file)?.url || null, poster_url: fileInfo(row.thumbnail_file)?.url || null };
 }
 
 const EP_SELECT = `SELECT e.*, s.name AS subject_name FROM cartoon_episodes e JOIN subjects s ON s.id = e.subject_id`;
@@ -88,6 +119,14 @@ r.get('/catalog', async (req, res) => {
       GROUP BY s.id ORDER BY s.sort_order, s.name`, [d.grade])).rows;
   const grades = (await query(`SELECT grade_level AS grade, count(*)::int AS episodes FROM cartoon_episodes WHERE status='PUBLISHED' GROUP BY grade_level`)).rows;
   res.json({ subjects, grades });
+});
+
+/** Các tập mới nhất (hiện nổi bật ở trang Tổng quan) và tổng số tập đã đăng. */
+r.get('/featured', async (req, res) => {
+  const limit = Math.min(8, Math.max(1, Number(req.query.limit) || 4));
+  const { rows } = await query(`${EP_SELECT} WHERE e.status='PUBLISHED' ORDER BY e.created_at DESC, e.episode_no DESC LIMIT $1`, [limit]);
+  const total = (await query(`SELECT count(*)::int n FROM cartoon_episodes WHERE status='PUBLISHED'`)).rows[0].n;
+  res.json({ items: rows.map(cardOf), total });
 });
 
 /** Danh sách tập phim (đã đăng) của một bộ môn, xếp theo số tập tăng dần, có phân trang. */
@@ -117,7 +156,7 @@ r.get('/:id', async (req, res) => {
     [row.grade_level, row.subject_id, row.episode_no])).rows;
   res.json({
     ...cardOf(row),
-    playback: playbackOf(row),
+    playback: playbackOf(row, req.user.id),
     prev: near.find((x) => x.episode_no < row.episode_no) || null,
     next: near.find((x) => x.episode_no > row.episode_no) || null,
   });
@@ -128,12 +167,13 @@ export default r;
 /* ============================ Quản trị: /api/admin/cartoons ============================ */
 export const cartoonsAdminRouter = Router();
 
-function adminView(row) {
+function adminView({ hls_key: _k, ...row }) {
   return {
     ...row,
     files: { video: fileInfo(row.video_file), thumbnail: fileInfo(row.thumbnail_file), subtitle: fileInfo(row.subtitle_file) },
     youtube_ok: !!youtubeInfo(row.video_url),
-    playable: !!playbackOf(row),
+    hls_ready: hlsReady(row),
+    playable: row.video_source === 'youtube' ? !!youtubeInfo(row.video_url) : hlsReady(row),
     folder: episodeDir(row.grade_level, row.subject_name),
   };
 }
@@ -250,6 +290,41 @@ cartoonsAdminRouter.post('/:id/upload', async (req, _res, next) => {
   }
   const rel = `${req.episodeDir}/${name}`;
   await query(`UPDATE cartoon_episodes SET ${KIND_COL[req.uploadKind]}=$2, updated_by=$3, updated_at=now() WHERE id=$1`, [req.episode.id, rel, req.user.id]);
+  if (req.uploadKind === 'video') await buildHls(await loadEpisode(req.episode.id)); // đóng gói HLS mã hóa ngay
   await audit(null, { userId: req.user.id, action: 'admin.cartoon.upload', entity: 'cartoon_episode', entityId: req.episode.id, data: { kind: req.uploadKind, file: rel, size: req.file.size } });
   res.status(201).json(adminView(await loadEpisode(req.episode.id)));
+});
+
+/** Đóng gói lại HLS cho một tập (vd. sau khi chép video bằng scp). */
+cartoonsAdminRouter.post('/:id/hls', async (req, res) => {
+  const ep = await loadEpisode(req.params.id);
+  const r = await buildHls(ep);
+  await audit(null, { userId: req.user.id, action: 'admin.cartoon.hls', entity: 'cartoon_episode', entityId: ep.id, data: r });
+  res.json(adminView(await loadEpisode(ep.id)));
+});
+
+/* ============================ Luồng phát: /api/cartoon-stream (xác thực bằng link ký số) ============================
+ * Thẻ <video> / hls.js không gửi được header Authorization trên mọi trình duyệt (Safari phát HLS gốc),
+ * nên danh sách đoạn và khóa giải mã dùng link ký số gắn người xem, hết hạn sau vài giờ. */
+export const cartoonStreamRouter = Router();
+async function streamEpisode(req) {
+  if (!ID.test(req.params.id) || !verifyToken(req.params.id, req.query.t)) throw notFound('STREAM_LINK_EXPIRED');
+  const row = (await query(`SELECT id, status, video_source, hls_dir, hls_key FROM cartoon_episodes WHERE id=$1`, [req.params.id])).rows[0];
+  if (!row || row.status !== 'PUBLISHED' || !hlsReady(row)) throw notFound('EPISODE_NOT_FOUND');
+  return row;
+}
+cartoonStreamRouter.get('/:id/index.m3u8', async (req, res) => {
+  const row = await streamEpisode(req);
+  const t = encodeURIComponent(String(req.query.t));
+  const base = `/api/media/${row.hls_dir.split('/').map(encodeURIComponent).join('/')}`;
+  const text = fs.readFileSync(path.join(abs(row.hls_dir), 'index.m3u8'), 'utf8')
+    .replace(`URI="${KEY_URI_PLACEHOLDER}"`, `URI="/api/cartoon-stream/${row.id}/key?t=${t}"`)
+    .replace(/^(seg\d+\.ts)$/gm, `${base}/$1`);
+  res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'private, no-store' });
+  res.send(text);
+});
+cartoonStreamRouter.get('/:id/key', async (req, res) => {
+  const row = await streamEpisode(req);
+  res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store' });
+  res.send(Buffer.from(row.hls_key));
 });

@@ -890,3 +890,21 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
   .cartoon-title { font-size: 14px; }
   .cartoon-summary { -webkit-line-clamp: 2; font-size: 12px; }
 }
+/* Khối nổi bật Bài Giảng Qua Phim (trang Tổng quan) */
+.cartoon-spot { border-radius: var(--radius); padding: 18px; color: #fff; background: linear-gradient(120deg, #ff8a3d 0%, #ff5f8f 55%, #8b5cf6 100%); box-shadow: var(--shadow-lg); position: relative; overflow: hidden; }
+.cartoon-spot::after { content: ''; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
+.cartoon-spot-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; position: relative; z-index: 1; }
+.cartoon-spot-head h2 { color: #fff; font-size: 1.3rem; }
+.cartoon-spot-ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: rgba(255,255,255,.22); animation: cartoon-pulse 2.4s ease-in-out infinite; flex: none; }
+@keyframes cartoon-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08) rotate(-4deg); } }
+.cartoon-spot-new { background: #ffe14d; color: #7a2e00; font-weight: 800; font-size: 11px; padding: 2px 9px; border-radius: 999px; letter-spacing: .5px; }
+.cartoon-spot-btn { background: #fff; color: #e0457a; font-weight: 800; border: 0; }
+.cartoon-spot-btn:hover { background: #fff3f7; }
+.cartoon-spot-list { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; position: relative; z-index: 1; }
+@media (min-width: 640px) { .cartoon-spot-list { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cartoon-spot-item { display: block; background: rgba(255,255,255,.95); border-radius: 12px; overflow: hidden; color: var(--text); transition: transform .2s; }
+.cartoon-spot-item:hover { transform: translateY(-3px); }
+.cartoon-spot-item:hover .cartoon-play { opacity: .95; }
+.cartoon-spot-cap { padding: 7px 10px 9px; display: flex; flex-direction: column; gap: 2px; }
+.cartoon-spot-cap .xs { color: var(--muted); }
+@media (max-width: 639px) { .cartoon-spot-btn { width: 100%; justify-content: center; } }

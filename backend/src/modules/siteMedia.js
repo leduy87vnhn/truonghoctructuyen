@@ -24,6 +24,9 @@ const DEFAULT_FILE = 'intro.mp4';
 
 /** Phục vụ file video (hỗ trợ tua - HTTP Range). Gắn ở /api/media để nginx proxy sẵn có. */
 export const mediaStatic = Router();
+// Phim hoạt hình chỉ phát dạng HLS mã hóa: chặn truy cập trực tiếp file video gốc, danh sách đoạn, khóa.
+mediaStatic.use('/cartoons', (req, res, next) => (/\.(mp4|webm|mov|m3u8|key|keyinfo)$/i.test(req.path) || /\.tmp-/.test(req.path)
+  ? res.status(404).json({ code: 'NOT_FOUND', message: 'Not found' }) : next()));
 mediaStatic.use(express.static(MEDIA_DIR, {
   index: false,
   dotfiles: 'ignore',
@@ -34,6 +37,7 @@ mediaStatic.use(express.static(MEDIA_DIR, {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=86400');
     if (path.extname(filePath).toLowerCase() === '.webm') res.type('video/webm');
+    if (path.extname(filePath).toLowerCase() === '.ts') res.type('video/mp2t');
   },
 }));
 mediaStatic.use((_req, res) => res.status(404).json({ code: 'NOT_FOUND', message: 'Not found' }));

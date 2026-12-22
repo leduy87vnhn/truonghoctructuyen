@@ -8,6 +8,7 @@ import { useAuth } from '../auth.jsx';
 import { ClassChip, Empty, ErrorBox, fmtDateTime, Spinner, StatCard, useApi } from '../ui.jsx';
 import { wsLabel } from '../layout/AppLayout.jsx';
 import IntroVideoButton from '../components/IntroVideo.jsx';
+import CartoonSpotlight from '../components/CartoonSpotlight.jsx';
 
 export default function Dashboard() {
   const { t, i18n } = useTranslation();
@@ -34,6 +35,8 @@ export default function Dashboard() {
         </div>
         <IntroVideoButton variant="hero" sub="2 phút làm quen với Teacher Assistant" />
       </div>
+
+      <CartoonSpotlight />
 
       {loading ? <Spinner /> : error ? <ErrorBox error={error} onRetry={reload} /> : (
         <>

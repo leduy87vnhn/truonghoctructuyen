@@ -150,6 +150,7 @@ export default function AdminCartoons() {
                     {ep.summary && <span className="small muted">{ep.summary}</span>}
                     <div className="xs muted">
                       Server: {ep.files.video ? `${ep.files.video.rel} (${fmtSize(ep.files.video.size)})` : 'chưa có video'}
+                      {ep.files.video ? (ep.hls_ready ? ' · Đã đóng gói HLS mã hóa (chống tải)' : ' · CHƯA đóng gói HLS') : ''}
                       {' · '}Ảnh bìa: {ep.files.thumbnail ? 'có' : 'chưa có'} · Phụ đề: {ep.files.subtitle ? 'có' : 'chưa có'}
                       {ep.duration_sec ? ` · ${fmtDuration(ep.duration_sec)}` : ''}
                     </div>
@@ -164,6 +165,7 @@ export default function AdminCartoons() {
                   <UploadButton ep={ep} kind="video" label="Video" accept="video/mp4,video/webm,.mp4,.webm" maxMb={maxMb} onDone={replace} />
                   <UploadButton ep={ep} kind="thumbnail" label="Ảnh bìa" accept="image/jpeg,image/png,image/webp" maxMb={maxMb} onDone={replace} />
                   <UploadButton ep={ep} kind="subtitle" label="Phụ đề" accept=".vtt,.srt" maxMb={maxMb} onDone={replace} />
+                  {ep.files.video && !ep.hls_ready && <AsyncButton className="btn btn-sm" onClick={async () => { try { replace(await api.post(`/admin/cartoons/${ep.id}/hls`)); toast.success('Đã đóng gói HLS.'); } catch (e) { toast.error(errText(e)); } }}>Đóng gói HLS</AsyncButton>}
                   {ep.status === 'PUBLISHED' && <Link className="btn btn-sm" to={`/cartoons/${ep.id}`}><Eye size={14} /> Xem</Link>}
                   <button className="btn btn-sm" onClick={() => setEdit({ ...ep, video_url: ep.video_url || '', duration_sec: ep.duration_sec ?? '' })}><Pencil size={14} /> Sửa</button>
                   <button className="btn btn-sm" onClick={() => remove(ep)}><Trash2 size={14} /></button>

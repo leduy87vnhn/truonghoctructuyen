@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Clapperboard, PlayCircle } from 'lucide-react';
 import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
@@ -87,6 +87,40 @@ export default function CartoonLessons() {
   );
 }
 
+/** Phát HLS mã hóa (hls.js; Safari dùng HLS gốc). Ẩn nút tải, chặn menu chuột phải. */
+function HlsVideo({ src, poster, subtitle }) {
+  const ref = useRef(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return undefined;
+    let hls;
+    let alive = true;
+    setFailed(false);
+    import('hls.js').then(({ default: Hls }) => {
+      if (!alive) return;
+      if (Hls.isSupported()) {
+        hls = new Hls({ maxBufferLength: 30 });
+        hls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) setFailed(true); });
+        hls.loadSource(src);
+        hls.attachMedia(video);
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = src;
+      } else setFailed(true);
+    });
+    return () => { alive = false; hls?.destroy(); };
+  }, [src]);
+  return (
+    <>
+      <video ref={ref} controls playsInline preload="metadata" poster={poster || undefined}
+        controlsList="nodownload noremoteplayback" disableRemotePlayback onContextMenu={(e) => e.preventDefault()}>
+        {subtitle && <track kind="subtitles" srcLang="vi" label="Tiếng Việt" src={subtitle} />}
+      </video>
+      {failed && <div className="cartoon-player-empty"><Clapperboard size={40} /><b>Không phát được video. Hãy tải lại trang.</b></div>}
+    </>
+  );
+}
+
 /** Trang xem một tập phim. */
 export function CartoonPlayer() {
   const { id } = useParams();
@@ -103,11 +137,8 @@ export function CartoonPlayer() {
       <div className="cartoon-player">
         {!p ? (
           <div className="cartoon-player-empty"><Clapperboard size={40} /><b>Tập phim đang được cập nhật</b></div>
-        ) : p.kind === 'video' ? (
-          // key: đổi tập thì nạp lại thẻ video
-          <video key={p.url} controls playsInline preload="metadata" poster={p.poster_url || undefined} src={p.url} controlsList="nodownload">
-            {p.subtitle_url && <track kind="subtitles" srcLang="vi" label="Tiếng Việt" src={p.subtitle_url} default />}
-          </video>
+        ) : p.kind === 'hls' ? (
+          <HlsVideo key={d.id} src={p.url} poster={p.poster_url} subtitle={p.subtitle_url} />
         ) : (
           <iframe key={p.url} src={p.url} title={d.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
         )}
