@@ -1,9 +1,21 @@
 // Ghi nhận lượt truy cập trang chủ (ẩn danh) cho quản trị.
 // - ID thiết bị ngẫu nhiên lưu trong localStorage, không chứa thông tin cá nhân.
 // - Chỉ gửi 1 lần mỗi lần tải trang; server tự gộp theo khung giờ nên F5 nhiều không tăng số.
+// - Nếu đang đăng nhập, gửi kèm token (cùng key với api.js) để server phân loại
+//   "thành viên" thay vì "khách vãng lai"; server chỉ giải mã JWT để lấy id.
 // - Mọi lỗi đều bị bỏ qua im lặng — thống kê không bao giờ được ảnh hưởng trải nghiệm người dùng.
 const VISITOR_KEY = 'tw.visitor';
 const SENT_KEY = 'tw.visitSent'; // mốc thời gian lần gửi gần nhất của tab này
+const TOKEN_KEY = 'tw.token'; // dùng chung với api.js (store.getToken)
+
+/** Token đăng nhập hiện tại, nếu có. */
+function token() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
 /** Đang ở khu vực quản trị? Không đếm lượt truy cập của admin. */
 function isAdminPath() {
@@ -34,21 +46,24 @@ function visitorId() {
 export function trackVisit(path) {
   try {
     const url = `${import.meta.env.VITE_API_URL || '/api'}/site/visit`;
-    const payload = JSON.stringify({ path: path || window.location.pathname });
+    const p = path || window.location.pathname;
     const id = visitorId();
+    const t = token();
 
     // sendBeacon không chặn việc điều hướng/đóng tab; nhưng không set được header
-    // nên ID thiết bị đưa qua body (server đọc cả x-visitor-id lẫn visitor_id).
+    // nên ID thiết bị và token đưa qua body (server đọc cả header lẫn body).
     if (navigator.sendBeacon) {
-      const body = id ? JSON.stringify({ path: path || window.location.pathname, visitor_id: id }) : payload;
+      const body = JSON.stringify({ path: p, ...(id ? { visitor_id: id } : {}), ...(t ? { token: t } : {}) });
       const blob = new Blob([body], { type: 'application/json' });
       if (navigator.sendBeacon(url, blob)) return;
     }
+    const headers = { 'Content-Type': 'application/json', ...(id ? { 'x-visitor-id': id } : {}) };
+    if (t) headers.Authorization = `Bearer ${t}`;
     fetch(url, {
       method: 'POST',
       keepalive: true,
-      headers: { 'Content-Type': 'application/json', ...(id ? { 'x-visitor-id': id } : {}) },
-      body: payload,
+      headers,
+      body: JSON.stringify({ path: p }),
     }).catch(() => {});
   } catch {
     /* bỏ qua hoàn toàn */

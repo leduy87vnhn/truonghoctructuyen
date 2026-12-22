@@ -840,7 +840,9 @@ function VisitsPanel() {
         <h3 className="row"><Globe size={18} /> Lượt truy cập website</h3>
         <p className="small muted">
           Đếm theo thiết bị ẩn danh: mỗi thiết bị tối đa 1 lượt/ngày khi thống kê theo ngày,
-          bot và trình duyệt tự động bị bỏ qua. Số liệu có thể lệch 1–2 ngày so với Google Analytics.
+          bot và trình duyệt tự động bị bỏ qua. Nếu đang đăng nhập, lượt được tính là
+          "thành viên"; nếu không thì tính là "khách vãng lai". Số liệu có thể lệch 1–2 ngày
+          so với Google Analytics.
         </p>
         <div className="row-wrap">
           <span className="small muted">Khoảng thời gian:</span>
@@ -865,13 +867,23 @@ function VisitsPanel() {
           <StatCard icon={Gauge} value={s.totalVisits} label="Tổng lượt ghi nhận" tone="primary" />
         </div>
       )}
+      {s && (
+        <div className="grid-2 grid-4">
+          <StatCard icon={UsersRound} value={s.todayMembers} label="Thành viên hôm nay" tone="green"
+            title={`Hôm qua: ${s.yesterdayMembers} · 7 ngày: ${s.last7Members} · 30 ngày: ${s.last30Members}`} />
+          <StatCard icon={UsersRound} value={s.memberVisitors} label="Thành viên riêng (${data.days} ngày)" tone="sky" />
+          <StatCard icon={Globe} value={s.todayGuests} label="Khách vãng lai hôm nay" tone="orange"
+            title={`7 ngày: ${s.last7Guests} · 30 ngày: ${s.last30Guests}`} />
+          <StatCard icon={Gauge} value={`${s.memberVisits} / ${s.guestVisits}`} label={`Lượt: thành viên / khách (${data.days} ngày)`} tone="primary" />
+        </div>
+      )}
       {data && (
         <>
           <div className="card stack">
             <h3>Truy cập {data.days} ngày gần nhất</h3>
             <div className="row" style={{ alignItems: 'flex-end', gap: 3, overflowX: 'auto' }}>
               {series.map((d) => (
-                <div key={d.day} title={`${fmtDate(d.day)}: ${d.visits} khách · ${d.visits} lượt`}
+                <div key={d.day} title={`${fmtDate(d.day)}: ${d.visitors} khách · ${d.memberVisits} lượt thành viên · ${d.guestVisits} lượt khách vãng lai`}
                   style={{ flex: 1, minWidth: 6, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: 80 }}>
                   <div style={{ height: Math.max(2, Math.round((d.visits / maxVisits) * 80)), background: 'var(--primary, #4f7cff)', borderRadius: 2 }} />
                 </div>
@@ -885,10 +897,10 @@ function VisitsPanel() {
           {data.topPaths?.length > 0 && (
             <div className="card table-wrap">
               <table>
-                <thead><tr><th>Trang</th><th>Khách.unique</th><th>Lượt</th></tr></thead>
+                <thead><tr><th>Trang</th><th>Khách riêng</th><th>Thành viên</th><th>Lượt</th></tr></thead>
                 <tbody>
                   {data.topPaths.map((p) => (
-                    <tr key={p.path}><td><code>{p.path}</code></td><td>{p.visitors}</td><td>{p.visits}</td></tr>
+                    <tr key={p.path}><td><code>{p.path}</code></td><td>{p.visitors}</td><td>{p.members}</td><td>{p.visits}</td></tr>
                   ))}
                 </tbody>
               </table>
