@@ -181,7 +181,13 @@ function TeacherSidebar() {
           </div>
           <L to="/schools" icon={Building2} label="Trường học" />
           {(can('student.manage') || can('member.manage')) && <L to="/identity" icon={UsersRound} label="Danh tính" />}
-          <L to="/teaching" icon={BookOpen} label={t('nav.teaching')} />
+          <div className="side-group">
+            <L to="/teaching" icon={BookOpen} label={t('nav.teaching')} />
+            <div className="side-sub">
+              <Sub to="/teaching" label="Học liệu" />
+              <Sub to="/cartoons" label="Bài Giảng Qua Phim" />
+            </div>
+          </div>
           <L to="/calendar" icon={CalendarDays} label="Lịch dạy" />
           <div className="side-group">
             <L to="/exams" icon={ClipboardList} label={t('nav.exercises')} />
@@ -195,7 +201,6 @@ function TeacherSidebar() {
               <Sub to="/knowledge-summary" label="Tổng Hợp Kiến Thức" />
             </div>
           </div>
-          <L to="/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim Hoạt Hình" />
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
           <L to="/notifications" icon={Bell} label={t('nav.interaction')} />
           <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
@@ -210,13 +215,13 @@ function TeacherSidebar() {
           <L to="/admin/system" icon={ShieldCheck} label={t('nav.system')} />
           <L to="/admin/exams" icon={ClipboardList} label="Kho đề hệ thống" />
           <L to="/admin/exam-errors" icon={AlertTriangle} label="Lỗi tạo đề" />
-          <L to="/admin/cartoons" icon={Clapperboard} label="Phim hoạt hình" />
+          <L to="/admin/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim" />
         </>
       )}
       <div style={{ marginTop: 'auto' }}>
         {!workspace && <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />}
         {!workspace && <L to="/knowledge-summary" icon={BookMarked} label="Tổng Hợp Kiến Thức" />}
-        {!workspace && <L to="/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim Hoạt Hình" />}
+        {!workspace && <L to="/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim" />}
         <L to="/workspaces" icon={Library} label={t('nav.workspaces')} />
         <PlanLink />
         <L to="/settings" icon={SettingsIcon} label={t('nav.settings')} />
@@ -242,7 +247,7 @@ function StudentSidebar() {
       <L to="/s/grades" icon={Star} label={t('student.nav.grades')} />
       <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />
       <L to="/knowledge-summary" icon={BookMarked} label="Tổng Hợp Kiến Thức" />
-      <L to="/cartoons" icon={Clapperboard} label="Phim hoạt hình" />
+      <L to="/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim" />
       <L to="/ai" icon={Sparkles} label="Trợ lý" />
       <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
       {isParent && workspace && can('exam.manage') && (
@@ -312,7 +317,7 @@ export default function AppLayout({ student }) {
       ]
     : [
         ...(isAdmin ? [{ to: '/admin/users', icon: UsersRound, label: t('nav.users') }, { to: '/admin/system', icon: ShieldCheck, label: t('nav.system') }, { to: '/admin/exams', icon: ClipboardList, label: 'Kho đề hệ thống' }, { to: '/admin/exam-errors', icon: AlertTriangle, label: 'Lỗi tạo đề' }] : []),
-        { to: '/cartoons', icon: Clapperboard, label: 'Phim hoạt hình' },
+        { to: '/cartoons', icon: Clapperboard, label: 'Bài Giảng Qua Phim' },
         { to: '/workspaces', icon: Library, label: t('nav.workspaces') },
         { to: '/settings', icon: SettingsIcon, label: t('nav.settings') },
       ];

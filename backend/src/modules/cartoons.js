@@ -1,4 +1,4 @@
-// Bài Giảng Qua Phim Hoạt Hình: danh sách tập phim theo Khối lớp → Bộ môn, trang xem phim,
+// Bài Giảng Qua Phim (mục con của Giảng dạy): danh sách tập phim theo Khối lớp → Bộ môn, trang xem phim,
 // và quản trị (thêm/sửa tập, chọn nguồn phát server hoặc YouTube, tải file lên server).
 // File trên server nằm trong MEDIA_DIR theo cấu trúc cartoons/lop-<khối>/<bộ-môn>/tap-<số>.<đuôi>
 // và được phát qua /api/media (đã hỗ trợ tua - HTTP Range).

@@ -49,7 +49,7 @@ export default function ParentHome() {
 
   return (
     <div className="stack">
-      <div className="row-wrap"><button className="btn btn-soft" onClick={() => nav('/self-study')}><BookOpenCheck size={16}/> Tự Ôn Tập</button><button className="btn btn-soft" onClick={() => nav('/cartoons')}><Clapperboard size={16}/> Phim hoạt hình</button><IntroVideoButton variant="link" /></div>
+      <div className="row-wrap"><button className="btn btn-soft" onClick={() => nav('/self-study')}><BookOpenCheck size={16}/> Tự Ôn Tập</button><button className="btn btn-soft" onClick={() => nav('/cartoons')}><Clapperboard size={16}/> Bài Giảng Qua Phim</button><IntroVideoButton variant="link" /></div>
       <PageHead title={t('parent.nav.portal')} sub={children.data.find((x) => x.id === id)?.full_name} />
       <ChildSelect children={children} id={id} setId={setId} />
       {items.loading ? <Spinner /> : items.error ? (

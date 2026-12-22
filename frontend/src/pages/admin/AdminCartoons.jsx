@@ -6,7 +6,7 @@ import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, 
 import { useSubjects } from '../../components/SubjectGradeFields.jsx';
 import { fmtDuration } from '../CartoonLessons.jsx';
 
-// Quản trị Bài Giảng Qua Phim Hoạt Hình: mỗi tập lưu cả file trên server lẫn link YouTube;
+// Quản trị Bài Giảng Qua Phim: mỗi tập lưu cả file trên server lẫn link YouTube;
 // admin chọn nguồn phát cho từng tập. File tải lên được xếp theo cartoons/lop-<khối>/<bộ-môn>/tap-<số>.*
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
 const STATUS = { PUBLISHED: 'Đã đăng', DRAFT: 'Bản nháp', HIDDEN: 'Đang ẩn' };
@@ -122,7 +122,7 @@ export default function AdminCartoons() {
   const maxMb = data.data?.max_video_mb || 200;
   return (
     <div className="stack">
-      <PageHead title="Phim hoạt hình" sub="Quản lý các tập Bài Giảng Qua Phim Hoạt Hình: thông tin, file trên server, link YouTube và nguồn phát của từng tập."
+      <PageHead title="Quản lý Bài Giảng Qua Phim" sub="Quản lý các tập Bài Giảng Qua Phim: thông tin, file trên server, link YouTube và nguồn phát của từng tập."
         actions={<button className="btn btn-primary" onClick={() => setEdit(blank(grade || 1))}><Plus size={16} /> Thêm tập</button>} />
       <div className="row-wrap">
         <select className="input" style={{ width: 'auto' }} value={grade} onChange={(e) => setGrade(Number(e.target.value))}>

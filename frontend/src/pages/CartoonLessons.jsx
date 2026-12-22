@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Clapperboard, PlayCircle } from 'lucide-react';
 import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
 
-// Bài Giảng Qua Phim Hoạt Hình: Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
+// Bài Giảng Qua Phim (mục con của Giảng dạy): Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
 // Web: 4 tập một hàng, mobile: 2 tập một hàng (grid-2 grid-4). Xếp theo số tập tăng dần, có phân trang.
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
 const PAGE = 12;
@@ -57,7 +57,7 @@ export default function CartoonLessons() {
 
   return (
     <div className="stack">
-      <PageHead title="Bài Giảng Qua Phim Hoạt Hình" sub="Học qua những tập phim hoạt hình ngắn, sinh động theo chương trình GDPT 2018." />
+      <PageHead title="Bài Giảng Qua Phim" sub="Học qua những tập phim hoạt hình ngắn, sinh động theo chương trình GDPT 2018." />
       <div className="card stack-sm">
         <b>Khối lớp</b>
         <Tabs tabs={GRADES.map((x) => ({ key: x, label: `Lớp ${x}`, badge: gradeCount[x] || undefined }))} value={grade} onChange={(g) => set({ lop: g, mon: null, trang: null })} />
