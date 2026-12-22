@@ -74,11 +74,14 @@ public class MainActivity extends AppCompatActivity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
+        // Quan trọng cho layout mobile mới (topbar sticky + cuộn trong .main):
+        // - Overview mode ép trang nhỏ lại khiến position:sticky/100dvh bị lỗi, nội dung lấp lên title
+        // - Overview mode còn thu nhỏ khung nhìn theo chiều dọc → kéo giãn (overscroll) phá position:fixed
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
+        s.setLoadWithOverviewMode(false);
+        s.setUseWideViewPort(false);
         s.setAllowFileAccess(false);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUserAgentString(s.getUserAgentString() + " LopHocApp/1.0");
