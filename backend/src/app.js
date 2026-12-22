@@ -44,6 +44,7 @@ import selfStudyRoutes from './modules/selfStudy.js';
 import publicAssignmentRoutes from './modules/publicAssignments.js';
 import knowledgeSummaryRoutes from './modules/knowledgeSummaries.js';
 import { introVideoAdminRouter, mediaStatic, siteRouter } from './modules/siteMedia.js';
+import cartoonRoutes, { cartoonsAdminRouter } from './modules/cartoons.js';
 import { examErrorsAdminRouter } from './modules/examGenErrors.js';
 import { visitStatsRouter, visitsRouter } from './modules/siteVisits.js';
 
@@ -60,7 +61,9 @@ export function createApp() {
       contentSecurityPolicy: {
         directives: {
           'upgrade-insecure-requests': config.https ? [] : null,
-          'img-src': ["'self'", 'data:', 'blob:'],
+          'img-src': ["'self'", 'data:', 'blob:', 'https://i.ytimg.com'],
+          // Nhúng video YouTube (phim hoạt hình, video giới thiệu dạng link), Google Drive, Vimeo
+          'frame-src': ["'self'", 'https://www.youtube-nocookie.com', 'https://www.youtube.com', 'https://drive.google.com', 'https://player.vimeo.com'],
           'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
         },
@@ -96,6 +99,7 @@ export function createApp() {
   app.use('/api/v1', authRequired, studentPortalV2Routes);
   app.use('/api/admin/intro-video', authRequired, requireSystemAdmin, introVideoAdminRouter);
   app.use('/api/admin/exam-errors', authRequired, requireSystemAdmin, examErrorsAdminRouter);
+  app.use('/api/admin/cartoons', authRequired, requireSystemAdmin, cartoonsAdminRouter);
   // Thống kê lượt truy cập — đặt trước '/api/admin' bắt chung
   app.use('/api/admin', authRequired, requireSystemAdmin, visitStatsRouter);
   app.use('/api/admin', authRequired, requireSystemAdmin, adminRoutes);
@@ -119,6 +123,7 @@ export function createApp() {
   app.use('/api/self-grade', authRequired, selfGradeRoutes);
   app.use('/api/self-study', authRequired, selfStudyRoutes);
   app.use('/api/knowledge-summaries', authRequired, knowledgeSummaryRoutes);
+  app.use('/api/cartoons', authRequired, cartoonRoutes);
   app.use('/api/knowledge', authRequired, knowledgeRoutes);
   app.use('/api/chat', authRequired, chatRoutes);
   app.use('/api/dashboard', ws, dashboardRouter);

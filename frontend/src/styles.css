@@ -868,3 +868,25 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 }
 .intro-video-fallback .muted { color: rgba(255, 255, 255, 0.72); }
 @media (max-width: 640px) { .hero-with-video .intro-video-btn.on-hero { width: 100%; } }
+
+/* ---------- Bài Giảng Qua Phim Hoạt Hình ---------- */
+.cartoon-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.cartoon-thumb { position: relative; aspect-ratio: 16 / 9; background: var(--primary-50, #eef); overflow: hidden; }
+.cartoon-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s; }
+.cartoon-card:hover .cartoon-thumb img { transform: scale(1.04); }
+.cartoon-thumb-empty { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted); }
+.cartoon-ep { position: absolute; left: 8px; top: 8px; background: var(--orange, #f28c28); color: #fff; font-weight: 800; font-size: 12px; padding: 2px 9px; border-radius: 999px; }
+.cartoon-dur { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; }
+.cartoon-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; opacity: 0; filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)); transition: opacity .2s; }
+.cartoon-card:hover .cartoon-play { opacity: .95; }
+.cartoon-body { padding: 10px 12px 12px; }
+.cartoon-title { line-height: 1.3; }
+.cartoon-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.cartoon-player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+.cartoon-player video, .cartoon-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.cartoon-player-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; color: #fff; }
+@media (max-width: 639px) {
+  .cartoon-body { padding: 8px 9px 10px; }
+  .cartoon-title { font-size: 14px; }
+  .cartoon-summary { -webkit-line-clamp: 2; font-size: 12px; }
+}

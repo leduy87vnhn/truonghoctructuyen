@@ -1,0 +1,255 @@
+// Bài Giảng Qua Phim Hoạt Hình: danh sách tập phim theo Khối lớp → Bộ môn, trang xem phim,
+// và quản trị (thêm/sửa tập, chọn nguồn phát server hoặc YouTube, tải file lên server).
+// File trên server nằm trong MEDIA_DIR theo cấu trúc cartoons/lop-<khối>/<bộ-môn>/tap-<số>.<đuôi>
+// và được phát qua /api/media (đã hỗ trợ tua - HTTP Range).
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
+import { Router } from 'express';
+import { z } from 'zod';
+import { query } from '../db/pool.js';
+import { badRequest, notFound, validate } from '../lib/http.js';
+import { audit } from '../lib/util.js';
+import { MEDIA_DIR, parseVideoLink } from './siteMedia.js';
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Đường dẫn tương đối an toàn trong MEDIA_DIR, chỉ trong thư mục cartoons/. */
+const SAFE_REL = /^cartoons\/(?:[a-z0-9][a-z0-9._-]*\/)*[a-z0-9][a-z0-9._-]*\.(mp4|webm|jpg|jpeg|png|webp|vtt)$/i;
+const KIND_EXT = { video: /\.(mp4|webm)$/i, thumbnail: /\.(jpe?g|png|webp)$/i, subtitle: /\.(vtt|srt)$/i };
+const KIND_COL = { video: 'video_file', thumbnail: 'thumbnail_file', subtitle: 'subtitle_file' };
+const MAX_VIDEO_MB = Number(process.env.MAX_VIDEO_MB) || 200;
+
+/** Tên thư mục không dấu: "Tự nhiên và Xã hội" → "tu-nhien-va-xa-hoi". */
+export function slugify(name) {
+  return String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'mon-hoc';
+}
+export const episodeDir = (grade, subjectName) => `cartoons/lop-${grade}/${slugify(subjectName)}`;
+export const episodeBase = (no) => `tap-${String(no).padStart(2, '0')}`;
+
+/** Chuyển phụ đề .srt sang WebVTT (thẻ <track> của trình duyệt chỉ đọc WebVTT). */
+export function srtToVtt(text) {
+  const body = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  return body.startsWith('WEBVTT') ? body : `WEBVTT\n\n${body.trim()}\n`;
+}
+
+const abs = (rel) => path.join(MEDIA_DIR, ...rel.split('/'));
+function fileInfo(rel) {
+  if (!rel || !SAFE_REL.test(rel) || rel.includes('..')) return null;
+  try {
+    const st = fs.statSync(abs(rel));
+    return st.isFile() ? { rel, url: `/api/media/${rel.split('/').map(encodeURIComponent).join('/')}?v=${Math.floor(st.mtimeMs / 1000)}`, size: st.size } : null;
+  } catch { return null; }
+}
+
+/** Link YouTube hợp lệ → link nhúng (youtube-nocookie) và mã video. */
+export function youtubeInfo(url) {
+  const link = parseVideoLink(url);
+  if (!link || link.kind !== 'embed' || !/youtube/.test(link.embed)) return null;
+  const id = link.embed.match(/\/embed\/([\w-]+)/)?.[1];
+  return id ? { embed: `https://www.youtube-nocookie.com/embed/${id}?rel=0`, id, thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } : null;
+}
+
+function cardOf(row) {
+  const thumb = fileInfo(row.thumbnail_file);
+  const yt = row.video_source === 'youtube' ? youtubeInfo(row.video_url) : null;
+  return {
+    id: row.id, grade_level: row.grade_level, subject_id: row.subject_id, subject_name: row.subject_name,
+    episode_no: row.episode_no, title: row.title, summary: row.summary, series_title: row.series_title,
+    duration_sec: row.duration_sec, thumbnail_url: thumb?.url || yt?.thumb || null,
+  };
+}
+
+/** Cách phát tập phim theo nguồn quản trị đã chọn (null nếu nguồn đó chưa sẵn sàng). */
+function playbackOf(row) {
+  if (row.video_source === 'youtube') {
+    const yt = youtubeInfo(row.video_url);
+    return yt ? { source: 'youtube', kind: 'embed', url: yt.embed } : null;
+  }
+  const video = fileInfo(row.video_file);
+  if (!video) return null;
+  return { source: 'server', kind: 'video', url: video.url, subtitle_url: fileInfo(row.subtitle_file)?.url || null, poster_url: fileInfo(row.thumbnail_file)?.url || null };
+}
+
+const EP_SELECT = `SELECT e.*, s.name AS subject_name FROM cartoon_episodes e JOIN subjects s ON s.id = e.subject_id`;
+
+/* ============================ Người dùng (đã đăng nhập) ============================ */
+const r = Router();
+
+/** Bộ môn của một khối lớp kèm số tập đã đăng, và số tập của từng khối lớp. */
+r.get('/catalog', async (req, res) => {
+  const d = validate(z.object({ grade: z.coerce.number().int().min(1).max(12) }), req.query);
+  const subjects = (await query(
+    `SELECT s.id, s.code, s.name, count(e.id)::int AS episodes
+       FROM subjects s
+       LEFT JOIN cartoon_episodes e ON e.subject_id = s.id AND e.grade_level = $1 AND e.status = 'PUBLISHED'
+      WHERE s.status = 'ACTIVE' AND $1 = ANY(s.grade_levels)
+      GROUP BY s.id ORDER BY s.sort_order, s.name`, [d.grade])).rows;
+  const grades = (await query(`SELECT grade_level AS grade, count(*)::int AS episodes FROM cartoon_episodes WHERE status='PUBLISHED' GROUP BY grade_level`)).rows;
+  res.json({ subjects, grades });
+});
+
+/** Danh sách tập phim (đã đăng) của một bộ môn, xếp theo số tập tăng dần, có phân trang. */
+r.get('/', async (req, res) => {
+  const d = validate(z.object({
+    grade: z.coerce.number().int().min(1).max(12),
+    subjectId: z.string().uuid(),
+    limit: z.coerce.number().int().min(1).max(48).default(12),
+    offset: z.coerce.number().int().min(0).default(0),
+  }), req.query);
+  const where = `WHERE e.grade_level=$1 AND e.subject_id=$2 AND e.status='PUBLISHED'`;
+  const total = (await query(`SELECT count(*)::int n FROM cartoon_episodes e ${where}`, [d.grade, d.subjectId])).rows[0].n;
+  const { rows } = await query(`${EP_SELECT} ${where} ORDER BY e.episode_no LIMIT $3 OFFSET $4`, [d.grade, d.subjectId, d.limit, d.offset]);
+  res.json({ items: rows.map(cardOf), total });
+});
+
+/** Xem một tập: thông tin, cách phát, tập trước / tập sau. */
+r.get('/:id', async (req, res) => {
+  if (!ID.test(req.params.id)) throw notFound('EPISODE_NOT_FOUND');
+  const row = (await query(`${EP_SELECT} WHERE e.id=$1 AND e.status='PUBLISHED'`, [req.params.id])).rows[0];
+  if (!row) throw notFound('EPISODE_NOT_FOUND');
+  const near = (await query(
+    `SELECT id, episode_no, title FROM cartoon_episodes
+      WHERE grade_level=$1 AND subject_id=$2 AND status='PUBLISHED' AND episode_no IN (
+        (SELECT max(episode_no) FROM cartoon_episodes WHERE grade_level=$1 AND subject_id=$2 AND status='PUBLISHED' AND episode_no < $3),
+        (SELECT min(episode_no) FROM cartoon_episodes WHERE grade_level=$1 AND subject_id=$2 AND status='PUBLISHED' AND episode_no > $3))`,
+    [row.grade_level, row.subject_id, row.episode_no])).rows;
+  res.json({
+    ...cardOf(row),
+    playback: playbackOf(row),
+    prev: near.find((x) => x.episode_no < row.episode_no) || null,
+    next: near.find((x) => x.episode_no > row.episode_no) || null,
+  });
+});
+
+export default r;
+
+/* ============================ Quản trị: /api/admin/cartoons ============================ */
+export const cartoonsAdminRouter = Router();
+
+function adminView(row) {
+  return {
+    ...row,
+    files: { video: fileInfo(row.video_file), thumbnail: fileInfo(row.thumbnail_file), subtitle: fileInfo(row.subtitle_file) },
+    youtube_ok: !!youtubeInfo(row.video_url),
+    playable: !!playbackOf(row),
+    folder: episodeDir(row.grade_level, row.subject_name),
+  };
+}
+async function loadEpisode(id) {
+  if (!ID.test(id)) throw notFound('EPISODE_NOT_FOUND');
+  const row = (await query(`${EP_SELECT} WHERE e.id=$1`, [id])).rows[0];
+  if (!row) throw notFound('EPISODE_NOT_FOUND');
+  return row;
+}
+
+cartoonsAdminRouter.get('/', async (req, res) => {
+  const grade = Number(req.query.grade) || null;
+  const subjectId = ID.test(String(req.query.subjectId || '')) ? String(req.query.subjectId) : null;
+  const { rows } = await query(
+    `${EP_SELECT} WHERE ($1::int IS NULL OR e.grade_level=$1) AND ($2::uuid IS NULL OR e.subject_id=$2)
+      ORDER BY e.grade_level, s.sort_order, s.name, e.episode_no`, [grade, subjectId]);
+  res.json({ items: rows.map(adminView), media_dir: MEDIA_DIR, max_video_mb: MAX_VIDEO_MB });
+});
+
+const fileField = z.string().trim().max(300).nullish().transform((v) => v || null)
+  .refine((v) => v === null || (SAFE_REL.test(v) && !v.includes('..')), 'Đường dẫn file phải nằm trong thư mục cartoons/');
+const episodeSchema = z.object({
+  grade_level: z.coerce.number().int().min(1).max(12),
+  subject_id: z.string().uuid(),
+  episode_no: z.coerce.number().int().min(1).max(9999),
+  title: z.string().trim().min(1).max(200),
+  summary: z.string().trim().max(1000).default(''),
+  series_title: z.string().trim().max(200).default(''),
+  duration_sec: z.coerce.number().int().min(0).max(36000).nullish(),
+  video_source: z.enum(['server', 'youtube']).default('server'),
+  video_url: z.string().trim().max(500).nullish().transform((v) => v || null),
+  video_file: fileField, thumbnail_file: fileField, subtitle_file: fileField,
+  status: z.enum(['DRAFT', 'PUBLISHED', 'HIDDEN']).default('DRAFT'),
+});
+async function checkEpisode(d) {
+  const subject = (await query(`SELECT id, grade_levels FROM subjects WHERE id=$1 AND status='ACTIVE'`, [d.subject_id])).rows[0];
+  if (!subject || !subject.grade_levels.includes(d.grade_level)) throw badRequest('SUBJECT_GRADE_INVALID', 'Bộ môn không thuộc khối lớp đã chọn');
+  if (d.video_url && !youtubeInfo(d.video_url)) throw badRequest('YOUTUBE_LINK_INVALID', 'Link YouTube không hợp lệ (dạng https://www.youtube.com/watch?v=... hoặc https://youtu.be/...)');
+  if (d.video_source === 'youtube' && !d.video_url) throw badRequest('YOUTUBE_LINK_REQUIRED', 'Chọn nguồn YouTube thì phải nhập link YouTube');
+}
+const dupError = (e) => (e?.code === '23505' ? badRequest('EPISODE_NO_TAKEN', 'Số tập này đã có trong bộ môn và khối lớp đã chọn') : e);
+
+cartoonsAdminRouter.post('/', async (req, res) => {
+  const d = validate(episodeSchema, req.body);
+  await checkEpisode(d);
+  const row = (await query(
+    `INSERT INTO cartoon_episodes(grade_level,subject_id,episode_no,title,summary,series_title,duration_sec,video_source,video_url,video_file,thumbnail_file,subtitle_file,status,created_by,updated_by)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) RETURNING id`,
+    [d.grade_level, d.subject_id, d.episode_no, d.title, d.summary, d.series_title, d.duration_sec ?? null, d.video_source, d.video_url,
+      d.video_file, d.thumbnail_file, d.subtitle_file, d.status, req.user.id]).catch((e) => { throw dupError(e); })).rows[0];
+  await audit(null, { userId: req.user.id, action: 'admin.cartoon.create', entity: 'cartoon_episode', entityId: row.id, data: d });
+  res.status(201).json(adminView(await loadEpisode(row.id)));
+});
+
+cartoonsAdminRouter.patch('/:id', async (req, res) => {
+  const cur = await loadEpisode(req.params.id);
+  const d = validate(episodeSchema.partial(), req.body);
+  const merged = { ...cur, ...d };
+  await checkEpisode(merged);
+  const cols = Object.keys(d).filter((k) => k in episodeSchema.shape);
+  if (cols.length) {
+    const sets = cols.map((k, i) => `${k}=$${i + 2}`).join(', ');
+    await query(`UPDATE cartoon_episodes SET ${sets}, updated_by=$${cols.length + 2}, updated_at=now() WHERE id=$1`,
+      [cur.id, ...cols.map((k) => d[k] ?? null), req.user.id]).catch((e) => { throw dupError(e); });
+  }
+  await audit(null, { userId: req.user.id, action: 'admin.cartoon.update', entity: 'cartoon_episode', entityId: cur.id, data: d });
+  res.json(adminView(await loadEpisode(cur.id)));
+});
+
+cartoonsAdminRouter.delete('/:id', async (req, res) => {
+  const cur = await loadEpisode(req.params.id);
+  await query(`DELETE FROM cartoon_episodes WHERE id=$1`, [cur.id]);
+  await audit(null, { userId: req.user.id, action: 'admin.cartoon.delete', entity: 'cartoon_episode', entityId: cur.id, data: { title: cur.title } });
+  res.json({ ok: true }); // file trên server giữ lại; xóa tay nếu cần
+});
+
+/** Tải file của tập lên server: ?kind=video|thumbnail|subtitle. Lưu đúng cấu trúc thư mục, thay file cũ. */
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      try {
+        const dir = abs(req.episodeDir);
+        fs.mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+      } catch (err) { cb(err); }
+    },
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      cb(null, `${req.episodeBase}${ext === '.srt' ? '.srt.tmp' : ext === '.jpeg' ? '.jpg' : ext}`);
+    },
+  }),
+  limits: { fileSize: MAX_VIDEO_MB * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (KIND_EXT[req.uploadKind]?.test(file.originalname || '')) cb(null, true);
+    else cb(badRequest('FILE_TYPE_NOT_ALLOWED', { video: 'Chỉ nhận video .mp4 hoặc .webm', thumbnail: 'Chỉ nhận ảnh .jpg, .png hoặc .webp', subtitle: 'Chỉ nhận phụ đề .vtt hoặc .srt' }[req.uploadKind]));
+  },
+});
+cartoonsAdminRouter.post('/:id/upload', async (req, _res, next) => {
+  try {
+    const kind = String(req.query.kind || '');
+    if (!KIND_COL[kind]) throw badRequest('UPLOAD_KIND_INVALID', 'kind phải là video, thumbnail hoặc subtitle');
+    const ep = await loadEpisode(req.params.id);
+    Object.assign(req, { uploadKind: kind, episodeDir: episodeDir(ep.grade_level, ep.subject_name), episodeBase: episodeBase(ep.episode_no), episode: ep });
+    next();
+  } catch (e) { next(e); }
+}, upload.single('file'), async (req, res) => {
+  if (!req.file) throw badRequest('FILE_EMPTY', 'Chưa nhận được file');
+  let name = req.file.filename;
+  if (name.endsWith('.srt.tmp')) { // .srt → .vtt
+    const vtt = `${req.episodeBase}.vtt`;
+    fs.writeFileSync(path.join(req.file.destination, vtt), srtToVtt(fs.readFileSync(req.file.path, 'utf8')));
+    fs.unlinkSync(req.file.path);
+    name = vtt;
+  }
+  const rel = `${req.episodeDir}/${name}`;
+  await query(`UPDATE cartoon_episodes SET ${KIND_COL[req.uploadKind]}=$2, updated_by=$3, updated_at=now() WHERE id=$1`, [req.episode.id, rel, req.user.id]);
+  await audit(null, { userId: req.user.id, action: 'admin.cartoon.upload', entity: 'cartoon_episode', entityId: req.episode.id, data: { kind: req.uploadKind, file: rel, size: req.file.size } });
+  res.status(201).json(adminView(await loadEpisode(req.episode.id)));
+});

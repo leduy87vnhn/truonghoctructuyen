@@ -1,4 +1,6 @@
 export const UI_SCREENS = Object.freeze([
+  { key: 'cartoon_lessons', label: 'Bài Giảng Qua Phim Hoạt Hình', group: 'Bài tập và kiểm tra', paths: ['/cartoons'] },
+  { key: 'admin_cartoons', label: 'Quản lý phim hoạt hình', group: 'Chỉ quản trị hệ thống', paths: ['/admin/cartoons'], systemOnly: true },
   { key: 'knowledge_summary', label: 'Tổng Hợp Kiến Thức', group: 'Bài tập và kiểm tra', paths: ['/knowledge-summary'] },
   { key: 'self_study', label: 'Tự Ôn Tập', group: 'Bài tập và kiểm tra', paths: ['/self-study'] },
   { key: 'dashboard', label: 'Trang chủ giáo viên', group: 'Giáo viên', paths: ['/'] },

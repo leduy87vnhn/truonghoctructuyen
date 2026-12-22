@@ -47,6 +47,8 @@ import JoinClass from './pages/JoinClass.jsx';
 import SelfStudy from './pages/SelfStudy.jsx';
 import PublicAssignment from './pages/PublicAssignment.jsx';
 import KnowledgeSummary from './pages/KnowledgeSummary.jsx';
+import CartoonLessons, { CartoonPlayer } from './pages/CartoonLessons.jsx';
+import AdminCartoons from './pages/admin/AdminCartoons.jsx';
 import { useVisitTracking } from './trackVisit.js';
 
 function RequireLogin() {
@@ -113,6 +115,8 @@ export default function App() {
         <Route element={<AppLayout student />}>
           <Route path="/self-study" element={<SelfStudy />} />
           <Route path="/knowledge-summary" element={<KnowledgeSummary />} />
+          <Route path="/cartoons" element={<CartoonLessons />} />
+          <Route path="/cartoons/:id" element={<CartoonPlayer />} />
           <Route path="/s" element={isParent ? <ParentHome /> : <StudentHome />} />
           <Route path="/s/assignments/:id" element={isParent ? <ParentAssignment /> : <StudentAssignment />} />
           <Route path="/s/grades" element={isParent ? <ParentGrades /> : <StudentGrades />} />
@@ -149,6 +153,8 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route path="/self-study" element={<SelfStudy />} />
         <Route path="/knowledge-summary" element={<KnowledgeSummary />} />
+        <Route path="/cartoons" element={<CartoonLessons />} />
+        <Route path="/cartoons/:id" element={<CartoonPlayer />} />
         <Route path="/invite/:token" element={<Invite />} />
         <Route path="/workspaces" element={<Workspaces />} />
         <Route path="/settings" element={<Settings />} />
@@ -161,6 +167,7 @@ export default function App() {
             <Route path="/admin/system" element={<AdminSystem />} />
             <Route path="/admin/exams" element={<AdminExams />} />
             <Route path="/admin/exam-errors" element={<AdminExamErrors />} />
+            <Route path="/admin/cartoons" element={<AdminCartoons />} />
           </>
         )}
         {workspace && (

@@ -1,0 +1,122 @@
+import { useEffect } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Clapperboard, PlayCircle } from 'lucide-react';
+import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
+
+// Bài Giảng Qua Phim Hoạt Hình: Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
+// Web: 4 tập một hàng, mobile: 2 tập một hàng (grid-2 grid-4). Xếp theo số tập tăng dần, có phân trang.
+const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
+const PAGE = 12;
+
+export const fmtDuration = (s) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
+
+function EpisodeCard({ ep }) {
+  return (
+    <Link to={`/cartoons/${ep.id}`} className="card clickable cartoon-card" style={{ color: 'var(--text)' }}>
+      <div className="cartoon-thumb">
+        {ep.thumbnail_url ? <img src={ep.thumbnail_url} alt={`Tập ${ep.episode_no}: ${ep.title}`} loading="lazy" /> : <div className="cartoon-thumb-empty"><Clapperboard size={36} /></div>}
+        <span className="cartoon-ep">Tập {ep.episode_no}</span>
+        {ep.duration_sec ? <span className="cartoon-dur">{fmtDuration(ep.duration_sec)}</span> : null}
+        <PlayCircle className="cartoon-play" size={44} />
+      </div>
+      <div className="stack-sm cartoon-body">
+        <b className="cartoon-title">{ep.title}</b>
+        {ep.summary && <span className="small muted cartoon-summary">{ep.summary}</span>}
+      </div>
+    </Link>
+  );
+}
+
+export default function CartoonLessons() {
+  const [sp, setSp] = useSearchParams();
+  const grade = Number(sp.get('lop')) || 1;
+  const subjectId = sp.get('mon') || '';
+  const page = Math.max(0, (Number(sp.get('trang')) || 1) - 1);
+  const set = (patch) => setSp((prev) => {
+    const n = new URLSearchParams(prev);
+    Object.entries(patch).forEach(([k, v]) => (v === null || v === '' ? n.delete(k) : n.set(k, String(v))));
+    return n;
+  }, { replace: true });
+
+  const catalog = useApi(`/cartoons/catalog?grade=${grade}`, [grade]);
+  const subjects = catalog.data?.subjects || [];
+  useEffect(() => {
+    if (!catalog.data) return;
+    if (!subjects.length) { if (subjectId) set({ mon: null }); return; }
+    if (!subjects.some((s) => s.id === subjectId)) {
+      const first = subjects.find((s) => s.episodes > 0) || subjects[0];
+      set({ mon: first.id, trang: null });
+    }
+  }, [catalog.data, subjectId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const list = useApi(subjectId ? `/cartoons?grade=${grade}&subjectId=${subjectId}&limit=${PAGE}&offset=${page * PAGE}` : null, [grade, subjectId, page]);
+  const total = list.data?.total || 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const gradeCount = Object.fromEntries((catalog.data?.grades || []).map((g) => [g.grade, g.episodes]));
+  const subject = subjects.find((s) => s.id === subjectId);
+
+  return (
+    <div className="stack">
+      <PageHead title="Bài Giảng Qua Phim Hoạt Hình" sub="Học qua những tập phim hoạt hình ngắn, sinh động theo chương trình GDPT 2018." />
+      <div className="card stack-sm">
+        <b>Khối lớp</b>
+        <Tabs tabs={GRADES.map((x) => ({ key: x, label: `Lớp ${x}`, badge: gradeCount[x] || undefined }))} value={grade} onChange={(g) => set({ lop: g, mon: null, trang: null })} />
+        <b>Bộ môn</b>
+        {catalog.loading ? <Spinner small /> : catalog.error ? <ErrorBox error={catalog.error} onRetry={catalog.reload} />
+          : <Tabs tabs={subjects.map((x) => ({ key: x.id, label: x.name, badge: x.episodes || undefined }))} value={subjectId} onChange={(id) => set({ mon: id, trang: null })} />}
+      </div>
+      {!subjectId ? <Empty title="Khối lớp này chưa có môn học phù hợp" />
+        : list.loading ? <div className="center"><Spinner /></div>
+        : list.error ? <ErrorBox error={list.error} onRetry={list.reload} />
+        : !total ? <Empty icon={Clapperboard} title={`${subject?.name || 'Bộ môn này'} lớp ${grade} chưa có tập phim nào`} desc="Các tập phim mới sẽ được cập nhật dần." />
+        : (
+          <>
+            <div className="grid-2 grid-4">
+              {list.data.items.map((ep) => <EpisodeCard key={ep.id} ep={ep} />)}
+            </div>
+            {pages > 1 && (
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <button className="btn btn-sm" disabled={page === 0} onClick={() => set({ trang: page })}>‹ Trước</button>
+                <span className="small">Trang {page + 1}/{pages}</span>
+                <button className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => set({ trang: page + 2 })}>Sau ›</button>
+              </div>
+            )}
+          </>
+        )}
+    </div>
+  );
+}
+
+/** Trang xem một tập phim. */
+export function CartoonPlayer() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const ep = useApi(`/cartoons/${id}`, [id]);
+  const d = ep.data;
+  const back = d ? `/cartoons?lop=${d.grade_level}&mon=${d.subject_id}&trang=${Math.floor((d.episode_no - 1) / PAGE) + 1}` : '/cartoons';
+  if (ep.loading) return <div className="center"><Spinner /></div>;
+  if (ep.error) return <ErrorBox error={ep.error} onRetry={ep.reload} />;
+  const p = d.playback;
+  return (
+    <div className="stack">
+      <PageHead back={back} title={`Tập ${d.episode_no}: ${d.title}`} sub={[d.series_title, `${d.subject_name} · Lớp ${d.grade_level}`].filter(Boolean).join(' · ')} />
+      <div className="cartoon-player">
+        {!p ? (
+          <div className="cartoon-player-empty"><Clapperboard size={40} /><b>Tập phim đang được cập nhật</b></div>
+        ) : p.kind === 'video' ? (
+          // key: đổi tập thì nạp lại thẻ video
+          <video key={p.url} controls playsInline preload="metadata" poster={p.poster_url || undefined} src={p.url} controlsList="nodownload">
+            {p.subtitle_url && <track kind="subtitles" srcLang="vi" label="Tiếng Việt" src={p.subtitle_url} default />}
+          </video>
+        ) : (
+          <iframe key={p.url} src={p.url} title={d.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+        )}
+      </div>
+      {d.summary && <div className="card stack-sm"><b>Nội dung tập phim</b><p style={{ margin: 0 }}>{d.summary}</p></div>}
+      <div className="row between">
+        {d.prev ? <button className="btn" onClick={() => nav(`/cartoons/${d.prev.id}`)}><ChevronLeft size={16} /> Tập {d.prev.episode_no}</button> : <span />}
+        {d.next ? <button className="btn btn-primary" onClick={() => nav(`/cartoons/${d.next.id}`)}>Tập {d.next.episode_no} <ChevronRight size={16} /></button> : <span />}
+      </div>
+    </div>
+  );
+}

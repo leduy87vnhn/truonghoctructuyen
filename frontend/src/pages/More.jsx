@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, BookMarked, BookOpen, BookOpenCheck, Building2, ChartColumn, ClipboardList, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
+import { AlertTriangle, BookMarked, BookOpen, BookOpenCheck, Building2, ChartColumn, Clapperboard, ClipboardList, FileQuestion, Library, Settings, ShieldCheck, Sparkles, Users, UsersRound, Wand2 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { PageHead } from '../ui.jsx';
 import { screenKeyForPath } from '../screenVisibility.js';
@@ -12,6 +12,7 @@ export default function More() {
   const items = [
     { to: '/self-study', icon: BookOpenCheck, label: 'Tự Ôn Tập', tone: 'green' },
     { to: '/knowledge-summary', icon: BookMarked, label: 'Tổng Hợp Kiến Thức', tone: 'sky' },
+    { to: '/cartoons', icon: Clapperboard, label: 'Bài Giảng Qua Phim Hoạt Hình', tone: 'orange' },
     workspace && { to: '/exams/ai', icon: Wand2, label: 'Ra đề', tone: 'pink' },
     workspace && { to: '/ai', icon: Sparkles, label: t('nav.ai'), tone: 'primary' },
     workspace && { to: '/questions', icon: FileQuestion, label: t('nav.questionBank'), tone: 'sky' },
@@ -23,6 +24,7 @@ export default function More() {
     isAdmin && { to: '/admin/users', icon: UsersRound, label: t('nav.users'), tone: 'red' },
     isAdmin && { to: '/admin/system', icon: ShieldCheck, label: t('nav.system'), tone: 'gray' },
     isAdmin && { to: '/admin/exam-errors', icon: AlertTriangle, label: 'Lỗi tạo đề', tone: 'gray' },
+    isAdmin && { to: '/admin/cartoons', icon: Clapperboard, label: 'Phim hoạt hình', tone: 'gray' },
     { to: '/workspaces', icon: Library, label: t('nav.workspaces'), tone: 'primary' },
     { to: '/settings', icon: Settings, label: t('nav.settings'), tone: 'gray' },
   ].filter((item) => item && screenEnabled(screenKeyForPath(item.to)));
