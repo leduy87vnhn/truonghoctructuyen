@@ -5,6 +5,12 @@
 const VISITOR_KEY = 'tw.visitor';
 const SENT_KEY = 'tw.visitSent'; // mốc thời gian lần gửi gần nhất của tab này
 
+/** Đang ở khu vực quản trị? Không đếm lượt truy cập của admin. */
+function isAdminPath() {
+  const p = (window.location.pathname || '').toLowerCase();
+  return p === '/admin' || p.startsWith('/admin/') || p.startsWith('/admin.');
+}
+
 /** ID ẩn danh ổn định của thiết bị (64 ký tự hex), tạo mới nếu chưa có. */
 function visitorId() {
   try {
@@ -54,6 +60,8 @@ export function trackVisit(path) {
  * Dùng sessionStorage SENT_KEY để StrictMode (double render) không gửi trùng.
  */
 export function useVisitTracking() {
+  // Trang quản trị không tính vào lượt truy cập.
+  if (isAdminPath()) return;
   try {
     if (sessionStorage.getItem(SENT_KEY)) return;
     sessionStorage.setItem(SENT_KEY, String(Date.now()));
