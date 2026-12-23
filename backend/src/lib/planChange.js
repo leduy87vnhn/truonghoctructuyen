@@ -31,10 +31,13 @@ const LAST_NOTIFIED = (acc) => `(SELECT o.payload->>'plan' FROM notification_out
  * Trả về { from, to } khi có thay đổi, null khi không.
  */
 export async function syncPlanState(c, accountId, { source = 'auto', actorId = null } = {}) {
-  await c.query(`SELECT pg_advisory_xact_lock(hashtext('plan-state:' || $1::text))`, [accountId]);
+  // Dùng hashtextextended(key, 0) giống các lock khác trong dự án (exams.js, chat.js) để tránh
+  // xung đột khoá với các khoá 32-bit phát sinh từ hashtext(text).
+  await c.query(`SELECT pg_advisory_xact_lock(hashtextextended('plan-state:' || $1::text, 0))`, [accountId]);
+  const acc = '$1::uuid';
   const { rows } = await c.query(
-    `SELECT COALESCE(${EFFECTIVE('$1::uuid')}, 'FREE') AS plan, ${EFFECTIVE_ENDS('$1::uuid')} AS ends_at,
-            COALESCE(${LAST_NOTIFIED('$1::uuid')}, 'FREE') AS last`,
+    `SELECT COALESCE(${EFFECTIVE(acc)}, 'FREE') AS plan, ${EFFECTIVE_ENDS(acc)} AS ends_at,
+            COALESCE(${LAST_NOTIFIED(acc)}, 'FREE') AS last`,
     [accountId],
   );
   const { plan, ends_at: endsAt, last } = rows[0];

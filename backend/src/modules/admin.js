@@ -271,6 +271,7 @@ router.patch('/users/:id', async (req, res) => {
                 'ACTIVE'
            FROM plan_versions v JOIN subscription_plans p ON p.id = v.plan_id
           WHERE p.code = 'VIP' AND v.status = 'ACTIVE' ORDER BY v.version DESC LIMIT 1 RETURNING id`,
+        [u.id],
       )).rows[0];
       if (sub) await syncPlanState(c, u.id, { source: 'admin', actorId: req.user.id });
     }
