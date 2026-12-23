@@ -885,6 +885,10 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .cartoon-player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
 .cartoon-player video, .cartoon-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
 .cartoon-player-empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; color: #fff; }
+/* Nút xem toàn màn hình: luôn hiện (mobile không có hover), đè lên góc phải video */
+.cartoon-fs-btn { position: absolute; left: 10px; top: 10px; z-index: 5; width: 38px; height: 38px; border-radius: 10px; border: 0; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.55); cursor: pointer; }
+.cartoon-fs-btn:hover { background: rgba(0,0,0,.75); }
+.cartoon-player:fullscreen { border-radius: 0; }
 @media (max-width: 639px) {
   .cartoon-body { padding: 8px 9px 10px; }
   .cartoon-title { font-size: 14px; }

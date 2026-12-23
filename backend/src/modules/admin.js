@@ -253,6 +253,27 @@ router.patch('/users/:id', async (req, res) => {
         WHERE id = $1 RETURNING *`,
       [u.id, d.fullName ?? null, email ?? null, d.accountType ?? null, d.status ?? null, d.isSystemAdmin ?? null, d.phone !== undefined, phone ?? null],
     );
+    // Admin chủ động phê duyệt user (pending → active): tặng 1 tháng gói Plus (VIP) miễn phí,
+    // cộng dồn vào thời hạn còn lại nếu đang có gói trả phí hiệu lực. Admin tự duyệt không nhận quà.
+    const approving = d.status === 'active' && u.status === 'pending' && !u.is_system_admin;
+    if (approving) {
+      const sub = (await c.query(
+        `INSERT INTO account_subscriptions(account_id, plan_version_id, starts_at, ends_at, state)
+         SELECT $1, v.id, now(),
+                GREATEST(
+                  ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + interval '1 month')::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' - interval '1 second',
+                  COALESCE((SELECT s.ends_at FROM account_subscriptions s
+                             JOIN plan_versions pv ON pv.id = s.plan_version_id
+                             JOIN subscription_plans p ON p.id = pv.plan_id
+                            WHERE s.account_id = $1 AND p.code = 'VIP' AND s.state = 'ACTIVE' AND s.ends_at > now()
+                            ORDER BY s.ends_at DESC LIMIT 1), '-infinity'::timestamptz)
+                ),
+                'ACTIVE'
+           FROM plan_versions v JOIN subscription_plans p ON p.id = v.plan_id
+          WHERE p.code = 'VIP' AND v.status = 'ACTIVE' ORDER BY v.version DESC LIMIT 1 RETURNING id`,
+      )).rows[0];
+      if (sub) await syncPlanState(c, u.id, { source: 'admin', actorId: req.user.id });
+    }
     if (email && email !== u.email) {
       await c.query(`UPDATE users SET email_verified_at=NULL WHERE id=$1`, [u.id]);
       await c.query(`UPDATE person_contacts SET revoked_at=now() WHERE person_id=$1 AND kind='email' AND revoked_at IS NULL`, [u.person_id]);

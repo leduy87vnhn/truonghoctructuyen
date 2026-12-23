@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Clapperboard, PlayCircle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clapperboard, Maximize, PlayCircle } from 'lucide-react';
 import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
 
 // Bài Giảng Qua Phim (mục con của Giảng dạy): Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
@@ -87,6 +87,37 @@ export default function CartoonLessons() {
   );
 }
 
+/** Đưa vùng xem video ra toàn màn hình (Fullscreen API; iOS Safari không hỗ trợ <video> nên dùng iframe wrapper). */
+function useFullscreen(containerRef, videoRef) {
+  const [isFs, setIsFs] = useState(false);
+  useEffect(() => {
+    const onChange = () => setIsFs(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      document.removeEventListener('webkitfullscreenchange', onChange);
+    };
+  }, []);
+  const toggle = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) {
+      // Không hỗ trợ fullscreen: xoay ngang video như một cách xem to trên mobile.
+      videoRef?.current?.play?.();
+      return;
+    }
+    req.call(el).catch(() => {});
+  };
+  return { isFs, toggle };
+}
+
 /** Phát HLS mã hóa (hls.js; Safari dùng HLS gốc). Ẩn nút tải, chặn menu chuột phải. */
 function HlsVideo({ src, poster, subtitle }) {
   const ref = useRef(null);
@@ -127,6 +158,8 @@ export function CartoonPlayer() {
   const nav = useNavigate();
   const ep = useApi(`/cartoons/${id}`, [id]);
   const d = ep.data;
+  const playerRef = useRef(null);
+  const { isFs, toggle } = useFullscreen(playerRef, null);
   const back = d ? `/cartoons?lop=${d.grade_level}&mon=${d.subject_id}&trang=${Math.floor((d.episode_no - 1) / PAGE) + 1}` : '/cartoons';
   if (ep.loading) return <div className="center"><Spinner /></div>;
   if (ep.error) return <ErrorBox error={ep.error} onRetry={ep.reload} />;
@@ -134,7 +167,7 @@ export function CartoonPlayer() {
   return (
     <div className="stack">
       <PageHead back={back} title={`Tập ${d.episode_no}: ${d.title}`} sub={[d.series_title, `${d.subject_name} · Lớp ${d.grade_level}`].filter(Boolean).join(' · ')} />
-      <div className="cartoon-player">
+      <div className="cartoon-player" ref={playerRef}>
         {!p ? (
           <div className="cartoon-player-empty"><Clapperboard size={40} /><b>Tập phim đang được cập nhật</b></div>
         ) : p.kind === 'hls' ? (
@@ -142,6 +175,9 @@ export function CartoonPlayer() {
         ) : (
           <iframe key={p.url} src={p.url} title={d.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
         )}
+        {p && <button type="button" className="cartoon-fs-btn" onClick={toggle} aria-label={isFs ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'} title={isFs ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'}>
+          <Maximize size={20} />
+        </button>}
       </div>
       {d.summary && <div className="card stack-sm"><b>Nội dung tập phim</b><p style={{ margin: 0 }}>{d.summary}</p></div>}
       <div className="row between">

@@ -1,7 +1,7 @@
 // Tin nhắn (F10) — giao diện kiểu Zalo: danh sách hội thoại có tin cuối + số chưa xem, bong bóng chat,
 // emoji/biểu tượng, gửi ảnh/video (khi quản trị cho phép), gắn thẻ @, tải 100 tin gần nhất và kéo lên để xem tin cũ.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   ArrowDown, AtSign, ChevronLeft, Flag, Image as ImageIcon, MessageCircle, MoreHorizontal, Search, Send,
   Smile, Trash2, Users, Video as VideoIcon, X,
@@ -409,8 +409,70 @@ function RoomView({ room, settings, meId, connected, onBack, onRead, onLocalMess
   </section>;
 }
 
+/**
+ * Quản trị hệ thống: nhóm lớp / trường của một tổ chức để vào xem (chỉ đọc).
+ * Admin không phải thành viên nên danh sách hội thoại thường không hiện các nhóm này.
+ */
+function AdminRoomsPanel({ q, isAdmin, onOpen, activeId }) {
+  const { switchWorkspace } = useAuth();
+  const [orgId, setOrgId] = useState('');
+  const [orgs, setOrgs] = useState([]);
+  const [data, setData] = useState(null); // { classes, rooms }
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => { if (isAdmin) api.get('/admin/workspaces').then(setOrgs).catch(() => {}); }, [isAdmin]);
+
+  // Đổi tổ chức: đưa admin về không gian đó (để backend hiểu scope) rồi tải lớp + nhóm chat
+  useEffect(() => {
+    if (!isAdmin || !orgId) return undefined;
+    let alive = true;
+    setLoading(true);
+    switchWorkspace(orgId);
+    Promise.all([api.get('/classes'), api.get('/chat/admin-rooms')])
+      .then(([classes, adminRooms]) => { if (alive) setData({ classes: classes || [], rooms: adminRooms || [] }); })
+      .catch(() => { if (alive) setData({ classes: [], rooms: [] }); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [orgId, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!isAdmin) return null;
+  const rooms = data?.rooms || [];
+  const roomOf = (kind, scopeId) => rooms.find((r) => r.kind === kind && r.scope_id === scopeId);
+  const grade = (c) => Number(String(c.grade_level || '').replace(/\D/g, ''));
+  const term = q.trim().toLowerCase();
+  const shown = (data?.classes || []).filter((c) => !term || c.name.toLowerCase().includes(term));
+  const open = (roomId) => roomId && onOpen(roomId);
+
+  return (
+    <div className="zc-list stack-sm" style={{ padding: 8 }}>
+      <div className="row-wrap">
+        <select className="input" style={{ width: 'auto' }} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+          <option value="">Chọn tổ chức…</option>
+          {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+      </div>
+      <p className="xs muted">Quản trị nhóm chat: bấm để xem (chỉ đọc). Gửi tin vẫn yêu cầu tham gia nhóm.</p>
+      {!orgId ? <div className="zc-center muted small">Chọn tổ chức để xem danh sách nhóm.</div>
+        : loading ? <div className="zc-center"><Spinner /></div>
+        : !shown.length ? <div className="zc-center muted small">Không tìm thấy nhóm nào</div>
+        : <>
+          {shown.map((c) => {
+            const room = roomOf('CLASS', c.id);
+            return <button type="button" key={c.id} className={`zc-item ${room && room.id === activeId ? 'active' : ''}`} onClick={() => open(room?.id)}>
+              <ChatAvatar name={c.name} icon="📚" size={44} />
+              <div className="zc-item-main">
+                <div className="zc-item-top"><span className="zc-item-name truncate">{c.name}</span><span className="zc-item-time">{grade(c) ? `Khối ${grade(c)}` : ''}</span></div>
+                <div className="zc-item-bottom"><span className="zc-item-preview truncate">{room ? 'Xem nhóm chat lớp' : 'Lớp chưa có nhóm chat'}</span></div>
+              </div>
+            </button>;
+          })}
+        </>}
+    </div>
+  );
+}
+
 export default function ChatPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const meId = user?.id;
   const toast = useToast(), errText = useErrorText();
   const [params, setParams] = useSearchParams();
@@ -462,6 +524,7 @@ export default function ChatPage() {
       const self = ws;
       const stale = () => wsRef.current !== self; // sự kiện của kết nối cũ (đã thay) thì bỏ qua
       ws.onopen = () => { if (stale()) return; subscribed.current.clear(); setConnected(true); setRooms((r) => (r ? [...r] : r)); };
+      // Không tự mở lại hội thoại cũ: mở = đánh dấu đã xem, chỉ mở khi người dùng tự chọn.
       ws.onclose = () => { if (stale()) return; setConnected(false); if (!stopped) retry = setTimeout(connect, 3000); };
       ws.onerror = () => { if (!stale()) setConnected(false); };
       ws.onmessage = (e) => {
@@ -529,7 +592,19 @@ export default function ChatPage() {
     if (params.get('room') || params.get('tab')) setParams({}, { replace: true });
   };
 
-  const room = rooms?.find((r) => r.id === selected);
+  // Nhóm admin mở xem (chưa tham gia): không có trong danh sách hội thoại của mình.
+  // Tự tra cứu mọi lúc (kể cả khi vào từ /chat?room=<id> ở trang khác).
+  const [adminRoom, setAdminRoom] = useState(null);
+  useEffect(() => {
+    if (!selected || !isAdmin) { setAdminRoom(null); return; }
+    if (rooms?.some((r) => r.id === selected)) { setAdminRoom(null); return; }
+    api.get('/chat/admin-rooms').then((rs) => {
+      const hit = rs.find((r) => r.id === selected);
+      setAdminRoom(hit ? { ...hit, unread_count: 0, role: 'ADMIN', joined_seq: 1 } : null);
+    }).catch(() => setAdminRoom(null));
+  }, [selected, rooms, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const room = rooms?.find((r) => r.id === selected) || adminRoom;
   const shown = (rooms || []).filter((r) => !q.trim() || roomName(r).toLowerCase().includes(q.trim().toLowerCase()));
   const totalUnread = (rooms || []).reduce((s, r) => s + (r.unread_count || 0), 0);
 
@@ -541,9 +616,11 @@ export default function ChatPage() {
         <div className="zc-tabs">
           <button type="button" className={sideTab === 'rooms' ? 'active' : ''} onClick={() => setSideTab('rooms')}>Hội thoại</button>
           <button type="button" className={sideTab === 'friends' ? 'active' : ''} onClick={() => setSideTab('friends')}>Bạn bè{friendRequests ? ` (${friendRequests})` : ''}</button>
+          {isAdmin && <button type="button" className={sideTab === 'admin' ? 'active' : ''} onClick={() => setSideTab('admin')}>Nhóm (quản trị)</button>}
         </div>
       </div>
-      {sideTab === 'friends' ? <div className="zc-friends"><FriendsPanel onOpenDm={openDm} onCountChange={setFriendRequests} /></div> : (
+      {sideTab === 'admin' ? <AdminRoomsPanel q={q} isAdmin={isAdmin} activeId={selected} onOpen={select} />
+        : sideTab === 'friends' ? <div className="zc-friends"><FriendsPanel onOpenDm={openDm} onCountChange={setFriendRequests} /></div> : (
         <div className="zc-list">
           {rooms === null ? <div className="zc-center"><Spinner /></div>
             : roomsError ? <div className="zc-center muted small"><div>Không thể tải danh sách hội thoại.</div><button type="button" className="btn btn-soft btn-sm" onClick={() => { setRooms(null); loadRooms(); }}>Thử lại</button></div>

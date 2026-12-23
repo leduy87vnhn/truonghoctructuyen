@@ -62,9 +62,10 @@ export function ClassForm({ initial = {}, onSaved, onClose, open }) {
 
 export default function Classes() {
   const { t } = useTranslation();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
   const [archived, setArchived] = useState(false);
+  // Quản trị hệ thống thấy mọi lớp của mọi tổ chức (GET /classes trả về toàn bộ)
   const { data, loading, error, reload } = useApi(`/classes${archived ? '?archived=1' : ''}`, [archived]);
   const nav = useNavigate();
   const creating = params.get('new') === '1';

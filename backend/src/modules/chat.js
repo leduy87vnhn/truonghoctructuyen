@@ -37,6 +37,17 @@ function checkRate(accountId) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+/**
+ * Quản trị hệ thống quản lý được mọi nhóm chat lớp/trường (chỉ xem, không tham gia):
+ * nếu không phải thành viên thì trả về một "thành viên tạm" đọc từ đầu phòng.
+ */
+async function adminRoomMember(roomId, accountId) {
+  const room = (await query(`SELECT kind, status FROM chat_rooms WHERE id=$1`, [roomId])).rows[0];
+  if (!room || room.status === 'ARCHIVED' || !['CLASS', 'SCHOOL'].includes(room.kind)) return null;
+  const isAdmin = (await query(`SELECT is_system_admin FROM users WHERE id=$1`, [accountId])).rows[0];
+  return isAdmin?.is_system_admin ? { role: 'ADMIN', joined_seq: 1, kind: room.kind, community_code: null, account_type: null, admin_view: true } : null;
+}
+
 async function requireMember(roomId, accountId, { moderator = false } = {}) {
   const { rows } = await query(
     `SELECT cm.role, cm.joined_seq, cr.kind, cr.community_code, u.account_type
@@ -44,6 +55,7 @@ async function requireMember(roomId, accountId, { moderator = false } = {}) {
       WHERE cm.room_id=$1 AND cm.account_id=$2 AND cm.left_at IS NULL`,
     [roomId, accountId],
   );
+  if (!rows[0]) rows[0] = await adminRoomMember(roomId, accountId);
   if (!rows[0]) throw forbidden('CHAT_NOT_MEMBER');
   if (rows[0].kind === 'COMMUNITY' && !communityAllows(rows[0].community_code, rows[0].account_type)) throw forbidden('CHAT_COMMUNITY_FORBIDDEN');
   if (moderator && rows[0].role !== 'MODERATOR') throw forbidden('CHAT_MODERATOR_REQUIRED');
@@ -136,6 +148,23 @@ r.get('/rooms', async (req, res) => {
       LIMIT 200`,
     [req.user.id],
   );
+  res.json(rows);
+});
+
+/**
+ * Quản trị hệ thống: mọi nhóm lớp / trường (kèm tên hiển thị) trên toàn hệ thống —
+ * để admin mở và xem mọi nhóm chat mà mình chưa tham gia.
+ */
+r.get('/admin-rooms', async (req, res) => {
+  if (!req.user.isSystemAdmin) throw forbidden('SYSTEM_ADMIN_ONLY');
+  const { rows } = await query(
+    `SELECT cr.id, cr.kind, cr.scope_id, cr.status,
+            CASE WHEN cr.kind='CLASS' THEN cls.name WHEN cr.kind='SCHOOL' THEN sch.name END AS display_name
+       FROM chat_rooms cr
+       LEFT JOIN classes cls ON cr.kind='CLASS' AND cls.id=cr.scope_id
+       LEFT JOIN schools sch ON cr.kind='SCHOOL' AND sch.id=cr.scope_id
+      WHERE cr.kind IN ('CLASS','SCHOOL') AND cr.status <> 'ARCHIVED'
+      ORDER BY display_name`);
   res.json(rows);
 });
 
@@ -252,7 +281,9 @@ async function prepareSend(req) {
   checkRate(req.user.id);
   const room = await requireRoomActive(req.params.id);
   if (room.status === 'LOCKED') throw forbidden('CHAT_ROOM_LOCKED');
-  await requireMember(req.params.id, req.user.id);
+  const member = await requireMember(req.params.id, req.user.id);
+  // Quản trị hệ thống vào xem nhóm lớp/trường: chỉ đọc, không được gửi tin khi chưa tham gia nhóm.
+  if (member.admin_view) throw forbidden('CHAT_NOT_MEMBER');
   if (room.kind === 'DM') {
     const p = (await query(`SELECT account_low, account_high FROM chat_dm_pairs WHERE room_id=$1`, [room.id])).rows[0];
     if (p && await isBlocked(req.user.id, p.account_low === req.user.id ? p.account_high : p.account_low)) throw forbidden('CHAT_BLOCKED');

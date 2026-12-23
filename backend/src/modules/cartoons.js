@@ -91,13 +91,12 @@ function cardOf(row) {
   };
 }
 
-/** Cách phát tập phim theo nguồn quản trị đã chọn (null nếu nguồn đó chưa sẵn sàng).
- * Nguồn server chỉ phát dạng HLS mã hóa (không bao giờ đưa link .mp4 cho người xem). */
+/** Cách phát tập phim. Mỗi tập lưu 2 nguồn: link YouTube (video_url) và file trên server (video_file);
+ * cả hai đều hợp lệ thì ưu tiên YouTube. Nguồn server chỉ phát dạng HLS mã hóa
+ * (không bao giờ đưa link .mp4 cho người xem). Trả về null nếu không nguồn nào phát được. */
 function playbackOf(row, uid) {
-  if (row.video_source === 'youtube') {
-    const yt = youtubeInfo(row.video_url);
-    return yt ? { source: 'youtube', kind: 'embed', url: yt.embed } : null;
-  }
+  const yt = youtubeInfo(row.video_url);
+  if (yt) return { source: 'youtube', kind: 'embed', url: yt.embed };
   if (!hlsReady(row)) return null;
   const t = uid ? streamToken(row.id, uid) : '';
   return { source: 'server', kind: 'hls', url: `/api/cartoon-stream/${row.id}/index.m3u8?t=${encodeURIComponent(t)}`, subtitle_url: fileInfo(row.subtitle_file)?.url || null, poster_url: fileInfo(row.thumbnail_file)?.url || null };
@@ -168,12 +167,16 @@ export default r;
 export const cartoonsAdminRouter = Router();
 
 function adminView({ hls_key: _k, ...row }) {
+  const ytOk = !!youtubeInfo(row.video_url);
+  const hls = hlsReady(row);
   return {
     ...row,
     files: { video: fileInfo(row.video_file), thumbnail: fileInfo(row.thumbnail_file), subtitle: fileInfo(row.subtitle_file) },
-    youtube_ok: !!youtubeInfo(row.video_url),
-    hls_ready: hlsReady(row),
-    playable: row.video_source === 'youtube' ? !!youtubeInfo(row.video_url) : hlsReady(row),
+    youtube_ok: ytOk,
+    hls_ready: hls,
+    // Nguồn thực tế sẽ phát: ưu tiên YouTube khi link hợp lệ, còn lại mới dùng file server.
+    active_source: ytOk ? 'youtube' : hls ? 'server' : null,
+    playable: ytOk || hls,
     folder: episodeDir(row.grade_level, row.subject_name),
   };
 }
@@ -203,7 +206,7 @@ const episodeSchema = z.object({
   summary: z.string().trim().max(1000).default(''),
   series_title: z.string().trim().max(200).default(''),
   duration_sec: z.coerce.number().int().min(0).max(36000).nullish(),
-  video_source: z.enum(['server', 'youtube']).default('server'),
+  video_source: z.enum(['server', 'youtube']).default('server'), // ghi chú quản trị; thực tế ưu tiên YouTube nếu có link hợp lệ
   video_url: z.string().trim().max(500).nullish().transform((v) => v || null),
   video_file: fileField, thumbnail_file: fileField, subtitle_file: fileField,
   status: z.enum(['DRAFT', 'PUBLISHED', 'HIDDEN']).default('DRAFT'),
@@ -212,7 +215,6 @@ async function checkEpisode(d) {
   const subject = (await query(`SELECT id, grade_levels FROM subjects WHERE id=$1 AND status='ACTIVE'`, [d.subject_id])).rows[0];
   if (!subject || !subject.grade_levels.includes(d.grade_level)) throw badRequest('SUBJECT_GRADE_INVALID', 'Bộ môn không thuộc khối lớp đã chọn');
   if (d.video_url && !youtubeInfo(d.video_url)) throw badRequest('YOUTUBE_LINK_INVALID', 'Link YouTube không hợp lệ (dạng https://www.youtube.com/watch?v=... hoặc https://youtu.be/...)');
-  if (d.video_source === 'youtube' && !d.video_url) throw badRequest('YOUTUBE_LINK_REQUIRED', 'Chọn nguồn YouTube thì phải nhập link YouTube');
 }
 const dupError = (e) => (e?.code === '23505' ? badRequest('EPISODE_NO_TAKEN', 'Số tập này đã có trong bộ môn và khối lớp đã chọn') : e);
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clapperboard, Eye, Pencil, Plus, Trash2, Upload, Youtube, Server } from 'lucide-react';
+import { Clapperboard, Eye, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../api.js';
 import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
 import { useSubjects } from '../../components/SubjectGradeFields.jsx';
@@ -56,7 +56,7 @@ function EpisodeForm({ initial, onClose, onSaved }) {
         <Field label="Chú thích nội dung (hiện dưới ảnh bìa)"><textarea className="input" rows={3} value={f.summary} onChange={set('summary')} /></Field>
         <Field label="Link YouTube" hint="Dạng https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."><input className="input" value={f.video_url || ''} onChange={set('video_url')} /></Field>
         <div className="grid-2">
-          <Field label="Nguồn phát">
+          <Field label="Nguồn phát" hint="Cả 2 nguồn có thể lưu cùng lúc: có link YouTube hợp lệ thì ưu tiên phát YouTube, ngược lại phát file trên server.">
             <select className="input" value={f.video_source} onChange={set('video_source')}>
               <option value="server">File trên server</option>
               <option value="youtube">YouTube</option>
@@ -110,10 +110,6 @@ export default function AdminCartoons() {
   const [edit, setEdit] = useState(null);
   useEffect(() => { if (data.data) setItems(data.data.items); }, [data.data]);
   const replace = (row) => setItems((list) => (list.some((x) => x.id === row.id) ? list.map((x) => (x.id === row.id ? row : x)) : [...list, row]));
-  const setSource = async (ep, video_source) => {
-    try { replace(await api.patch(`/admin/cartoons/${ep.id}`, { video_source })); toast.success(video_source === 'youtube' ? 'Tập này sẽ phát từ YouTube.' : 'Tập này sẽ phát từ file trên server.'); }
-    catch (e) { toast.error(errText(e)); }
-  };
   const remove = async (ep) => {
     if (!await confirm({ title: 'Xóa tập phim', message: `Xóa "Tập ${ep.episode_no}: ${ep.title}" khỏi danh sách? File trên server vẫn được giữ lại.`, danger: true })) return;
     try { await api.del(`/admin/cartoons/${ep.id}`); setItems((l) => l.filter((x) => x.id !== ep.id)); toast.success('Đã xóa.'); }
@@ -145,7 +141,7 @@ export default function AdminCartoons() {
                     <div className="row-wrap" style={{ gap: 8 }}>
                       <b>Lớp {ep.grade_level} · {ep.subject_name} · Tập {ep.episode_no}: {ep.title}</b>
                       <span className={`badge ${ep.status === 'PUBLISHED' ? 'tone-green' : 'tone-gray'}`}>{STATUS[ep.status]}</span>
-                      {!ep.playable && <span className="badge tone-red">Nguồn đang chọn chưa phát được</span>}
+                      {!ep.playable && <span className="badge tone-red">Chưa có nguồn phát (cần video server hoặc link YouTube)</span>}
                     </div>
                     {ep.summary && <span className="small muted">{ep.summary}</span>}
                     <div className="xs muted">
@@ -155,13 +151,12 @@ export default function AdminCartoons() {
                       {ep.duration_sec ? ` · ${fmtDuration(ep.duration_sec)}` : ''}
                     </div>
                     <div className="xs muted">YouTube: {ep.video_url ? (ep.youtube_ok ? ep.video_url : `${ep.video_url} (link không hợp lệ)`) : 'chưa có link'}</div>
+                    <div className="xs bold" style={{ color: ep.active_source ? 'var(--green)' : 'var(--red)' }}>
+                      Nguồn đang phát: {ep.active_source === 'youtube' ? 'YouTube (ưu tiên khi có link hợp lệ)' : ep.active_source === 'server' ? 'file trên server (HLS)' : 'chưa có nguồn nào phát được'}
+                    </div>
                   </div>
                 </div>
                 <div className="row-wrap" style={{ gap: 8 }}>
-                  <span className="small bold">Nguồn phát:</span>
-                  <button className={`btn btn-sm ${ep.video_source === 'server' ? 'btn-primary' : ''}`} disabled={!ep.files.video} onClick={() => setSource(ep, 'server')}><Server size={14} /> Server</button>
-                  <button className={`btn btn-sm ${ep.video_source === 'youtube' ? 'btn-primary' : ''}`} disabled={!ep.youtube_ok} onClick={() => setSource(ep, 'youtube')}><Youtube size={14} /> YouTube</button>
-                  <span className="grow" />
                   <UploadButton ep={ep} kind="video" label="Video" accept="video/mp4,video/webm,.mp4,.webm" maxMb={maxMb} onDone={replace} />
                   <UploadButton ep={ep} kind="thumbnail" label="Ảnh bìa" accept="image/jpeg,image/png,image/webp" maxMb={maxMb} onDone={replace} />
                   <UploadButton ep={ep} kind="subtitle" label="Phụ đề" accept=".vtt,.srt" maxMb={maxMb} onDone={replace} />

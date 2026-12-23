@@ -31,8 +31,12 @@ router.get('/', async (req, res) => {
                FROM class_teachers ct JOIN users u ON u.id = ct.user_id WHERE ct.class_id = c.id) AS teachers,
             EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = $2) AS is_teacher
        FROM classes c
-      WHERE c.workspace_id = $1 AND ($3::boolean OR NOT c.archived)
-        AND ${mine ? 'EXISTS (SELECT 1 FROM class_teachers ct2 WHERE ct2.class_id = c.id AND ct2.user_id = $2)' : classScope(req, 'c', '$2')}
+       JOIN workspaces w ON w.id = c.workspace_id
+      WHERE ${req.user.isSystemAdmin
+        ? // Quản trị hệ thống: mọi lớp của mọi không gian tổ chức (theo yêu cầu quản trị toàn hệ thống)
+          `w.type = 'organization' AND ($3::boolean OR NOT c.archived)`
+        : `c.workspace_id = $1 AND ($3::boolean OR NOT c.archived)
+           AND ${mine ? 'EXISTS (SELECT 1 FROM class_teachers ct2 WHERE ct2.class_id = c.id AND ct2.user_id = $2)' : classScope(req, 'c', '$2')}`}
       ORDER BY c.archived, c.created_at DESC`,
     [req.ws.id, req.user.id, includeArchived],
   );

@@ -10,13 +10,17 @@ import { forbidden, notFound } from './http.js';
 export async function getAccessibleClass(req, classId, { manage = false, db = { query } } = {}) {
   const { rows } = await db.query(
     `SELECT c.*,
+            (c.workspace_id = $2) AS in_current_ws,
             EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = $3) AS is_teacher
        FROM classes c
-      WHERE c.id = $1 AND c.workspace_id = $2`,
+      WHERE c.id = $1 AND ($2::uuid = c.workspace_id OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id = c.workspace_id AND w.type = 'organization'))`,
     [classId, req.ws.id, req.user.id],
   );
   const c = rows[0];
   if (!c) throw notFound('CLASS_NOT_FOUND');
+  // Quản trị hệ thống vào được và quản lý được mọi lớp của mọi tổ chức (workspaceContext đã cấp
+  // quyền đủ cho organization, nhưng lớp thuộc không gian cá nhân của người khác thì bypass riêng).
+  if (req.user.isSystemAdmin && c.in_current_ws) return c;
   if (!c.is_teacher && !req.can('class.view_all')) throw forbidden('CLASS_ACCESS_DENIED');
   if (manage && !c.is_teacher && !req.can('class.manage_all')) throw forbidden('CLASS_ACCESS_DENIED');
   return c;
