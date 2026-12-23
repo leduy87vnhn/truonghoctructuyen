@@ -1,16 +1,19 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileUp, Plus, Save, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileUp, Pencil, Plus, Save, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Field, PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
 import { ExamInfoForm, emptyExamInfo, examInfoPayload } from './Exams.jsx';
 import { BankPicker } from './ExamBuilder.jsx';
-import { fromApi, QTYPES, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
+import { fromApi, QTYPES, QuestionEditor, QuestionView, toPayload, validateQuestion } from './QuestionEditor.jsx';
 import AiWorking from '../components/AiWorking.jsx';
 
 const LEVELS = ['recognition', 'comprehension', 'application_low', 'application_high'];
 const LEVEL_LABEL = { recognition: 'Nhận biết (dễ)', comprehension: 'Thông hiểu', application_low: 'Vận dụng thấp', application_high: 'Vận dụng cao' };
 const TYPE_LABEL = { single_choice: 'Nhiều lựa chọn', multiple_choice: 'Nhiều đáp án', true_false: 'Đúng - sai', short_answer: 'Trả lời ngắn', essay: 'Tự luận' };
+const INVALID_REASON = { content: 'thiếu nội dung câu hỏi', options: 'cần ít nhất 2 phương án có nội dung', correct: 'chưa có đáp án đúng' };
+/** Form của QuestionEditor -> bản nháp dạng API (giữ các trường khác như figure_ids). */
+const toDraft = (form, old) => { const p = toPayload(form); return { ...old, type: p.type, content: p.content, options: p.options, correct_answer: p.correctAnswer, explanation: p.explanation || '', rubric: p.rubric || '', points: p.points, difficulty: p.difficulty, illustration: p.illustration, answer_steps: form.answerSteps || [], answer_by_ai: false }; };
 const blankRow = () => ({ chapter: '', content: '', type: 'single_choice', difficulty: 'recognition', count: 1, totalPoints: 1 });
 
 export default function UnifiedExamCreator() {
@@ -26,6 +29,7 @@ export default function UnifiedExamCreator() {
   const [rows, setRows] = useState([blankRow()]);
   const [manualItems, setManualItems] = useState([]);
   const [drafts, setDrafts] = useState(null);
+  const [editing, setEditing] = useState(null); // { index, form } câu đang sửa ở bước 4
   const [working, setWorking] = useState(null);
   const busy = !!working;
   const [matrixName, setMatrixName] = useState('');
@@ -52,7 +56,7 @@ export default function UnifiedExamCreator() {
     });
     try {
       const result = await api.upload('/ai/import-exam', form);
-      setDrafts(result.questions || []);
+      setDrafts(result.questions || []); setEditing(null);
       setInfo((old) => ({ ...old, title: result.title || old.title, subject: result.subject || old.subject, gradeLevel: result.gradeLevel || old.gradeLevel, durationMinutes: result.durationMinutes || old.durationMinutes, assessmentType: result.assessmentType || old.assessmentType }));
       setStep(4);
       toast.success(`Đã phân tích ${files.length} tệp. Hãy kiểm tra đề trước khi lưu.`);
@@ -95,7 +99,7 @@ export default function UnifiedExamCreator() {
       rows.forEach((r) => { const old = grouped.get(r.type) || { type: r.type, count: 0, score: 0 }; old.count += Number(r.count) || 0; old.score += Number(r.totalPoints) || 0; grouped.set(r.type, old); });
       const sections = [...grouped.values()].map((r) => ({ type: r.type, count: r.count, points: r.count ? r.score / r.count : 1 }));
       const result = await api.post('/ai/generate-exam', { title: info.title || null, subject: info.subject, gradeLevel: info.gradeLevel, topic, sourceText: sourceText || null, notes: notes || null, matrixRequirements: rows, difficultyCounts, sections, matrixFileId, kind: info.kind || null, assessmentType: info.assessmentType || null });
-      setDrafts(result.questions || []); setStep(4);
+      setDrafts(result.questions || []); setEditing(null); setStep(4);
     } catch (error) { toast.error(errorText(error)); } finally { setWorking(null); }
   };
 
@@ -107,9 +111,14 @@ export default function UnifiedExamCreator() {
         exam = await api.post('/exams', { ...examInfoPayload({ ...info, title: info.title || topic.slice(0, 150) }), shuffleQuestions: !!info.shuffleQuestions });
         await api.put(`/exams/${exam.id}/questions`, { items: manualItems.map((i) => ({ questionId: i.questionId, questionVersionId: i.questionVersionId || null, points: Number(i.points) || 0 })) });
       } else {
+        if (editing) return toast.error(`Hãy bấm "Xong" để lưu câu ${editing.index + 1} đang sửa.`);
         const forms = (drafts || []).map(fromApi);
         const invalid = forms.findIndex((q) => validateQuestion(q));
-        if (invalid >= 0) return toast.error(`Câu ${invalid + 1} chưa hợp lệ.`);
+        if (invalid >= 0) {
+          setEditing({ index: invalid, form: forms[invalid] });
+          setTimeout(() => document.getElementById(`draft-q-${invalid}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+          return toast.error(`Câu ${invalid + 1} ${INVALID_REASON[validateQuestion(forms[invalid])] || 'chưa hợp lệ'}. Hãy sửa câu này rồi bấm "Xong".`);
+        }
         exam = await api.post('/exams/from-questions', { exam: { ...examInfoPayload({ ...info, title: info.title || topic.slice(0, 150) }), shuffleQuestions: !!info.shuffleQuestions }, questions: forms.map(toPayload) });
       }
       toast.success('Đã tạo bản nháp. Tiếp theo hãy cấu hình và xuất bản đề.');
@@ -161,7 +170,26 @@ export default function UnifiedExamCreator() {
 
     {step === 4 && <div className="stack">
       <div className="card row-wrap between"><div><h2>Bước 4: Kiểm tra đề</h2><div className="small muted">Kiểm tra câu hỏi trước khi chuyển sang cấu hình và xuất bản.</div></div><Badge tone="primary">{drafts?.length || manualItems.length} câu</Badge></div>
-      {(drafts || []).map((q, index) => <div className="card stack-sm" key={index}><QuestionView q={q} index={index + 1} points={q.points} /><button className="btn btn-ghost btn-sm" onClick={() => setDrafts(drafts.filter((_, i) => i !== index))}><Trash2 size={15} /> Xóa</button></div>)}
+      {(drafts || []).some((q) => q.answer_by_ai) && <div className="card-flat small">Đề tải lên không ghi đáp án ở một số câu. AI đã tự giải các câu này (gắn nhãn <b>Đáp án do AI xác định</b>). Thầy cô vui lòng kiểm tra lại và bấm <b>Sửa</b> nếu cần.</div>}
+      {(drafts || []).map((q, index) => {
+        const reason = validateQuestion(fromApi(q));
+        const isEditing = editing?.index === index;
+        return <div className="card stack-sm" key={index} id={`draft-q-${index}`} style={reason && !isEditing ? { borderColor: 'var(--red)' } : undefined}>
+          {isEditing
+            ? <><b>Sửa câu {index + 1}</b><QuestionEditor compact value={editing.form} onChange={(form) => setEditing({ index, form })} />
+              {validateQuestion(editing.form) && <div className="form-error">Câu này {INVALID_REASON[validateQuestion(editing.form)]}.</div>}</>
+            : <QuestionView q={q} index={index + 1} points={q.points} />}
+          {!isEditing && reason && <div className="form-error">Câu {index + 1} {INVALID_REASON[reason]}. Bấm "Sửa" để bổ sung.</div>}
+          {!isEditing && q.answer_by_ai && !reason && <div><Badge tone="orange">Đáp án do AI xác định — cần kiểm tra</Badge></div>}
+          <div className="row-wrap">
+            {isEditing
+              ? <><button className="btn btn-primary btn-sm" disabled={!!validateQuestion(editing.form)} onClick={() => { setDrafts(drafts.map((d, i) => i === index ? toDraft(editing.form, d) : d)); setEditing(null); }}><Check size={15} /> Xong</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>Hủy</button></>
+              : <button className="btn btn-ghost btn-sm" disabled={!!editing} onClick={() => setEditing({ index, form: fromApi(q) })}><Pencil size={15} /> Sửa</button>}
+            <button className="btn btn-ghost btn-sm" disabled={!!editing} onClick={() => setDrafts(drafts.filter((_, i) => i !== index))}><Trash2 size={15} /> Xóa</button>
+          </div>
+        </div>;
+      })}
     </div>}
 
     <AiWorking open={busy} title={working?.title} hint={working?.hint} steps={working?.steps} />

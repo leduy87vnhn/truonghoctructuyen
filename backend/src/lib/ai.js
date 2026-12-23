@@ -279,7 +279,7 @@ function normalizeQuestion(q, type, difficulty, points) {
     return hit ? hit.id : String(v);
   };
   let correct = q.correct_answer ?? null;
-  if (type === 'single_choice') correct = remap(Array.isArray(correct) ? correct[0] : correct);
+  if (type === 'single_choice') { const v = Array.isArray(correct) ? correct[0] : correct; correct = v == null || v === '' ? null : remap(v); }
   if (type === 'multiple_choice') correct = (Array.isArray(correct) ? correct : [correct]).filter((x) => x != null).map(remap);
   if (type === 'true_false') correct = correct === true || String(correct).toLowerCase() === 'true' || correct === 'Đúng';
   if (type === 'short_answer') correct = (Array.isArray(correct) ? correct : [correct]).filter((x) => x != null && String(x).trim()).map(String);
@@ -416,14 +416,14 @@ export async function importExamDocument({ text = '', images = [], figureIds = [
   const figureNote = figureIds.length
     ? `\nFIGURES OF THE SOURCE: the figures/diagrams found in the source are labeled ${figureIds.join(', ')} (red boxes with a label in their top-right corner on the page images, or markers [[H1]] in the extracted text at the place of each picture). For every question that uses a figure, list its labels in "figure_ids" (e.g. ["H2"]); the app attaches the original picture to the question, so do not describe the picture in words. Boxes that are only empty answer grids, writing lines or blank answer boxes are NOT figures: never list them. Do not copy the red labels into the content.`
     : '';
-  const system = `You digitize an existing school exam into structured data. Preserve the original order, wording, question types, options, points and answer keys when present. Never invent an answer when the source does not provide enough information; use null or an empty rubric. Read every attached image carefully, including diagrams and math. Write in ${langName(locale)}.
+  const system = `You digitize an existing school exam into structured data. Preserve the original order, wording, question types, options, points and answer keys when present. When the source gives the answer of an objective question (single_choice, multiple_choice, true_false, short_answer), copy it and set "answer_from_source": true. When the source has NO answer for an objective question, solve it yourself carefully (double-check, this becomes the official key), put your answer in "correct_answer" and set "answer_from_source": false; use null only when the question is unreadable. Never invent essay rubrics that the source does not give; leave them empty. Read every attached image carefully, including diagrams and math. Write in ${langName(locale)}.
 ${MATH_GUIDE}${figureNote}
-Return JSON: {"title":"...","subject":"...","grade_level":"1-12 or empty","duration_minutes":number|null,"assessment_type":"PRACTICE|ORAL|FIFTEEN_MINUTE|FORTY_FIVE_MINUTE|MIDTERM_1|FINAL_1|MIDTERM_2|FINAL_2|OTHER","questions":[{"type":"single_choice|multiple_choice|true_false|short_answer|essay","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":null,"explanation":"","rubric":"","difficulty":"recognition|comprehension|application_low|application_high","points":number,"figure_ids":[]}]}`;
+Return JSON: {"title":"...","subject":"...","grade_level":"1-12 or empty","duration_minutes":number|null,"assessment_type":"PRACTICE|ORAL|FIFTEEN_MINUTE|FORTY_FIVE_MINUTE|MIDTERM_1|FINAL_1|MIDTERM_2|FINAL_2|OTHER","questions":[{"type":"single_choice|multiple_choice|true_false|short_answer|essay","content":"...","options":[{"id":"A","text":"..."}],"correct_answer":"A"|["A","C"]|true|["value"]|null,"answer_from_source":true|false,"explanation":"","rubric":"","difficulty":"recognition|comprehension|application_low|application_high","points":number,"figure_ids":[]}]}`;
   const content = [{ type: 'text', text: `Digitize this existing exam.${text ? `\nExtracted document text:\n${text.slice(0, 30000)}` : ''}` }];
   for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
   const data = await chatJson([{ role: 'system', content: system }, { role: 'user', content }], { temperature: 0.1, category: 'EXAM_GENERATION', route });
   const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 100)
-    .map((q) => ({ ...normalizeQuestion({ ...q, figure: null, illustration: null }, q.type, q.difficulty, Number(q.points) > 0 ? Number(q.points) : 1), figure_ids: Array.isArray(q.figure_ids) ? q.figure_ids.slice(0, 5) : [] }))
+    .map((q) => ({ ...normalizeQuestion({ ...q, figure: null, illustration: null }, q.type, q.difficulty, Number(q.points) > 0 ? Number(q.points) : 1), figure_ids: Array.isArray(q.figure_ids) ? q.figure_ids.slice(0, 5) : [], answer_by_ai: q.type !== 'essay' && q.answer_from_source === false }))
     .filter((q) => q.content);
   return { title: String(data.title || '').slice(0, 200), subject: String(data.subject || '').slice(0, 100), gradeLevel: String(data.grade_level || '').match(/\d+/)?.[0] || '', durationMinutes: Number(data.duration_minutes) || null, assessmentType: ['PRACTICE','ORAL','FIFTEEN_MINUTE','FORTY_FIVE_MINUTE','MIDTERM_1','FINAL_1','MIDTERM_2','FINAL_2','OTHER'].includes(data.assessment_type) ? data.assessment_type : 'OTHER', questions };
 }
