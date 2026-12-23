@@ -41,10 +41,9 @@ router.get('/', async (req, res) => {
        FROM classes c
        JOIN workspaces w ON w.id = c.workspace_id
       WHERE ${isAdmin
-        ? // Quản trị hệ thống: mọi lớp của mọi không gian, trừ không gian cá nhân của người khác
-          // (khớp với getAccessibleClass trong access.js). Nhiều lớp thực tế nằm trong
-          // không gian personal nên không thể chỉ lọc theo w.type = 'organization'.
-          `(w.type <> 'personal' OR w.owner_user_id = ${pUser}) AND (${pArchived}::boolean OR NOT c.archived)`
+        // Quản trị hệ thống: thấy mọi lớp của mọi không gian (yêu cầu "quản lý được mọi lớp").
+        // JOIN workspaces chỉ để phục vụ ORDER BY/lọc nếu cần về sau.
+        ? `TRUE AND (${pArchived}::boolean OR NOT c.archived)`
         : `c.workspace_id = $1 AND (${pArchived}::boolean OR NOT c.archived)
            AND ${mine ? `EXISTS (SELECT 1 FROM class_teachers ct2 WHERE ct2.class_id = c.id AND ct2.user_id = ${pUser})` : classScope(req, 'c', pUser)}`}
       ORDER BY c.archived, c.created_at DESC`,

@@ -11,21 +11,18 @@ export async function getAccessibleClass(req, classId, { manage = false, db = { 
   const { rows } = await db.query(
     `SELECT c.*,
             (c.workspace_id = $2) AS in_current_ws,
-            EXISTS (SELECT 1 FROM workspaces w WHERE w.id = c.workspace_id
-                     AND (w.type <> 'personal' OR w.owner_user_id = $3)) AS admin_visible,
             EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = $3) AS is_teacher
        FROM classes c
       WHERE c.id = $1 AND ($2::uuid = c.workspace_id
         OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id = c.workspace_id AND w.type = 'organization')
-        OR ($4::boolean AND EXISTS (SELECT 1 FROM workspaces w2 WHERE w2.id = c.workspace_id
-             AND (w2.type <> 'personal' OR w2.owner_user_id = $3))))`,
+        OR $4::boolean)`,
     [classId, req.ws.id, req.user.id, !!req.user.isSystemAdmin],
   );
   const c = rows[0];
   if (!c) throw notFound('CLASS_NOT_FOUND');
-  // Quản trị hệ thống vào được và quản lý được mọi lớp trừ không gian cá nhân của người khác
+  // Quản trị hệ thống vào được và quản lý được mọi lớp của mọi không gian
   // (khớp với điều kiện lọc trong danh sách lớp GET /api/classes).
-  if (req.user.isSystemAdmin && (c.in_current_ws || c.admin_visible)) return c;
+  if (req.user.isSystemAdmin) return c;
   if (!c.is_teacher && !req.can('class.view_all')) throw forbidden('CLASS_ACCESS_DENIED');
   if (manage && !c.is_teacher && !req.can('class.manage_all')) throw forbidden('CLASS_ACCESS_DENIED');
   return c;
