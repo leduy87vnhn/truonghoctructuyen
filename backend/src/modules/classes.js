@@ -21,6 +21,14 @@ const router = Router();
 router.get('/', async (req, res) => {
   const includeArchived = req.query.archived === '1';
   const mine = req.query.mine === '1';
+  // Placeholder động theo nhánh: admin hệ thống không lọc theo workspace ($1)
+  // nên nếu giữ cố định sẽ gây lỗi "could not determine data type of parameter $1".
+  const isAdmin = !!req.user.isSystemAdmin;
+  const pUser = isAdmin ? '$1' : '$2';
+  const pArchived = isAdmin ? '$2' : '$3';
+  const params = isAdmin
+    ? [req.user.id, includeArchived]
+    : [req.ws.id, req.user.id, includeArchived];
   const { rows } = await query(
     `SELECT c.*,
             (SELECT count(*) FROM class_enrollments e WHERE e.class_id = c.id AND e.status = 'active') AS student_count,
@@ -29,16 +37,16 @@ router.get('/', async (req, res) => {
               WHERE a.class_id = c.id AND s.status IN ('submitted','ai_suggested')) AS pending_grading,
             (SELECT json_agg(json_build_object('user_id', u.id, 'full_name', u.full_name, 'role', ct.role))
                FROM class_teachers ct JOIN users u ON u.id = ct.user_id WHERE ct.class_id = c.id) AS teachers,
-            EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = $2) AS is_teacher
+            EXISTS (SELECT 1 FROM class_teachers ct WHERE ct.class_id = c.id AND ct.user_id = ${pUser}) AS is_teacher
        FROM classes c
        JOIN workspaces w ON w.id = c.workspace_id
-      WHERE ${req.user.isSystemAdmin
+      WHERE ${isAdmin
         ? // Quản trị hệ thống: mọi lớp của mọi không gian tổ chức (theo yêu cầu quản trị toàn hệ thống)
-          `w.type = 'organization' AND ($3::boolean OR NOT c.archived)`
-        : `c.workspace_id = $1 AND ($3::boolean OR NOT c.archived)
-           AND ${mine ? 'EXISTS (SELECT 1 FROM class_teachers ct2 WHERE ct2.class_id = c.id AND ct2.user_id = $2)' : classScope(req, 'c', '$2')}`}
+          `w.type = 'organization' AND (${pArchived}::boolean OR NOT c.archived)`
+        : `c.workspace_id = $1 AND (${pArchived}::boolean OR NOT c.archived)
+           AND ${mine ? `EXISTS (SELECT 1 FROM class_teachers ct2 WHERE ct2.class_id = c.id AND ct2.user_id = ${pUser})` : classScope(req, 'c', pUser)}`}
       ORDER BY c.archived, c.created_at DESC`,
-    [req.ws.id, req.user.id, includeArchived],
+    params,
   );
   res.json(rows);
 });
