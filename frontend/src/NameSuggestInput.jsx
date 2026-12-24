@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api } from './api.js';
 
 /**
  * Ô nhập tên học sinh có gợi ý search-like (gọi API suggest của backend).
