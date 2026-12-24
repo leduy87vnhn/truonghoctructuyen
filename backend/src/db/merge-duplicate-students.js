@@ -22,8 +22,8 @@ const CLASS_NAME = classIdx >= 0 ? args[classIdx + 1] : 'Toán 8B4';
 // Mức ưu tiên của tài khoản gắn hồ sơ: 4 = HS tự xác thực email, 2 = có tài khoản nhưng chưa xác thực.
 const ACCOUNT_RANK_SQL = `
   CASE
-    WHEN u.id IS NULL OR u.account_type <> 'student' THEN 0
-    WHEN u.email_verified_at IS NOT NULL AND u.status = 'active' THEN 4
+    WHEN u.id IS NULL OR u.account_type <> 'student'::text THEN 0
+    WHEN u.email_verified_at IS NOT NULL AND u.status = 'active'::text THEN 4
     ELSE 2
   END`;
 

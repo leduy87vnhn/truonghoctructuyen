@@ -8,8 +8,8 @@ import { normalizeName } from '../lib/identity.js';
 
 const ACCOUNT_RANK_SQL = `
   CASE
-    WHEN u.id IS NULL OR u.account_type <> 'student' THEN 0
-    WHEN u.email_verified_at IS NOT NULL AND u.status = 'active' THEN 4
+    WHEN u.id IS NULL OR u.account_type <> 'student'::text THEN 0
+    WHEN u.email_verified_at IS NOT NULL AND u.status = 'active'::text THEN 4
     ELSE 2
   END`;
 
