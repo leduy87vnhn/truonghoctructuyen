@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, Cpu, Download, Eye, Gauge, Globe, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
+import { Bell, BookOpen, MessageCircle, Building2, CalendarRange, ChevronDown, ChevronUp, Cpu, Download, Eye, Gauge, Globe, Mail, MonitorSmartphone, Plus, Save, ScrollText, Send, Settings2, ShieldCheck, Smartphone, Trash2, Upload, UsersRound, Video } from 'lucide-react';
 import { api } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
 import { IntroVideoPlayer, refreshIntroVideo } from '../../components/IntroVideo.jsx';
@@ -515,7 +515,27 @@ const VIDEO_ERRORS = {
   VIDEO_LINK_INVALID: 'Link phải là địa chỉ https hợp lệ (YouTube, Google Drive, Vimeo hoặc file .mp4)',
   VIDEO_TYPE_NOT_ALLOWED: 'Chỉ nhận file video .mp4 hoặc .webm',
   FILE_TOO_LARGE: 'File video vượt quá dung lượng cho phép',
+  VIDEO_SOURCE_MISSING: 'Có dòng nguồn chưa chọn loại (Video trên server hoặc Link ngoài).',
+  VIDEO_FILE_MISSING: 'Có dòng nguồn "Video trên server" chưa chọn file.',
 };
+
+/** Khớp form với cấu hình server; cấu hình cũ (1 lựa chọn source/file/url) tự chuyển thành chuỗi 1 nguồn. */
+function formFromConfig(cfg, files) {
+  const list = files || [];
+  const srcs = Array.isArray(cfg.sources) && cfg.sources.length
+    ? cfg.sources
+    : (cfg.source === 'off' ? [] : [{ source: cfg.source, file: cfg.file, url: cfg.url }]);
+  return {
+    sources: srcs.map((s) => ({
+      source: s.source === 'link' ? 'link' : 'server',
+      // File đã lưu không còn trên server thì giữ nguyên tên để còn báo lỗi, không đổi file khác mất lựa chọn.
+      file: s.source === 'link' ? '' : (list.some((x) => x.name === s.file) ? s.file : s.file || list[0]?.name || ''),
+      url: s.url || '',
+    })),
+    title: cfg.title || '',
+  };
+}
+const formEquals = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Safari iPhone/iPad: trình tải xuống của Safari hay báo "tải không thành công" ở gần cuối với video lớn
 // (server đã gửi đủ byte), còn tải cả file một lần bằng fetch thì bị đứt giữa chừng. Nên trên iOS tải
@@ -649,87 +669,99 @@ function VideoDownloadRow({ file: f, showing }) {
   </div>;
 }
 
-/** Chọn video giới thiệu hiển thị ở trang tổng quan, đăng nhập, đăng ký và trợ lý hướng dẫn. */
+/** Chọn video giới thiệu hiển thị ở trang tổng quan, đăng nhập, đăng ký và trợ lý hướng dẫn.
+ * Quản trị liệt kê các nguồn theo thứ tự ƯU TIÊN: khi nguồn cao hơn lỗi (file mất, link hỏng)
+ * thì người dùng tự động được xem nguồn ưu tiên thấp hơn kế tiếp. */
 function IntroVideoPanel({ onDirtyChange }) {
   const data = useApi('/admin/intro-video');
   const toast = useToast(), errText = useErrorText();
   const [form, setForm] = useState(null);
   const [preview, setPreview] = useState(null);
   const fileInput = useRef(null);
-  const cfg = data.data?.config;
+  const fileInputFor = useRef(null); // index dòng đang chờ chọn file
   const maxMb = data.data?.max_video_mb || 200;
+  const cfg = data.data?.config;
   useEffect(() => {
-    if (!cfg) return;
-    const list = data.data.files || [];
-    // Không ghi đè lựa chọn đang có (vd. vừa tải video lên rồi data.reload); chỉ khởi tạo ở lần tải đầu.
-    // Lần đầu: nếu file đã lưu không còn trên server thì chọn sẵn file đầu tiên.
-    setForm((f) => (f ? f : {
-      source: cfg.source || 'server',
-      file: list.some((x) => x.name === cfg.file) ? cfg.file : list[0]?.name || '',
-      url: cfg.url || '',
-      title: cfg.title || '',
-    }));
-  }, [data.data]);
-  const dirty = !!(form && cfg && (form.source !== (cfg.source || 'server') || (form.source === 'server' && form.file !== (cfg.file || '')) || (form.source === 'link' && form.url !== (cfg.url || '')) || form.title !== (cfg.title || '')));
+    if (!cfg || form) return;
+    setForm(formFromConfig(cfg, data.data.files));
+  }, [data.data, cfg, form]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dirty = !!(form && cfg && !formEquals(form, formFromConfig(cfg, data.data.files)));
   useUnsavedGuard(dirty ? 1 : 0, onDirtyChange);
   if (data.loading || !form) return data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : <Spinner />;
   const { files, media_dir: mediaDir, current } = data.data;
   const save = async () => {
     try {
-      await api.put('/admin/intro-video', form);
+      await api.put('/admin/intro-video', { sources: form.sources, title: form.title });
       toast.success('Đã lưu video giới thiệu.');
       data.reload();
       refreshIntroVideo();
     } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
   };
   /** Tải video từ máy lên thư mục media của server rồi chọn luôn, khỏi phải scp. */
-  const upload = async (file) => {
+  const upload = async (file, i) => {
     if (!file) return;
     if (file.size > maxMb * 1048576) { toast.error(`File vượt quá ${maxMb} MB. Hãy nén lại hoặc dùng link ngoài.`); return; }
     try {
       const r = await api.upload('/admin/intro-video/upload', Object.assign(new FormData(), { file }));
-      setForm((f) => ({ ...f, source: 'server', file: r.file }));
+      setForm((f) => { const sources = [...f.sources]; sources[i] = { ...sources[i], source: 'server', file: r.file }; return { ...f, sources }; });
       toast.success(`Đã tải lên ${r.file} (${fmtSize(r.size)}). Bấm Lưu để áp dụng.`);
       data.reload();
     } catch (e) { toast.error(VIDEO_ERRORS[e.code] || errText(e)); }
   };
-  const missing = form.source === 'server' && !files.some((f) => f.name === form.file);
-  const option = (value, label, desc) => (
-    <label className={`card-flat row ${form.source === value ? 'selected' : ''}`} style={{ alignItems: 'flex-start', cursor: 'pointer', padding: 12, borderColor: form.source === value ? 'var(--primary)' : undefined }}>
-      <input type="radio" name="intro-source" checked={form.source === value} onChange={() => setForm({ ...form, source: value })} style={{ marginTop: 3 }} />
-      <div><b>{label}</b><div className="xs muted">{desc}</div></div>
-    </label>
-  );
+  const move = (i, dir) => setForm((f) => {
+    const sources = [...f.sources];
+    const j = i + dir;
+    [sources[i], sources[j]] = [sources[j], sources[i]];
+    return { ...f, sources };
+  });
+  const setSource = (i, patch) => setForm((f) => { const sources = [...f.sources]; sources[i] = { ...sources[i], ...patch }; return { ...f, sources }; });
   return <div className="stack">
     <div className="card stack">
       <h3 className="row"><Video size={18} /> Video giới thiệu website</h3>
       <p className="small muted">Video hiện ở đầu trang <b>Tổng quan</b> (cạnh lời chào), trang <b>đăng nhập</b>, <b>đăng ký</b>, tab <b>Hướng dẫn &amp; tra cứu</b> của Trợ lý AI và trang chủ của học sinh, phụ huynh.</p>
-      <div className="small">Đang hiển thị: {current ? <><Badge tone="green">{current.source === 'server' ? 'Video trên server' : 'Link ngoài'}</Badge> <button className="btn btn-ghost btn-xs" onClick={() => (current.kind === 'external' ? window.open(current.url, '_blank', 'noopener') : setPreview(current))}>Xem thử</button></> : <Badge tone="gray">Không hiển thị</Badge>}</div>
-      <div className="grid-3">
-        {option('server', 'Video trên server', 'Phát trực tiếp từ máy chủ của website.')}
-        {option('link', 'Link do quản trị dán', 'YouTube, Google Drive, Vimeo hoặc link file .mp4.')}
-        {option('off', 'Không hiển thị', 'Ẩn nút xem video ở mọi trang.')}
-      </div>
-      {form.source === 'server' && <Field label="File video trên server">
-        {files.length ? <select className="select" value={form.file} onChange={(e) => setForm({ ...form, file: e.target.value })}>
-          {files.map((f) => <option key={f.name} value={f.name}>{f.name} · {fmtSize(f.size)} · {fmtDateTime(f.modified_at)}</option>)}
-          {missing && <option value={form.file}>{form.file} — không còn trên server</option>}
-        </select> : <div className="form-error">Chưa có file .mp4/.webm nào trong thư mục video của server.</div>}
-        {missing && <div className="form-error mt-1">File đang chọn không còn trên server nên video sẽ không hiện. Hãy tải lên file mới hoặc chọn file khác.</div>}
-        <div className="row-wrap mt-1">
-          <AsyncButton className="btn btn-soft btn-sm" onClick={() => fileInput.current?.click()}><Upload size={15} /> Tải video từ máy lên</AsyncButton>
-          <input ref={fileInput} hidden type="file" accept="video/mp4,video/webm,.mp4,.webm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(f); }} />
-          <span className="xs muted">Hoặc chép file .mp4/.webm vào <code>{mediaDir}</code> (vd. bằng scp) rồi tải lại trang này.</span>
+      <p className="small muted">Liệt kê các nguồn theo <b>thứ tự ưu tiên</b> (từ cao xuống thấp): khi nguồn đang dùng lỗi — file không còn trên server, link hỏng — hệ thống tự động chuyển sang nguồn kế tiếp; tất cả đều lỗi thì ẩn nút video.</p>
+      <div className="small">Đang hiển thị: {current ? <><Badge tone="green">{current.source === 'server' ? 'Video trên server' : 'Link ngoài'}</Badge> {current.fallback_from && <span className="muted xs"> · nguồn ưu tiên cao hơn bị lỗi nên đã tự chuyển nguồn</span>} <button className="btn btn-ghost btn-xs" onClick={() => (current.kind === 'external' ? window.open(current.url, '_blank', 'noopener') : setPreview(current))}>Xem thử</button></> : <Badge tone="gray">Không hiển thị</Badge>}</div>
+      <div className="stack-sm">
+        {form.sources.map((s, i) => <div key={i} className="card-flat stack-sm" style={{ padding: 12, borderColor: i === 0 && current ? 'var(--primary)' : undefined }}>
+          <div className="row between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span className="row" style={{ gap: 8 }}><b className="xs muted">Ưu tiên {i + 1}</b>
+              <select className="select" style={{ maxWidth: 220 }} value={s.source} onChange={(e) => setSource(i, { source: e.target.value })}>
+                <option value="server">Video trên server</option>
+                <option value="link">Link ngoài (YouTube, Drive, Vimeo, .mp4)</option>
+              </select>
+            </span>
+            <span className="row" style={{ gap: 4 }}>
+              <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Lên ưu tiên"><ChevronUp size={16} /></button>
+              <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={i === form.sources.length - 1} onClick={() => move(i, 1)} aria-label="Xuống ưu tiên"><ChevronDown size={16} /></button>
+              <button type="button" className="btn btn-ghost btn-icon btn-sm" disabled={form.sources.length <= 1} onClick={() => setForm((f) => ({ ...f, sources: f.sources.filter((_, k) => k !== i) }))} aria-label="Bỏ nguồn này"><Trash2 size={16} /></button>
+            </span>
+          </div>
+          {s.source === 'server' && <>
+            {files.length ? <select className="select" value={s.file} onChange={(e) => setSource(i, { file: e.target.value })}>
+              {files.map((f) => <option key={f.name} value={f.name}>{f.name} · {fmtSize(f.size)} · {fmtDateTime(f.modified_at)}</option>)}
+              {s.file && !files.some((f) => f.name === s.file) && <option value={s.file}>{s.file} — không còn trên server</option>}
+            </select> : <div className="form-error">Chưa có file .mp4/.webm nào trong thư mục video của server.</div>}
+            {s.file && !files.some((f) => f.name === s.file) && <div className="form-error mt-1">File này không còn trên server. Khi hiển thị, hệ thống tự bỏ qua và dùng nguồn ưu tiên kế tiếp; hãy đổi file khác hoặc tải lên.</div>}
+            <div className="row-wrap">
+              <AsyncButton className="btn btn-soft btn-sm" onClick={() => { fileInputFor.current = i; fileInput.current?.click(); }}><Upload size={15} /> Tải video từ máy lên</AsyncButton>
+              <span className="xs muted">Hoặc chép file .mp4/.webm vào <code>{mediaDir}</code> (vd. bằng scp) rồi tải lại trang này.</span>
+            </div>
+          </>}
+          {s.source === 'link' && <input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={s.url} onChange={(e) => setSource(i, { url: e.target.value })} />}
+        </div>)}
+        <div className="row-wrap">
+          <AsyncButton className="btn btn-soft btn-sm" disabled={form.sources.length >= 4} onClick={() => setForm((f) => ({ ...f, sources: [...f.sources, { source: 'server', file: files[0]?.name || '', url: '' }] }))}><Plus size={15} /> Thêm nguồn ưu tiên thấp hơn</AsyncButton>
+          {!form.sources.length && <AsyncButton className="btn btn-soft btn-sm" onClick={() => setForm((f) => ({ ...f, sources: [{ source: 'server', file: files[0]?.name || '', url: '' }] }))}><Plus size={15} /> Bật lại hiển thị video</AsyncButton>}
         </div>
-      </Field>}
+        <input ref={fileInput} hidden type="file" accept="video/mp4,video/webm,.mp4,.webm" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; upload(f, fileInputFor.current); }} />
+      </div>
       {files.length > 0 && <div className="stack-sm">
         <b className="small">Tải video trên server về máy</b>
         {files.map((f) => <VideoDownloadRow key={f.name} file={f} showing={current?.source === 'server' && current.url.includes(`/${encodeURIComponent(f.name)}?`)} />)}
         {IS_IOS && <span className="xs muted">Trên iPhone/iPad: video được tải từng đoạn ngay trong trang (mất mạng giữa chừng sẽ tự thử lại), xong bấm <b>Lưu video</b> rồi chọn <b>Lưu video</b> (vào Ảnh) hoặc <b>Lưu vào Tệp</b>.</span>}
       </div>}
-      {form.source === 'link' && <Field label="Link video (https)"><input className="input" type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} /></Field>}
-      {form.source !== 'off' && <Field label="Tiêu đề cửa sổ video (không bắt buộc)"><input className="input" maxLength={200} placeholder="Video giới thiệu Teacher Assistant" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>}
-      <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" disabled={!dirty || (form.source === 'server' && !form.file) || (form.source === 'link' && !form.url.trim())} onClick={save}><Save size={16} /> Lưu</AsyncButton></div>
+      {form.sources.length > 0 && <Field label="Tiêu đề cửa sổ video (không bắt buộc)"><input className="input" maxLength={200} placeholder="Video giới thiệu Teacher Assistant" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}><AsyncButton className="btn btn-primary" disabled={!dirty || form.sources.some((s) => s.source === 'server' && !s.file) || form.sources.some((s) => s.source === 'link' && !s.url.trim())} onClick={save}><Save size={16} /> Lưu</AsyncButton></div>
     </div>
     {preview && <IntroVideoPlayer video={preview} onClose={() => setPreview(null)} />}
   </div>;

@@ -1,5 +1,7 @@
-// Video giới thiệu website: quản trị chọn lấy video đặt trên server (thư mục MEDIA_DIR)
-// hoặc một đường link ngoài (YouTube, Google Drive, Vimeo, file .mp4 trực tiếp).
+// Video giới thiệu website: quản trị cấu hình theo thứ tự ƯU TIÊN của nhiều nguồn
+// (file trên server, link ngoài YouTube/Drive/Vimeo/.mp4). Khi hiển thị, nguồn nào
+// lỗi (file không còn trên server, link không hợp lệ…) sẽ tự chuyển sang nguồn
+// ưu tiên thấp hơn tiếp theo; cả chuỗi nguồn lỗi thì coi như không hiển thị.
 // Cấu hình lưu theo phiên bản trong system_config_versions (config_key = 'site.intro_video').
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,6 +23,7 @@ export const MEDIA_DIR = path.resolve(BACKEND_DIR, process.env.MEDIA_DIR || '../
 const VIDEO_EXT = /\.(mp4|webm)$/i;
 const SAFE_NAME = /^[\w.-]+\.(mp4|webm)$/i;
 const DEFAULT_FILE = 'intro.mp4';
+const MAX_SOURCES = 4;
 
 /** Phục vụ file video (hỗ trợ tua - HTTP Range). Gắn ở /api/media để nginx proxy sẵn có. */
 export const mediaStatic = Router();
@@ -122,25 +125,65 @@ export function parseVideoLink(raw) {
   return { kind: 'external', url: u.href };
 }
 
-async function readConfig() {
-  const { rows } = await query(`SELECT version, value, activated_at FROM system_config_versions WHERE config_key=$1 AND status='active'`, [CONFIG_KEY]);
-  return rows[0] ? { ...rows[0].value, version: rows[0].version, activated_at: rows[0].activated_at } : { source: 'server', file: DEFAULT_FILE, url: '', title: '', version: 0 };
+/** Chuẩn hóa 1 nguồn cấu hình → định dạng lưu/hiển thị thống nhất (source, file, url, title). */
+function normalizeSource(s) {
+  return { source: s?.source, file: s?.file || '', url: s?.url || '', title: s?.title || '' };
 }
 
-/** Video đang hiển thị cho người dùng (null khi chưa có video hoặc đã tắt). */
+/** Chuỗi nguồn đang lưu (mới: ưu tiên; cũ: 1 lựa chọn → thành chuỗi 1 phần tử). */
+function sourcesOf(cfg) {
+  if (Array.isArray(cfg.sources) && cfg.sources.length) return cfg.sources.map(normalizeSource);
+  if (!cfg.sources && cfg.source !== 'off') return [normalizeSource(cfg)];
+  return [];
+}
+
+/** Nguồn fallback khi chưa từng lưu cấu hình: file intro.mp4 trên server nếu có. */
+function defaultSources() {
+  const file = listVideos().some((f) => f.name === DEFAULT_FILE) ? DEFAULT_FILE : '';
+  return file ? [{ source: 'server', file, url: '', title: '' }] : [];
+}
+
+async function readConfig() {
+  const { rows } = await query(`SELECT version, value, activated_at FROM system_config_versions WHERE config_key=$1 AND status='active'`, [CONFIG_KEY]);
+  if (!rows[0]) return { sources: defaultSources(), title: '', version: 0 };
+  return { ...rows[0].value, version: rows[0].version, activated_at: rows[0].activated_at };
+}
+
+/** Duyệt các nguồn theo thứ tự ưu tiên, trả về danh sách video phát được (nguồn lỗi bị bỏ qua). */
+async function resolveVideoChain() {
+  const cfg = await readConfig();
+  const sources = sourcesOf(cfg);
+  if (!sources.length || sources[0]?.source === 'off') return [];
+  const chain = [];
+  for (const s of sources) {
+    if (s.source === 'link') {
+      const link = parseVideoLink(s.url);
+      if (link) chain.push({ source: 'link', ...link });
+    } else if (s.source === 'server') {
+      const file = SAFE_NAME.test(s.file || '') ? s.file : DEFAULT_FILE;
+      if (fs.existsSync(path.join(MEDIA_DIR, file))) {
+        const st = fs.statSync(path.join(MEDIA_DIR, file));
+        // ?v= đổi khi thay file để trình duyệt không giữ bản cũ
+        chain.push({ source: 'server', kind: 'video', url: `/api/media/${encodeURIComponent(file)}?v=${Math.floor(st.mtimeMs / 1000)}` });
+      }
+    }
+  }
+  return chain;
+}
+
+/**
+ * Video đang hiển thị cho người dùng: nguồn ưu tiên cao nhất phát được;
+ * nguồn lỗi (file không còn, link không hợp lệ…) tự sang nguồn kế tiếp.
+ * Trả null khi tắt, chưa cấu hình, hoặc mọi nguồn đều lỗi.
+ * kèm `fallback_from`: đánh dấu đã chuyển từ nguồn ưu tiên cao hơn;
+ * kèm `fallbacks`: các nguồn dự phòng còn lại — khi trình duyệt phát lỗi thì tự chuyển tiếp.
+ */
 export async function resolveIntroVideo() {
+  const chain = await resolveVideoChain();
+  if (!chain.length) return null;
   const cfg = await readConfig();
   const title = cfg.title || 'Video giới thiệu Teacher Assistant';
-  if (cfg.source === 'off') return null;
-  if (cfg.source === 'link') {
-    const link = parseVideoLink(cfg.url);
-    return link ? { source: 'link', title, ...link } : null;
-  }
-  const file = SAFE_NAME.test(cfg.file || '') ? cfg.file : DEFAULT_FILE;
-  if (!fs.existsSync(path.join(MEDIA_DIR, file))) return null;
-  const st = fs.statSync(path.join(MEDIA_DIR, file));
-  // ?v= đổi khi thay file để trình duyệt không giữ bản cũ
-  return { source: 'server', title, kind: 'video', url: `/api/media/${encodeURIComponent(file)}?v=${Math.floor(st.mtimeMs / 1000)}` };
+  return { title, ...chain[0], ...(chain.length > 1 ? { fallback_from: true, fallbacks: chain.slice(1) } : {}) };
 }
 
 /** Công khai (trang chủ, đăng nhập, đăng ký cũng cần): /api/site/intro-video */
@@ -196,14 +239,18 @@ introVideoAdminRouter.post('/files/:name/link', (req, res) => {
 });
 introVideoAdminRouter.put('/', async (req, res) => {
   const d = validate(z.object({
-    source: z.enum(['server', 'link', 'off']),
-    file: z.string().trim().max(200).optional().default(''),
-    url: z.string().trim().max(1000).optional().default(''),
+    sources: z.array(z.object({
+      source: z.enum(['server', 'link']),
+      file: z.string().trim().max(200).optional().default(''),
+      url: z.string().trim().max(1000).optional().default(''),
+    })).max(MAX_SOURCES),
     title: z.string().trim().max(200).optional().default(''),
   }), req.body);
-  if (d.source === 'server' && !listVideos().some((f) => f.name === d.file)) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Không tìm thấy file video trên server');
-  if (d.source === 'link' && !parseVideoLink(d.url)) throw badRequest('VIDEO_LINK_INVALID', 'Link video phải là địa chỉ https hợp lệ');
-  const value = { source: d.source, file: d.source === 'server' ? d.file : '', url: d.source === 'link' ? d.url : '', title: d.title };
+  if (d.sources.some((s) => !s.source)) throw badRequest('VIDEO_SOURCE_MISSING', 'Còn dòng nguồn chưa chọn loại');
+  if (d.sources.some((s) => s.source === 'server' && !s.file)) throw badRequest('VIDEO_FILE_MISSING', 'Có dòng nguồn "video trên server" chưa chọn file');
+  if (d.sources.some((s) => s.source === 'server' && !listVideos().some((f) => f.name === s.file))) throw badRequest('VIDEO_FILE_NOT_FOUND', 'Có file video trên server không còn tồn tại');
+  if (d.sources.some((s) => s.source === 'link' && !parseVideoLink(s.url))) throw badRequest('VIDEO_LINK_INVALID', 'Link video phải là địa chỉ https hợp lệ');
+  const value = { sources: d.sources, title: d.title };
   await tx(async (c) => {
     const cur = await c.query(`SELECT COALESCE(max(version),0) AS v FROM system_config_versions WHERE config_key=$1`, [CONFIG_KEY]);
     await c.query(`UPDATE system_config_versions SET status='superseded' WHERE config_key=$1 AND status='active'`, [CONFIG_KEY]);

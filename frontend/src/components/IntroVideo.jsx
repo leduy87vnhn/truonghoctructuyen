@@ -50,14 +50,26 @@ function embeddable(url) {
  */
 export function IntroVideoPlayer({ video, onClose }) {
   const [failed, setFailed] = useState(false);
+  // Nguồn ưu tiên cao hơn lỗi (backend đã báo fallback_from) hoặc trình duyệt phát lỗi giữa chừng
+  // → tự chuyển sang nguồn ưu tiên thấp hơn kế tiếp trong danh sách dự phòng.
+  const [queue, setQueue] = useState(() => {
+    const rest = Array.isArray(video.fallbacks) ? video.fallbacks : [];
+    return (video.fallback_from || failed) ? [{ ...video, ...rest.shift() }, ...rest] : [];
+  });
+  const current = queue[0] || video;
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const src = video.kind === 'video' ? video.url : embeddable(video.url);
-  const isVideo = video.kind === 'video' || (video.kind === 'link' && /\.(mp4|webm)(\?|$)/i.test(String(video.url || '')));
-  const play = isVideo ? String(video.url || '') : null;
+  const src = current.kind === 'video' ? current.url : embeddable(current.url);
+  const isVideo = current.kind === 'video' || (current.kind === 'link' && /\.(mp4|webm)(\?|$)/i.test(String(current.url || '')));
+  const play = isVideo ? String(current.url || '') : null;
+  const tryNext = () => setQueue((q) => {
+    if (q.length > 1) { setFailed(false); return q.slice(1); }
+    setFailed(true);
+    return q;
+  });
   return (
     <div className="intro-video-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={video.title}>
       <div className="intro-video-box" onClick={(e) => e.stopPropagation()}>
@@ -67,23 +79,24 @@ export function IntroVideoPlayer({ video, onClose }) {
         </div>
         <div className="intro-video-frame">
           {play && !failed && <video
+            key={play}
             src={play}
             controls
             autoPlay
             playsInline
             preload="metadata"
             onLoadedData={() => setFailed(false)}
-            onError={() => setFailed(true)}
+            onError={tryNext}
           />}
-          {!play && src && <iframe src={src} title={video.title} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
-          {failed && (
+          {!play && src && <iframe key={src} src={src} title={video.title} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" onError={tryNext} />}
+          {failed && queue.length === 0 && (
             <div className="intro-video-fallback stack-sm">
               <AlertTriangle size={28} />
               <b>Không tải được video</b>
               <span className="xs muted">Có thể do mất kết nối, file video chưa được tải lên hết, hoặc máy chủ/chrome đang chặn phát. Bạn thử lại hoặc mở video ở tab mới.</span>
               <div className="row-wrap">
-                <button type="button" className="btn btn-soft btn-sm" onClick={() => setFailed(false)}>Thử lại</button>
-                <a className="btn btn-soft btn-sm" href={play} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Mở tab mới</a>
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => { setFailed(false); if (queue.length) setQueue((q) => q.slice(1)); }}>Thử lại</button>
+                <a className="btn btn-soft btn-sm" href={video.kind === 'video' ? video.url : video.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} /> Mở tab mới</a>
               </div>
             </div>
           )}
