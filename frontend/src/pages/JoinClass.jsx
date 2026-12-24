@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2, Users } from 'lucide-react';
 import { api } from '../api.js';
 import { ErrorBox, Field, Spinner } from '../ui.jsx';
+import { NameSuggestInput } from '../NameSuggestInput.jsx';
 
 const initial = { guardianName: '', studentName: '', email: '', phone: '', relationship: 'Phụ huynh' };
 
@@ -16,6 +17,13 @@ export default function JoinClass() {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { api.get(`/class-join/${encodeURIComponent(code)}`).then(setCls).catch(setError); }, [code]);
+
+  const suggestStudents = async (q) => {
+    try {
+      const r = await api.post('/class-join/suggest', { code, name: q });
+      return r.students || [];
+    } catch { return []; }
+  };
 
   const preview = async (e) => {
     e.preventDefault(); setBusy(true); setError(null);
@@ -40,7 +48,7 @@ export default function JoinClass() {
           <p className="muted">Nhập thông tin phụ huynh và học sinh. Số điện thoại không bắt buộc.</p>
           {!matches ? <form className="stack" onSubmit={preview}>
             <Field label="Tên phụ huynh" required><input className="input" required value={form.guardianName} onChange={e=>setForm({...form,guardianName:e.target.value})} /></Field>
-            <Field label="Tên học sinh" required><input className="input" required value={form.studentName} onChange={e=>setForm({...form,studentName:e.target.value})} /></Field>
+            <Field label="Tên học sinh" required hint="Gõ vài ký tự để tìm học sinh có sẵn trong lớp — chọn gợi ý thay vì gõ tên mới để tránh tạo hồ sơ trùng tên."><NameSuggestInput value={form.studentName} onChange={(v)=>setForm({...form,studentName:v})} onPick={(x)=>setForm({...form,studentName:x.full_name})} fetchSuggestions={(q)=>suggestStudents(q)} /></Field>
             <Field label="Email" required><input className="input" type="email" required value={form.email} onChange={e=>setForm({...form,email:e.target.value})} /></Field>
             <Field label="Số điện thoại" hint="Không bắt buộc"><input className="input" type="tel" value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} /></Field>
             <Field label="Quan hệ"><select className="input" value={form.relationship} onChange={e=>setForm({...form,relationship:e.target.value})}><option>Phụ huynh</option><option>Bố</option><option>Mẹ</option><option>Người giám hộ</option></select></Field>

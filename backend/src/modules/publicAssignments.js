@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { saveFileAssets, uploadImages, deleteUploadFiles } from '../lib/uploads.js';
+import { normalizeName } from '../lib/identity.js';
+import { registerStudentName } from '../lib/studentNames.js';
 import { learnerAssignmentDetail } from './studentPortalV2.js';
 import { submitRevision, autoGradeAfterSubmit } from '../lib/submissions.js';
 
@@ -56,6 +58,7 @@ async function createGuestStudent(db, a, name) {
     [a.workspace_id, code, name],
   )).rows[0];
   await db.query(`INSERT INTO class_enrollments(class_id,student_id,status) VALUES($1,$2,'active')`, [a.class_id, student.id]);
+  await registerStudentName(db, { workspaceId: a.workspace_id, classId: a.class_id, studentId: student.id, fullName: name });
   return student;
 }
 
@@ -84,6 +87,29 @@ r.get('/:token', async (req, res) => {
     mappedStudents({ query }, a, req.user),
   ]);
   res.json({ assignment: { id: a.id, title: a.title, class_name: a.class_name, due_at: a.due_at, status: a.status }, students: students.rows, mappedStudents: mapped, pastDue: pastDue(a) });
+});
+
+// Gợi ý học sinh trong lớp theo tên (search-like, không phân biệt hoa thường/dấu) — hạn chế gõ trùng tên.
+r.get('/:token/students/suggest', async (req, res) => {
+  const a = await assignment({ query }, req.params.token);
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json({ students: [] });
+  const { rows } = await query(
+    `SELECT s.id, s.full_name, s.student_code, s.is_guest,
+            (SELECT count(*) FROM student_guardians sg WHERE sg.student_id = s.id AND sg.status = 'ACTIVE') AS guardian_count
+       FROM class_enrollments e JOIN students s ON s.id = e.student_id
+      WHERE e.class_id = $1 AND e.status = 'active'
+        AND (translate(lower(s.full_name),
+               'áàảãạăắằẳẵặâấầẩẫậéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđ',
+               'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd')
+             LIKE '%' || translate(lower($2),
+               'áàảãạăắằẳẵặâấầẩẫậéèẻẽẹêếềểễệíìỉĩịóòỏõọôốồổỗộơớờởỡợúùủũụưứừửữựýỳỷỹỵđ',
+               'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd') || '%'
+             OR s.full_name ILIKE '%' || $2 || '%')
+      ORDER BY s.is_guest, s.full_name LIMIT 12`,
+    [a.class_id, q],
+  );
+  res.json({ students: rows });
 });
 
 r.post('/:token/identity', async (req, res) => {

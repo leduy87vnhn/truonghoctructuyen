@@ -9,6 +9,7 @@ import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
 import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
 import { enrollmentAverages, ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
+import { registerStudentName } from '../lib/studentNames.js';
 import { accountForLink, checkLookupRate, findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
 import { createNotification } from '../lib/notifyChannels.js';
@@ -360,6 +361,7 @@ async function upsertAndEnroll(db, wsId, classId, s) {
      ON CONFLICT (class_id, student_id) WHERE status = 'active' DO UPDATE SET updated_at = now()`,
     [classId, studentId],
   );
+  await registerStudentName(db, { workspaceId: wsId, classId, studentId, fullName: s.full_name });
   await db.query(`UPDATE classes SET row_version=row_version+1,updated_at=now() WHERE id=$1`,[classId]);
   return { studentId, created };
 }

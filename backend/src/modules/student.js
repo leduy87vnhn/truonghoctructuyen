@@ -7,6 +7,7 @@ import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { autoGradeSubmission, latestResults, loadExamQuestions, syncGradebook } from '../lib/grading.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
 import { notifyClassTeachers, notifyLearners, syncClassChat } from '../lib/learning.js';
+import { registerStudentName } from '../lib/studentNames.js';
 import { round2 } from '../lib/util.js';
 
 const router = Router();
@@ -50,6 +51,7 @@ router.post('/join', async (req, res) => {
           [cls.workspace_id,person.rows[0].id,user.id,`HS${String(n.rows[0].n).padStart(3,'0')}`,user.full_name],
         )
       ).rows[0];
+      await registerStudentName(c, { workspaceId: cls.workspace_id, classId: cls.id, studentId: student.id, fullName: user.full_name });
     }
     await c.query(
       `INSERT INTO class_enrollments(class_id,student_id) VALUES($1,$2)
