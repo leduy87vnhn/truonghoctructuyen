@@ -28,7 +28,8 @@ const ACCOUNT_RANK_SQL = `
   END`;
 
 async function loadGroups() {
-  const filter = ALL ? '' : 'AND c.name = $3';
+  // Chỉ dùng $1 khi có filter tên lớp (Postgres không cho dùng $n vượt quá số tham số truyền vào).
+  const filter = ALL ? '' : 'AND c.name = $1';
   const params = ALL ? [] : [CLASS_NAME];
   const { rows } = await query(
     `SELECT s.id, s.person_id, s.workspace_id, s.student_code, s.full_name, s.user_id, s.created_at, e.class_id, c.name AS class_name,
