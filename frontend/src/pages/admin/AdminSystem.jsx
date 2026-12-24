@@ -871,7 +871,7 @@ function VisitsPanel() {
         <div className="grid-2 grid-4">
           <StatCard icon={UsersRound} value={s.todayMembers} label="Thành viên hôm nay" tone="green"
             title={`Hôm qua: ${s.yesterdayMembers} · 7 ngày: ${s.last7Members} · 30 ngày: ${s.last30Members}`} />
-          <StatCard icon={UsersRound} value={s.memberVisitors} label="Thành viên riêng (${data.days} ngày)" tone="sky" />
+          <StatCard icon={UsersRound} value={s.memberVisitors} label={`Thành viên riêng (${data.days} ngày)`} tone="sky" />
           <StatCard icon={Globe} value={s.todayGuests} label="Khách vãng lai hôm nay" tone="orange"
             title={`7 ngày: ${s.last7Guests} · 30 ngày: ${s.last30Guests}`} />
           <StatCard icon={Gauge} value={`${s.memberVisits} / ${s.guestVisits}`} label={`Lượt: thành viên / khách (${data.days} ngày)`} tone="primary" />
