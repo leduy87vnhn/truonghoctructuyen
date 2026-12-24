@@ -6,7 +6,8 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { autoGradeSubmission, latestResults, loadExamQuestions, syncGradebook } from '../lib/grading.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
-import { notifyClassTeachers, syncClassChat } from '../lib/learning.js';
+import { notifyClassTeachers, notifyLearners, syncClassChat } from '../lib/learning.js';
+import { round2 } from '../lib/util.js';
 
 const router = Router();
 
@@ -243,6 +244,14 @@ router.post('/assignments/:id/submit', async (req, res) => {
       [sub.id, autoScore, maxScore],
     );
     await syncGradebook(c, sub.id, null);
+    // Hệ thống tự chấm (toàn trắc nghiệm) → có điểm chính thức: gửi email kết quả nếu đã xác thực email.
+    await notifyLearners(c, {
+      studentIds: [sub.student_id], workspaceId: a.workspace_id, type: 'graded',
+      title: `Bài "${a.title}" đã được chấm tự động`,
+      guardianTitle: (child) => `${child || 'Con'}: bài "${a.title}" đã được chấm tự động`,
+      body: `Điểm: ${round2(autoScore)}/${round2(maxScore)} (tự động chấm toàn bộ câu hỏi)`,
+      link: `/s/assignments/${a.id}`,
+    });
     return { status: 'graded', final_score: autoScore, max_score: maxScore };
   });
   res.json(result);

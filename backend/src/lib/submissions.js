@@ -398,11 +398,20 @@ export async function finalizeGrade(db, { submissionId, scores = [], userId, com
     assignment, enrollmentId: sub.enrollment_id, score: total, maxScore: gradebookMax, userId: userId || assignment.created_by,
     source: acceptAi ? 'AI_REVIEWED' : 'MANUAL', reason: source === 'auto' ? 'Tự chấm bài trắc nghiệm' : acceptAi ? 'Duyệt điểm AI đề xuất' : 'Giáo viên chấm bài',
   });
+  // Kèm kết quả + nhận xét chi tiết để email gửi cho phụ huynh/học sinh đủ thông tin.
+  const feedbackLines = questions
+    .map((q) => ({ q, fb: (given.get(q.id)?.feedback ?? (existing[q.id]?.teacher || existing[q.id]?.ai)?.feedback || null).trim() }))
+    .filter((x) => x.fb);
+  const detailLines = [
+    `Điểm chính thức: ${total}/${max}${comment ? ` · Nhận xét: ${String(comment).trim()}` : ''}`,
+    ...feedbackLines.map(({ q, fb }) => `Câu ${q.ordinal ?? '?'}: ${fb}`),
+  ];
   await notifyLearners(db, {
     studentIds: [sub.enrolled_student_id], workspaceId: sub.workspace_id, type: 'graded',
     title: `Bài "${sub.assignment_title}" đã có điểm`,
     guardianTitle: (child) => `${child || 'Con'}: bài "${sub.assignment_title}" đã có điểm`,
-    body: `Điểm chính thức: ${total}/${max} · đã được giáo viên duyệt`,
+    body: `Điểm chính thức: ${total}/${max} · đã được giáo viên chấm`,
+    emailBody: detailLines.join('\n'),
     link: `/s/assignments/${sub.assignment_id}`,
   });
   return { final_score: total, max_score: max, gradebook: written ? { assessment_id: written.assessment.id } : null };

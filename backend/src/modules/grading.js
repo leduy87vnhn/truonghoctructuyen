@@ -8,7 +8,8 @@ import { classScope, getAccessibleAssignment } from '../lib/access.js';
 import { latestResults, loadExamQuestions, OBJECTIVE_TYPES, syncGradebook } from '../lib/grading.js';
 import { aiEnabled, gradeAnswers } from '../lib/ai.js';
 import { fileToDataUrl, saveFileAssets, uploadImages } from '../lib/uploads.js';
-import { notify, round2 } from '../lib/util.js';
+import { round2 } from '../lib/util.js';
+import { createNotification } from '../lib/notifyChannels.js';
 
 const router = Router();
 
@@ -264,14 +265,23 @@ router.put('/submissions/:id/grade', requirePerm('grade.update'), async (req, re
     );
     await syncGradebook(c, submission.id, req.user.id);
     const st = await c.query('SELECT user_id FROM students WHERE id = $1', [submission.student_id]);
-    await notify(c, {
-      userIds: [st.rows[0]?.user_id],
-      workspaceId: req.ws.id,
-      type: 'graded',
-      title: `Bài "${assignment.title}" đã có điểm`,
-      body: `Điểm: ${round2(total)}/${round2(max)}`,
-      link: `/s/assignments/${assignment.id}`,
-    });
+    if (st.rows[0]?.user_id) {
+      // Nhận xét từng câu + nhận xét chung được đưa vào email/SMS cho người nhận đã xác thực email.
+      const lines = [
+        `Điểm: ${round2(total)}/${round2(max)}`,
+        d.comment ? `Nhận xét: ${String(d.comment).trim()}` : null,
+        ...toSave.filter((s) => s.feedback).map((s) => `Câu ${s.q.position}: ${s.feedback}`),
+      ].filter(Boolean);
+      await createNotification(c, {
+        userId: st.rows[0].user_id,
+        workspaceId: req.ws.id,
+        type: 'graded',
+        title: `Bài "${assignment.title}" đã có điểm`,
+        body: `Điểm: ${round2(total)}/${round2(max)}`,
+        link: `/s/assignments/${assignment.id}`,
+        emailBody: lines.join('\n'),
+      });
+    }
   });
   res.json({ final_score: round2(total), max_score: round2(max) });
 });

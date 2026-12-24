@@ -179,8 +179,12 @@ export async function learnerRecipients(db, studentIds) {
   return { students: students.rows, guardians: guardians.rows };
 }
 
-/** Gửi thông báo cho học sinh và phụ huynh: luôn trên web; email/SMS/đẩy theo cấu hình kênh của quản trị hệ thống. */
-export async function notifyLearners(db, { studentIds, workspaceId, type, title, body, link, guardianTitle }) {
+/**
+ * Gửi thông báo cho học sinh và phụ huynh: luôn trên web; email/SMS/đẩy theo cấu hình kênh của quản trị hệ thống.
+ * `emailBody` (nếu có) dùng nội dung riêng cho email/SMS (vd. kèm nhận xét chi tiết từng câu),
+ * còn `body` là nội dung gọn hiển thị trên web.
+ */
+export async function notifyLearners(db, { studentIds, workspaceId, type, title, body, emailBody = null, link, guardianTitle }) {
   const { students, guardians } = await learnerRecipients(db, studentIds);
   const names = new Map();
   if (guardians.length) {
@@ -192,7 +196,12 @@ export async function notifyLearners(db, { studentIds, workspaceId, type, title,
     const key = `${userId}:${t}`;
     if (sent.has(key)) return;
     sent.add(key);
-    await createNotification(db, { userId, workspaceId: workspaceId || null, type, title: t, body: b || null, link: link || null, category: 'LEARNING' });
+    // Nội dung chi tiết (vd. nhận xét chấm bài) chỉ đưa vào kênh đẩy đi (email/SMS), giữ thông báo web gọn.
+    const richBody = emailBody && emailBody !== b ? emailBody : null;
+    await createNotification(db, {
+      userId, workspaceId: workspaceId || null, type, title: t, body: b || null,
+      link: link || null, category: 'LEARNING', emailBody: richBody,
+    });
   };
   for (const s of students) await insert(s.user_id, title, body);
   for (const g of guardians) {
