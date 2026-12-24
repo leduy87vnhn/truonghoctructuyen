@@ -400,7 +400,10 @@ export async function finalizeGrade(db, { submissionId, scores = [], userId, com
   });
   // Kèm kết quả + nhận xét chi tiết để email gửi cho phụ huynh/học sinh đủ thông tin.
   const feedbackLines = questions
-    .map((q) => ({ q, fb: (given.get(q.id)?.feedback ?? (existing[q.id]?.teacher || existing[q.id]?.ai)?.feedback || null).trim() }))
+    .map((q) => {
+      const fb = given.get(q.id)?.feedback ?? (existing[q.id]?.teacher?.feedback ?? existing[q.id]?.ai?.feedback) ?? null;
+      return { q, fb: String(fb).trim() };
+    })
     .filter((x) => x.fb);
   const detailLines = [
     `Điểm chính thức: ${total}/${max}${comment ? ` · Nhận xét: ${String(comment).trim()}` : ''}`,
