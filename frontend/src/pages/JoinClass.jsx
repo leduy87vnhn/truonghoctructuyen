@@ -29,7 +29,7 @@ export default function JoinClass() {
     e.preventDefault(); setBusy(true); setError(null);
     try {
       const r = await api.post('/class-join/preview', { code, ...form });
-      setMatches(r); setChoices({ studentChoice: 'new', guardianChoice: 'new' });
+      setMatches(r); setChoices({ studentChoice: r.students[0]?.id || 'new', guardianChoice: 'new' });
     } catch (x) { setError(x); } finally { setBusy(false); }
   };
   const submit = async () => {
@@ -54,10 +54,10 @@ export default function JoinClass() {
             <Field label="Quan hệ"><select className="input" value={form.relationship} onChange={e=>setForm({...form,relationship:e.target.value})}><option>Phụ huynh</option><option>Bố</option><option>Mẹ</option><option>Người giám hộ</option></select></Field>
             <ErrorBox error={error} /><button className="btn btn-gradient btn-lg btn-block" disabled={busy}>{busy?<Spinner small/>:'Tiếp tục'}</button>
           </form> : <div className="stack">
-            <p className="small">Hãy xác nhận dùng hồ sơ có sẵn hay tạo hồ sơ mới. Người trùng tên vẫn có thể là hai người khác nhau.</p>
+            <p className="small">Tên gõ vào sẽ tự khớp học sinh có sẵn trong lớp nếu trùng tên (không phân biệt hoa thường, dấu, khoảng trắng) — chọn gợi ý để chắc chắn đúng người.</p>
             <Field label={`Học sinh: ${form.studentName}`}>
               <select className="input" value={choices.studentChoice} onChange={e=>setChoices({...choices,studentChoice:e.target.value})}>
-                <option value="new">Tạo học sinh mới (dù trùng tên)</option>{matches.students.map(x=><option key={x.id} value={x.id}>Dùng hồ sơ có sẵn: {x.full_name} · {x.student_code}</option>)}
+                <option value="new">Tự khớp theo tên khi gửi{matches.students[0] ? ` — gợi ý khớp nhất: ${matches.students[0].full_name} · ${matches.students[0].student_code}` : ''}</option>{matches.students.map(x=><option key={x.id} value={x.id}>Dùng hồ sơ có sẵn: {x.full_name} · {x.student_code}</option>)}
               </select>
             </Field>
             <Field label={`Phụ huynh: ${form.guardianName}`}>

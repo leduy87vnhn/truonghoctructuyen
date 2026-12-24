@@ -5,7 +5,7 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { saveFileAssets, uploadImages, deleteUploadFiles } from '../lib/uploads.js';
 import { normalizeName } from '../lib/identity.js';
-import { registerStudentName } from '../lib/studentNames.js';
+import { registerStudentName, findStudentByNameInClass } from '../lib/studentNames.js';
 import { learnerAssignmentDetail } from './studentPortalV2.js';
 import { submitRevision, autoGradeAfterSubmit } from '../lib/submissions.js';
 
@@ -52,6 +52,10 @@ async function ensureRecipient(db, a, studentId) {
 }
 
 async function createGuestStudent(db, a, name) {
+  // Tên gõ vào trùng (đã chuẩn hóa) với học sinh đang active trong lớp -> dùng lại hồ sơ đó
+  // thay vì tạo hồ sơ dự thính mới (kể cả khác chữ hoa/thường, thiếu/thừa dấu).
+  const existing = await findStudentByNameInClass(db, { classId: a.class_id, fullName: name });
+  if (existing) return { id: existing.id, full_name: existing.full_name, student_code: existing.student_code, is_guest: existing.is_guest, matched_existing: true };
   const code = `DT-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
   const student = (await db.query(
     `INSERT INTO students(workspace_id,student_code,full_name,is_guest,note) VALUES($1,$2,$3,true,'Học sinh dự thính tạo từ link nộp bài') RETURNING *`,
@@ -133,10 +137,18 @@ r.post('/:token/identity', async (req, res) => {
       accessToken = crypto.randomBytes(32).toString('base64url');
       await db.query(`UPDATE submissions SET guest_access_hash=$2 WHERE id=$1`, [sub.id, hash(accessToken)]);
     }
-    return { a, sub, student, accessToken };
+    // Khi tên gõ vào tự khớp hồ sơ có sẵn: nếu bài chưa bị khóa cho tài khoản nào thì cấp access token mới,
+    // để user này vào được bài do chính họ nộp trước đó với tên gõ khác (trùng chuẩn hóa).
+    let handedOut = false;
+    if (student.matched_existing && !sub.claimed_by_user_id && !sub.guest_access_hash) {
+      accessToken = crypto.randomBytes(32).toString('base64url');
+      await db.query(`UPDATE submissions SET guest_access_hash=$2 WHERE id=$1`, [sub.id, hash(accessToken)]);
+      handedOut = true;
+    }
+    return { a, sub, student, accessToken, matchedExisting: !!student.matched_existing, handedOut };
   });
   const row = { ...result.a, submission_id: result.sub.id, assigned_version_id: result.sub.assigned_version_id, student_name: result.student.full_name };
-  res.json({ accessToken: result.accessToken, submissionId: result.sub.id, detail: await learnerAssignmentDetail({ query }, row) });
+  res.json({ accessToken: result.accessToken, submissionId: result.sub.id, matchedExisting: result.matchedExisting, detail: await learnerAssignmentDetail({ query }, row) });
 });
 
 r.get('/:token/submissions/:id', async (req, res) => {

@@ -4,7 +4,7 @@ import { query, tx } from '../db/pool.js';
 import { badRequest, conflict, notFound, validate } from '../lib/http.js';
 import { normalizeEmail, normalizeName, normalizePhone } from '../lib/identity.js';
 import { linkGuardianToStudent, linkUserToPerson } from '../lib/guardians.js';
-import { registerStudentName } from '../lib/studentNames.js';
+import { registerStudentName, findStudentByNameInClass } from '../lib/studentNames.js';
 import { syncClassChat } from '../lib/learning.js';
 import { createNotification } from '../lib/notifyChannels.js';
 
@@ -32,7 +32,12 @@ async function nextStudentCode(db,ws){const{rows}=await db.query(`SELECT COALESC
 router.post('/submit',async(req,res)=>{rateLimit(req);const d=validate(submitSchema,req.body),email=normalizeEmail(d.email),phone=d.phone?normalizePhone(d.phone):null;if(d.phone&&!phone)throw badRequest('PHONE_INVALID','Số điện thoại không hợp lệ');
  const result=await tx(async c=>{const cls=await classByCode(c,d.code,true);await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`,[`class-join:${cls.id}`]);let student;
   if(d.studentChoice!=='new'){student=(await c.query(`SELECT s.* FROM students s JOIN class_enrollments e ON e.student_id=s.id WHERE s.id=$1 AND e.class_id=$2 AND e.status='active' AND lower(trim(s.full_name))=lower(trim($3)) FOR UPDATE OF s`,[d.studentChoice,cls.id,d.studentName])).rows[0];if(!student)throw conflict('STUDENT_CHOICE_INVALID','Hồ sơ học sinh đã thay đổi, vui lòng chọn lại');}
-  else{const p=(await c.query(`INSERT INTO persons(full_name,origin_workspace_id) VALUES($1,$2) RETURNING id`,[d.studentName,cls.workspace_id])).rows[0];student=(await c.query(`INSERT INTO students(workspace_id,person_id,student_code,full_name) VALUES($1,$2,$3,$4) RETURNING *`,[cls.workspace_id,p.id,await nextStudentCode(c,cls.workspace_id),d.studentName])).rows[0];await c.query(`INSERT INTO class_enrollments(class_id,student_id) VALUES($1,$2)`,[cls.id,student.id]);await registerStudentName(c,{workspaceId:cls.workspace_id,classId:cls.id,studentId:student.id,fullName:student.full_name});}
+  else{
+   // Tên nhập vào trùng (đã chuẩn hóa: bỏ dấu/gộp khoảng trắng/viết thường) với học sinh đang active trong lớp
+   // -> tự động tính vào hồ sơ đó (ưu tiên hồ sơ có email đã xác thực), không tạo hồ sơ mới.
+   student=await findStudentByNameInClass(c,{classId:cls.id,fullName:d.studentName});
+   if(!student){const p=(await c.query(`INSERT INTO persons(full_name,origin_workspace_id) VALUES($1,$2) RETURNING id`,[d.studentName,cls.workspace_id])).rows[0];student=(await c.query(`INSERT INTO students(workspace_id,person_id,student_code,full_name) VALUES($1,$2,$3,$4) RETURNING *`,[cls.workspace_id,p.id,await nextStudentCode(c,cls.workspace_id),d.studentName])).rows[0];await c.query(`INSERT INTO class_enrollments(class_id,student_id) VALUES($1,$2)`,[cls.id,student.id]);}
+   await registerStudentName(c,{workspaceId:cls.workspace_id,classId:cls.id,studentId:student.id,fullName:d.studentName});}
   const account=(await c.query(`SELECT * FROM users WHERE lower(email)=$1 FOR UPDATE`,[email])).rows[0]||null;let guardianId;
   if(account){guardianId=account.person_id;if(d.guardianChoice!=='new'&&d.guardianChoice!==account.person_id&&account.account_type==='parent'){const selected=(await c.query(`SELECT p.id FROM persons p WHERE p.id=$1 AND lower(trim(p.full_name))=lower(trim($2)) AND EXISTS(SELECT 1 FROM student_guardians sg JOIN class_enrollments e ON e.student_id=sg.student_id WHERE sg.guardian_id=p.id AND e.class_id=$3 AND sg.status IN ('PENDING','ACTIVE')) FOR UPDATE`,[d.guardianChoice,d.guardianName,cls.id])).rows[0];if(!selected)throw conflict('GUARDIAN_CHOICE_INVALID','Hồ sơ phụ huynh đã thay đổi');const occupied=(await c.query(`SELECT 1 FROM users WHERE person_id=$1`,[selected.id])).rows[0];if(!occupied){await linkUserToPerson(c,{userId:account.id,targetPersonId:selected.id});guardianId=selected.id;}}await c.query(`INSERT INTO guardian_profiles(person_id) VALUES($1) ON CONFLICT DO NOTHING`,[guardianId]);}
   else if(d.guardianChoice!=='new'){const selected=(await c.query(`SELECT p.id FROM persons p WHERE p.id=$1 AND lower(trim(p.full_name))=lower(trim($2)) AND EXISTS(SELECT 1 FROM student_guardians sg JOIN class_enrollments e ON e.student_id=sg.student_id WHERE sg.guardian_id=p.id AND e.class_id=$3 AND sg.status IN ('PENDING','ACTIVE')) FOR UPDATE`,[d.guardianChoice,d.guardianName,cls.id])).rows[0];if(!selected)throw conflict('GUARDIAN_CHOICE_INVALID','Hồ sơ phụ huynh đã thay đổi');guardianId=selected.id;}

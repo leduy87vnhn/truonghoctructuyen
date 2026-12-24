@@ -7,7 +7,7 @@ import { badRequest, forbidden, notFound, validate } from '../lib/http.js';
 import { autoGradeSubmission, latestResults, loadExamQuestions, syncGradebook } from '../lib/grading.js';
 import { saveFileAssets, uploadImages } from '../lib/uploads.js';
 import { notifyClassTeachers, notifyLearners, syncClassChat } from '../lib/learning.js';
-import { registerStudentName } from '../lib/studentNames.js';
+import { registerStudentName, findStudentByNameInClass } from '../lib/studentNames.js';
 import { round2 } from '../lib/util.js';
 
 const router = Router();
@@ -38,6 +38,24 @@ router.post('/join', async (req, res) => {
       );
       if (!r.rows[0]) throw notFound('STUDENT_CODE_INVALID');
       student = (await c.query('UPDATE students SET user_id = $2 WHERE id = $1 RETURNING *', [r.rows[0].id, user.id])).rows[0];
+    }
+    if (!student) {
+      // Tên của học sinh đã trùng (đã chuẩn hóa) với học sinh đang active trong lớp
+      // -> tính vào hồ sơ đó thay vì tạo hồ sơ mới. Không gán thẳng user_id vì một hồ sơ
+      // (person) có thể tồn tại ở nhiều lớp; chỉ gắn khi hồ sơ chưa thuộc lớp nào khác đang dùng.
+      const twin = await findStudentByNameInClass(c, { classId: cls.id, fullName: user.full_name });
+      if (twin) {
+        const inOther = await c.query(
+          `SELECT 1 FROM class_enrollments e JOIN students s ON s.id = e.student_id
+            WHERE s.person_id = (SELECT person_id FROM students WHERE id = $1)
+              AND e.status = 'active' AND e.class_id <> $2`,
+          [twin.id, cls.id],
+        );
+        if (!inOther.rowCount) {
+          await c.query(`UPDATE students SET user_id = $2 WHERE id = $1 AND user_id IS NULL`, [twin.id, user.id]);
+        }
+        student = (await c.query('SELECT * FROM students WHERE id = $1', [twin.id])).rows[0];
+      }
     }
     if (!student) {
       const n = await c.query(

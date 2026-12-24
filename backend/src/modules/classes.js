@@ -337,6 +337,20 @@ async function nextStudentCode(db, wsId) {
 
 /** Tạo (hoặc lấy lại theo mã) học sinh và ghi danh vào lớp. */
 async function upsertAndEnroll(db, wsId, classId, s) {
+  // Tên trùng (đã chuẩn hóa: bỏ dấu/gộp khoảng trắng/viết thường) với học sinh đang active trong
+  // lớp -> tự tính vào hồ sơ đó theo thứ tự ưu tiên, không tạo hồ sơ mới (khớp với hành vi luồng
+  // join mã lớp / nộp bài QR). Kiểm tra này đi trước vì hồ sơ match có thể là hồ sơ guest chưa có mã HS.
+  const match = await findStudentByNameInClass(db, { classId, fullName: s.full_name });
+  if (match) {
+    await db.query(
+      `INSERT INTO class_enrollments(class_id, student_id) VALUES ($1,$2)
+       ON CONFLICT (class_id, student_id) WHERE status = 'active' DO UPDATE SET updated_at = now()`,
+      [classId, match.id],
+    );
+    await registerStudentName(db, { workspaceId: wsId, classId, studentId: match.id, fullName: s.full_name });
+    await db.query(`UPDATE classes SET row_version=row_version+1,updated_at=now() WHERE id=$1`, [classId]);
+    return { studentId: match.id, created: false, merged: true };
+  }
   const code = s.student_code || (await nextStudentCode(db, wsId));
   const existing = await db.query('SELECT id FROM students WHERE workspace_id = $1 AND student_code = $2', [wsId, code]);
   let studentId;

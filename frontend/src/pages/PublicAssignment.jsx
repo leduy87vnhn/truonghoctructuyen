@@ -18,6 +18,7 @@ export default function PublicAssignment() {
       const studentId = value.studentId || undefined;
       const previous = studentId ? localStorage.getItem(keyFor(token, studentId)) : null;
       const r = await api.post(`/public-assignments/${token}/identity`, { studentId, name: studentId ? undefined : value.name, accessToken: previous || undefined });
+      if (r.matchedExisting && !studentId) toast.info(`Đã tự tính vào hồ sơ có sẵn: ${r.detail?.student_name || ''}`.trim());
       setAccessToken(r.accessToken || null); setDetail(r.detail);
       if (r.accessToken) localStorage.setItem(keyFor(token, r.submissionId), r.accessToken);
       if (studentId && r.accessToken) localStorage.setItem(keyFor(token, studentId), r.accessToken);
