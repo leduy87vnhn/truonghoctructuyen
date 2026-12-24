@@ -100,11 +100,49 @@ async function mergeOne(c, keep, drop) {
   );
   await c.query(`UPDATE attendance_records SET student_id = $2 WHERE student_id = $1`, [drop.id, keep.id]);
 
-  // 5) Phụ huynh: bỏ quan hệ trùng, còn lại chuyển sang.
+  // 5) Phụ huynh: nếu cùng phụ huynh đã là PH của hồ sơ giữ (hoặc 1 phụ huynh của hồ sơ
+  //    bị gộp đã có quan hệ với >=2 học sinh active trong lớp — dữ liệu cũ vượt limit)
+  //    thì bỏ quan hệ của hồ sơ bị gộp, còn lại chuyển sang.
   await c.query(
     `DELETE FROM student_guardians a USING student_guardians b
       WHERE a.student_id = $1 AND b.student_id = $2
         AND a.guardian_id = b.guardian_id AND a.workspace_id = b.workspace_id`,
+    [drop.id, keep.id],
+  );
+  await c.query(
+    `DELETE FROM student_guardians a
+      WHERE a.student_id = $1
+        AND EXISTS (SELECT 1 FROM student_guardians b
+                    WHERE b.guardian_id = a.guardian_id AND b.status IN ('PENDING','ACTIVE')
+                      AND b.student_id <> $1
+                      AND EXISTS (SELECT 1 FROM class_enrollments e2 WHERE e2.student_id = b.student_id AND e2.status = 'active'))`,
+    [drop.id],
+  );
+  // Hồ sơ giữ có thể đã có sẵn >=2 phụ huynh (dữ liệu cũ vượt limit, sinh từ lúc hồ sơ trùng).
+  // Giữ lại 1 PH có thông tin đầy đủ nhất (quan hệ có tài khoản > có liên hệ > mới nhất).
+  await c.query(
+    `DELETE FROM student_guardians sg
+      WHERE sg.student_id = $1 AND sg.status IN ('PENDING','ACTIVE')
+        AND sg.id NOT IN (
+          SELECT id FROM (
+            SELECT sg2.id, row_number() OVER (
+                     ORDER BY (EXISTS (SELECT 1 FROM users u WHERE u.person_id = sg2.guardian_id)) DESC,
+                              (SELECT count(*) FROM person_contacts pc WHERE pc.person_id = sg2.guardian_id AND pc.revoked_at IS NULL) DESC,
+                              sg2.created_at DESC
+                   ) rn
+            FROM student_guardians sg2
+            WHERE sg2.student_id = $1 AND sg2.status IN ('PENDING','ACTIVE')
+          ) x WHERE x.rn = 1
+        )`,
+    [keep.id],
+  );
+  // Hồ sơ giữ có thể đã có sẵn >=1 phụ huynh; khi chuyển thêm sẽ đụng limit
+  // (tối đa 1 PH/học sinh trong 1 lớp) — giữ quan hệ cũ, bỏ quan hệ trùng của hồ sơ bị gộp.
+  await c.query(
+    `DELETE FROM student_guardians a
+      WHERE a.student_id = $1
+        AND EXISTS (SELECT 1 FROM student_guardians b
+                    WHERE b.student_id = $2 AND b.guardian_id = a.guardian_id AND b.status IN ('PENDING','ACTIVE'))`,
     [drop.id, keep.id],
   );
   await c.query(`UPDATE student_guardians SET student_id = $2 WHERE student_id = $1`, [drop.id, keep.id]);
