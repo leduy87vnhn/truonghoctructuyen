@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Clapperboard, Maximize, PlayCircle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clapperboard, Maximize, Pencil, PlayCircle, Plus } from 'lucide-react';
 import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
+import { useAuth } from '../auth.jsx';
+import CartoonEpisodeEditor, { blankEpisode } from '../components/CartoonEpisodeEditor.jsx';
 
 // Bài Giảng Qua Phim (mục con của Giảng dạy): Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
 // Web: 4 tập một hàng, mobile: 2 tập một hàng (grid-2 grid-4). Xếp theo số tập tăng dần, có phân trang.
@@ -10,7 +12,9 @@ const PAGE = 12;
 
 export const fmtDuration = (s) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '');
 
-function EpisodeCard({ ep }) {
+const STATUS_LABEL = { DRAFT: 'Bản nháp', HIDDEN: 'Đang ẩn' };
+
+function EpisodeCard({ ep, onEdit }) {
   return (
     <Link to={`/cartoons/${ep.id}`} className="card clickable cartoon-card" style={{ color: 'var(--text)' }}>
       <div className="cartoon-thumb">
@@ -18,6 +22,13 @@ function EpisodeCard({ ep }) {
         <span className="cartoon-ep">Tập {ep.episode_no}</span>
         {ep.duration_sec ? <span className="cartoon-dur">{fmtDuration(ep.duration_sec)}</span> : null}
         <PlayCircle className="cartoon-play" size={44} />
+        {STATUS_LABEL[ep.status] && <span className="cartoon-status">{STATUS_LABEL[ep.status]}</span>}
+        {onEdit && (
+          <button type="button" className="cartoon-edit-btn" title="Sửa tập phim / link video" aria-label="Sửa tập phim"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(ep); }}>
+            <Pencil size={15} />
+          </button>
+        )}
       </div>
       <div className="stack-sm cartoon-body">
         <b className="cartoon-title">{ep.title}</b>
@@ -49,7 +60,10 @@ export default function CartoonLessons() {
     }
   }, [catalog.data, subjectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const list = useApi(subjectId ? `/cartoons?grade=${grade}&subjectId=${subjectId}&limit=${PAGE}&offset=${page * PAGE}` : null, [grade, subjectId, page]);
+  const { isAdmin } = useAuth();
+  const [editor, setEditor] = useState(null); // { id } sửa | { initial } thêm mới
+  // Admin thấy cả tập nháp / đang ẩn (có nhãn) để sửa ngay tại đây.
+  const list = useApi(subjectId ? `/cartoons?grade=${grade}&subjectId=${subjectId}&limit=${PAGE}&offset=${page * PAGE}${isAdmin ? '&all=1' : ''}` : null, [grade, subjectId, page, isAdmin]);
   const total = list.data?.total || 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const gradeCount = Object.fromEntries((catalog.data?.grades || []).map((g) => [g.grade, g.episodes]));
@@ -57,7 +71,12 @@ export default function CartoonLessons() {
 
   return (
     <div className="stack">
-      <PageHead title="Bài Giảng Qua Phim" sub="Học qua những tập phim hoạt hình ngắn, sinh động theo chương trình GDPT 2018." />
+      <PageHead title="Bài Giảng Qua Phim" sub="Học qua những tập phim hoạt hình ngắn, sinh động theo chương trình GDPT 2018."
+        actions={isAdmin && subjectId ? (
+          <button className="btn btn-primary" onClick={() => setEditor({ initial: blankEpisode(grade, subjectId, { status: 'PUBLISHED' }) })}>
+            <Plus size={16} /> Thêm tập
+          </button>
+        ) : null} />
       <div className="card stack-sm">
         <b>Khối lớp</b>
         <Tabs tabs={GRADES.map((x) => ({ key: x, label: `Lớp ${x}`, badge: gradeCount[x] || undefined }))} value={grade} onChange={(g) => set({ lop: g, mon: null, trang: null })} />
@@ -72,7 +91,7 @@ export default function CartoonLessons() {
         : (
           <>
             <div className="grid-2 grid-4">
-              {list.data.items.map((ep) => <EpisodeCard key={ep.id} ep={ep} />)}
+              {list.data.items.map((ep) => <EpisodeCard key={ep.id} ep={ep} onEdit={isAdmin ? (x) => setEditor({ id: x.id }) : null} />)}
             </div>
             {pages > 1 && (
               <div className="row" style={{ justifyContent: 'center' }}>
@@ -83,6 +102,11 @@ export default function CartoonLessons() {
             )}
           </>
         )}
+      {editor && (
+        <CartoonEpisodeEditor episodeId={editor.id} initial={editor.initial} suggestNo={!editor.id}
+          onClose={() => setEditor(null)}
+          onSaved={() => { setEditor(null); list.reload(); catalog.reload(); }} />
+      )}
     </div>
   );
 }

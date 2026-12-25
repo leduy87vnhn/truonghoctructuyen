@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Clapperboard, Eye, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../api.js';
-import { AsyncButton, Empty, ErrorBox, Field, Modal, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
-import { useSubjects } from '../../components/SubjectGradeFields.jsx';
+import { AsyncButton, Empty, ErrorBox, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
+import CartoonEpisodeEditor, { blankEpisode } from '../../components/CartoonEpisodeEditor.jsx';
 import { fmtDuration } from '../CartoonLessons.jsx';
 
 // Quản trị Bài Giảng Qua Phim: mỗi tập lưu cả file trên server lẫn link YouTube;
@@ -11,71 +11,6 @@ import { fmtDuration } from '../CartoonLessons.jsx';
 const GRADES = Array.from({ length: 12 }, (_, i) => i + 1);
 const STATUS = { PUBLISHED: 'Đã đăng', DRAFT: 'Bản nháp', HIDDEN: 'Đang ẩn' };
 const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
-const blank = (grade = 1, subjectId = '') => ({
-  grade_level: grade, subject_id: subjectId, episode_no: 1, title: '', summary: '', series_title: '', duration_sec: '',
-  video_source: 'server', video_url: '', status: 'DRAFT',
-});
-
-function EpisodeForm({ initial, onClose, onSaved }) {
-  const toast = useToast();
-  const errText = useErrorText();
-  const subjects = useSubjects();
-  const [f, setF] = useState(initial);
-  const level = f.grade_level <= 5 ? 1 : f.grade_level <= 9 ? 2 : 3;
-  const options = subjects.filter((s) => s.levels.includes(level));
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const save = async () => {
-    const body = { ...f, grade_level: Number(f.grade_level), episode_no: Number(f.episode_no), duration_sec: f.duration_sec === '' ? null : Number(f.duration_sec) };
-    delete body.id;
-    try {
-      const r = initial.id ? await api.patch(`/admin/cartoons/${initial.id}`, body) : await api.post('/admin/cartoons', body);
-      toast.success('Đã lưu tập phim.');
-      onSaved(r);
-    } catch (e) { toast.error(errText(e)); }
-  };
-  return (
-    <Modal open onClose={onClose} title={initial.id ? `Sửa tập ${initial.episode_no}` : 'Thêm tập phim'}>
-      <div className="stack-sm">
-        <div className="grid-2">
-          <Field label="Khối lớp" required>
-            <select className="input" value={f.grade_level} onChange={(e) => setF({ ...f, grade_level: Number(e.target.value), subject_id: '' })}>
-              {GRADES.map((g) => <option key={g} value={g}>Lớp {g}</option>)}
-            </select>
-          </Field>
-          <Field label="Bộ môn" required>
-            <select className="input" value={f.subject_id} onChange={set('subject_id')}>
-              <option value="">Chọn bộ môn</option>
-              {options.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Số tập" required><input className="input" type="number" min={1} value={f.episode_no} onChange={set('episode_no')} /></Field>
-          <Field label="Thời lượng (giây)"><input className="input" type="number" min={0} value={f.duration_sec ?? ''} onChange={set('duration_sec')} /></Field>
-        </div>
-        <Field label="Tên tập" required><input className="input" value={f.title} onChange={set('title')} placeholder="Tấm ảnh gia đình" /></Field>
-        <Field label="Tên bộ phim"><input className="input" value={f.series_title} onChange={set('series_title')} placeholder="Thế giới quanh em" /></Field>
-        <Field label="Chú thích nội dung (hiện dưới ảnh bìa)"><textarea className="input" rows={3} value={f.summary} onChange={set('summary')} /></Field>
-        <Field label="Link YouTube" hint="Dạng https://www.youtube.com/watch?v=... hoặc https://youtu.be/..."><input className="input" value={f.video_url || ''} onChange={set('video_url')} /></Field>
-        <div className="grid-2">
-          <Field label="Nguồn phát" hint="Cả 2 nguồn có thể lưu cùng lúc: có link YouTube hợp lệ thì ưu tiên phát YouTube, ngược lại phát file trên server.">
-            <select className="input" value={f.video_source} onChange={set('video_source')}>
-              <option value="server">File trên server</option>
-              <option value="youtube">YouTube</option>
-            </select>
-          </Field>
-          <Field label="Trạng thái">
-            <select className="input" value={f.status} onChange={set('status')}>
-              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </Field>
-        </div>
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn" onClick={onClose}>Hủy</button>
-          <AsyncButton className="btn btn-primary" disabled={!f.title.trim() || !f.subject_id} onClick={save}>Lưu</AsyncButton>
-        </div>
-      </div>
-    </Modal>
-  );
-}
 
 function UploadButton({ ep, kind, label, accept, maxMb, onDone }) {
   const ref = useRef(null);
@@ -119,7 +54,7 @@ export default function AdminCartoons() {
   return (
     <div className="stack">
       <PageHead title="Quản lý Bài Giảng Qua Phim" sub="Quản lý các tập Bài Giảng Qua Phim: thông tin, file trên server, link YouTube và nguồn phát của từng tập."
-        actions={<button className="btn btn-primary" onClick={() => setEdit(blank(grade || 1))}><Plus size={16} /> Thêm tập</button>} />
+        actions={<button className="btn btn-primary" onClick={() => setEdit(blankEpisode(grade || 1))}><Plus size={16} /> Thêm tập</button>} />
       <div className="row-wrap">
         <select className="input" style={{ width: 'auto' }} value={grade} onChange={(e) => setGrade(Number(e.target.value))}>
           <option value={0}>Tất cả khối lớp</option>
@@ -152,7 +87,8 @@ export default function AdminCartoons() {
                     </div>
                     <div className="xs muted">YouTube: {ep.video_url ? (ep.youtube_ok ? ep.video_url : `${ep.video_url} (link không hợp lệ)`) : 'chưa có link'}</div>
                     <div className="xs bold" style={{ color: ep.active_source ? 'var(--green)' : 'var(--red)' }}>
-                      Nguồn đang phát: {ep.active_source === 'youtube' ? 'YouTube (ưu tiên khi có link hợp lệ)' : ep.active_source === 'server' ? 'file trên server (HLS)' : 'chưa có nguồn nào phát được'}
+                      Nguồn đang phát: {ep.active_source === 'youtube' ? 'YouTube' : ep.active_source === 'server' ? 'file trên server (HLS)' : 'chưa có nguồn nào phát được'}
+                      {ep.active_source && ep.active_source !== ep.video_source ? ` (dự phòng: nguồn đã chọn là ${ep.video_source === 'youtube' ? 'YouTube' : 'server'} nhưng chưa sẵn sàng)` : ''}
                     </div>
                   </div>
                 </div>
@@ -162,14 +98,14 @@ export default function AdminCartoons() {
                   <UploadButton ep={ep} kind="subtitle" label="Phụ đề" accept=".vtt,.srt" maxMb={maxMb} onDone={replace} />
                   {ep.files.video && !ep.hls_ready && <AsyncButton className="btn btn-sm" onClick={async () => { try { replace(await api.post(`/admin/cartoons/${ep.id}/hls`)); toast.success('Đã đóng gói HLS.'); } catch (e) { toast.error(errText(e)); } }}>Đóng gói HLS</AsyncButton>}
                   {ep.status === 'PUBLISHED' && <Link className="btn btn-sm" to={`/cartoons/${ep.id}`}><Eye size={14} /> Xem</Link>}
-                  <button className="btn btn-sm" onClick={() => setEdit({ ...ep, video_url: ep.video_url || '', duration_sec: ep.duration_sec ?? '' })}><Pencil size={14} /> Sửa</button>
+                  <button className="btn btn-sm" onClick={() => setEdit(ep)}><Pencil size={14} /> Sửa</button>
                   <button className="btn btn-sm" onClick={() => remove(ep)}><Trash2 size={14} /></button>
                 </div>
               </div>
             ))}
           </div>
         )}
-      {edit && <EpisodeForm initial={edit} onClose={() => setEdit(null)} onSaved={(r) => { replace(r); setEdit(null); }} />}
+      {edit && <CartoonEpisodeEditor episodeId={edit.id} initial={edit.id ? undefined : edit} suggestNo={!edit.id} onClose={() => setEdit(null)} onSaved={(r) => { replace(r); setEdit(null); }} />}
     </div>
   );
 }

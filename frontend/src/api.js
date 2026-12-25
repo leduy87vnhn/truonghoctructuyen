@@ -66,6 +66,22 @@ api.put = (p, body) => api(p, { method: 'PUT', body });
 api.patch = (p, body) => api(p, { method: 'PATCH', body });
 api.del = (p) => api(p, { method: 'DELETE' });
 api.upload = (p, form) => api(p, { method: 'POST', form });
+/** Tải file lớn có báo tiến độ (fetch không báo được tiến độ gửi): onProgress(0..100). */
+api.uploadWithProgress = (p, form, onProgress) => new Promise((resolve, reject) => {
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', BASE + p);
+  Object.entries(headers()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+  xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100)); };
+  xhr.onerror = () => reject(new ApiError(0, 'NETWORK_ERROR', 'Network error'));
+  xhr.onload = () => {
+    if (xhr.status === 401) onUnauthorized();
+    let data = null;
+    try { data = JSON.parse(xhr.responseText); } catch { /* không phải JSON (vd. 413 từ nginx) */ }
+    if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+    else reject(new ApiError(xhr.status, data?.code || 'HTTP_' + xhr.status, data?.message || (xhr.status === 413 ? 'File quá lớn' : undefined), data?.details));
+  };
+  xhr.send(form);
+});
 // Gửi bản nháp khi tab/app chuyển nền hoặc đóng. keepalive cho phép trình duyệt
 // hoàn tất request nhỏ ngay cả khi trang đang bị unload.
 api.keepalivePut = (p, body) => fetch(BASE + p, {

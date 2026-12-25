@@ -11,7 +11,7 @@ import ffmpegPath from 'ffmpeg-static';
 export const KEY_URI_PLACEHOLDER = 'KEY_URI';
 
 /** Chạy ffmpeg (bản đi kèm gói ffmpeg-static, không cần cài trên server). */
-function runFfmpeg(args) {
+export function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.env.FFMPEG_PATH || ffmpegPath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
@@ -53,4 +53,17 @@ export async function packageHls(srcFile, outDir) {
   }
   const segments = fs.readdirSync(outDir).filter((f) => f.endsWith('.ts')).length;
   return { key, segments };
+}
+
+/** Tổng thời lượng (giây) theo danh sách đoạn của index.m3u8. */
+export function playlistDuration(dir) {
+  try {
+    const text = fs.readFileSync(path.join(dir, 'index.m3u8'), 'utf8');
+    return Math.round([...text.matchAll(/#EXTINF:([\d.]+)/g)].reduce((t, m) => t + Number(m[1]), 0));
+  } catch { return 0; }
+}
+
+/** Chụp một khung hình làm ảnh bìa (giây thứ `at`, rộng 1280px). */
+export async function extractThumbnail(srcFile, outFile, at = 3) {
+  await runFfmpeg(['-y', '-ss', String(at), '-i', srcFile, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', outFile]);
 }

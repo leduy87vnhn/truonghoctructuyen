@@ -12,7 +12,7 @@ import { badRequest, notFound, validate } from '../lib/http.js';
 import { audit } from '../lib/util.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
-import { packageHls, KEY_URI_PLACEHOLDER } from '../lib/hls.js';
+import { packageHls, playlistDuration, extractThumbnail, KEY_URI_PLACEHOLDER } from '../lib/hls.js';
 import { MEDIA_DIR, parseVideoLink } from './siteMedia.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -53,7 +53,9 @@ export async function buildHls(ep) {
   if (!src) throw badRequest('VIDEO_FILE_MISSING', 'Tập này chưa có video trên server');
   const dir = hlsDirOf(ep);
   const { key, segments } = await packageHls(abs(ep.video_file), abs(dir));
-  await query(`UPDATE cartoon_episodes SET hls_dir=$2, hls_key=$3, hls_ready_at=now(), updated_at=now() WHERE id=$1`, [ep.id, dir, key]);
+  // Thời lượng lấy theo danh sách đoạn HLS nếu admin chưa nhập.
+  const dur = playlistDuration(abs(dir)) || null;
+  await query(`UPDATE cartoon_episodes SET hls_dir=$2, hls_key=$3, hls_ready_at=now(), duration_sec=COALESCE(duration_sec, $4), updated_at=now() WHERE id=$1`, [ep.id, dir, key, dur]);
   return { dir, segments };
 }
 
@@ -83,21 +85,30 @@ export function youtubeInfo(url) {
 
 function cardOf(row) {
   const thumb = fileInfo(row.thumbnail_file);
-  const yt = row.video_source === 'youtube' ? youtubeInfo(row.video_url) : null;
+  const yt = youtubeInfo(row.video_url);
   return {
     id: row.id, grade_level: row.grade_level, subject_id: row.subject_id, subject_name: row.subject_name,
     episode_no: row.episode_no, title: row.title, summary: row.summary, series_title: row.series_title,
-    duration_sec: row.duration_sec, thumbnail_url: thumb?.url || yt?.thumb || null,
+    duration_sec: row.duration_sec, thumbnail_url: thumb?.url || yt?.thumb || null, status: row.status,
   };
 }
 
+/** Nguồn thực tế sẽ phát: theo lựa chọn của admin (video_source); nếu nguồn đã chọn chưa sẵn sàng
+ * thì dùng nguồn còn lại. null nếu không nguồn nào phát được. */
+export function activeSource(row) {
+  const yt = !!youtubeInfo(row.video_url);
+  const server = hlsReady(row);
+  if (row.video_source === 'youtube') return yt ? 'youtube' : server ? 'server' : null;
+  return server ? 'server' : yt ? 'youtube' : null;
+}
+
 /** Cách phát tập phim. Mỗi tập lưu 2 nguồn: link YouTube (video_url) và file trên server (video_file);
- * cả hai đều hợp lệ thì ưu tiên YouTube. Nguồn server chỉ phát dạng HLS mã hóa
+ * admin chọn nguồn phát (video_source). Nguồn server chỉ phát dạng HLS mã hóa
  * (không bao giờ đưa link .mp4 cho người xem). Trả về null nếu không nguồn nào phát được. */
 function playbackOf(row, uid) {
-  const yt = youtubeInfo(row.video_url);
-  if (yt) return { source: 'youtube', kind: 'embed', url: yt.embed };
-  if (!hlsReady(row)) return null;
+  const src = activeSource(row);
+  if (src === 'youtube') return { source: 'youtube', kind: 'embed', url: youtubeInfo(row.video_url).embed };
+  if (src !== 'server') return null;
   const t = uid ? streamToken(row.id, uid) : '';
   return { source: 'server', kind: 'hls', url: `/api/cartoon-stream/${row.id}/index.m3u8?t=${encodeURIComponent(t)}`, subtitle_url: fileInfo(row.subtitle_file)?.url || null, poster_url: fileInfo(row.thumbnail_file)?.url || null };
 }
@@ -135,8 +146,10 @@ r.get('/', async (req, res) => {
     subjectId: z.string().uuid(),
     limit: z.coerce.number().int().min(1).max(48).default(12),
     offset: z.coerce.number().int().min(0).default(0),
+    all: z.coerce.number().int().optional(), // admin: hiện cả bản nháp / tập đang ẩn
   }), req.query);
-  const where = `WHERE e.grade_level=$1 AND e.subject_id=$2 AND e.status='PUBLISHED'`;
+  const all = d.all === 1 && req.user.isSystemAdmin;
+  const where = `WHERE e.grade_level=$1 AND e.subject_id=$2 ${all ? '' : `AND e.status='PUBLISHED'`}`;
   const total = (await query(`SELECT count(*)::int n FROM cartoon_episodes e ${where}`, [d.grade, d.subjectId])).rows[0].n;
   const { rows } = await query(`${EP_SELECT} ${where} ORDER BY e.episode_no LIMIT $3 OFFSET $4`, [d.grade, d.subjectId, d.limit, d.offset]);
   res.json({ items: rows.map(cardOf), total });
@@ -145,8 +158,9 @@ r.get('/', async (req, res) => {
 /** Xem một tập: thông tin, cách phát, tập trước / tập sau. */
 r.get('/:id', async (req, res) => {
   if (!ID.test(req.params.id)) throw notFound('EPISODE_NOT_FOUND');
-  const row = (await query(`${EP_SELECT} WHERE e.id=$1 AND e.status='PUBLISHED'`, [req.params.id])).rows[0];
-  if (!row) throw notFound('EPISODE_NOT_FOUND');
+  const row = (await query(`${EP_SELECT} WHERE e.id=$1`, [req.params.id])).rows[0];
+  // Tập chưa đăng: chỉ admin xem trước được.
+  if (!row || (row.status !== 'PUBLISHED' && !req.user.isSystemAdmin)) throw notFound('EPISODE_NOT_FOUND');
   const near = (await query(
     `SELECT id, episode_no, title FROM cartoon_episodes
       WHERE grade_level=$1 AND subject_id=$2 AND status='PUBLISHED' AND episode_no IN (
@@ -166,17 +180,19 @@ export default r;
 /* ============================ Quản trị: /api/admin/cartoons ============================ */
 export const cartoonsAdminRouter = Router();
 
-function adminView({ hls_key: _k, ...row }) {
+function adminView(full) {
+  const { hls_key: _k, ...row } = full; // không gửi khóa giải mã ra ngoài
   const ytOk = !!youtubeInfo(row.video_url);
-  const hls = hlsReady(row);
+  const hls = hlsReady(full);
+  const active = activeSource(full);
   return {
     ...row,
     files: { video: fileInfo(row.video_file), thumbnail: fileInfo(row.thumbnail_file), subtitle: fileInfo(row.subtitle_file) },
     youtube_ok: ytOk,
     hls_ready: hls,
-    // Nguồn thực tế sẽ phát: ưu tiên YouTube khi link hợp lệ, còn lại mới dùng file server.
-    active_source: ytOk ? 'youtube' : hls ? 'server' : null,
-    playable: ytOk || hls,
+    // Nguồn thực tế sẽ phát: nguồn admin chọn; nếu nguồn đó chưa sẵn sàng thì dùng nguồn còn lại.
+    active_source: active,
+    playable: !!active,
     folder: episodeDir(row.grade_level, row.subject_name),
   };
 }
@@ -196,6 +212,10 @@ cartoonsAdminRouter.get('/', async (req, res) => {
   res.json({ items: rows.map(adminView), media_dir: MEDIA_DIR, max_video_mb: MAX_VIDEO_MB });
 });
 
+cartoonsAdminRouter.get('/:id', async (req, res) => {
+  res.json({ ...adminView(await loadEpisode(req.params.id)), max_video_mb: MAX_VIDEO_MB });
+});
+
 const fileField = z.string().trim().max(300).nullish().transform((v) => v || null)
   .refine((v) => v === null || (SAFE_REL.test(v) && !v.includes('..')), 'Đường dẫn file phải nằm trong thư mục cartoons/');
 const episodeSchema = z.object({
@@ -206,7 +226,7 @@ const episodeSchema = z.object({
   summary: z.string().trim().max(1000).default(''),
   series_title: z.string().trim().max(200).default(''),
   duration_sec: z.coerce.number().int().min(0).max(36000).nullish(),
-  video_source: z.enum(['server', 'youtube']).default('server'), // ghi chú quản trị; thực tế ưu tiên YouTube nếu có link hợp lệ
+  video_source: z.enum(['server', 'youtube']).default('server'), // nguồn phát admin chọn (nguồn kia dùng dự phòng)
   video_url: z.string().trim().max(500).nullish().transform((v) => v || null),
   video_file: fileField, thumbnail_file: fileField, subtitle_file: fileField,
   status: z.enum(['DRAFT', 'PUBLISHED', 'HIDDEN']).default('DRAFT'),
@@ -262,9 +282,10 @@ const upload = multer({
         cb(null, dir);
       } catch (err) { cb(err); }
     },
+    // Ghi ra tên tạm trước; chỉ thay file cũ khi đã nhận đủ (và với video: đóng gói HLS thành công).
     filename: (req, file, cb) => {
       const ext = path.extname(file.originalname || '').toLowerCase();
-      cb(null, `${req.episodeBase}${ext === '.srt' ? '.srt.tmp' : ext === '.jpeg' ? '.jpg' : ext}`);
+      cb(null, `${req.episodeBase}.upload-${Date.now()}${ext === '.srt' ? '.srt.tmp' : ext === '.jpeg' ? '.jpg' : ext}`);
     },
   }),
   limits: { fileSize: MAX_VIDEO_MB * 1024 * 1024, files: 1 },
@@ -283,16 +304,33 @@ cartoonsAdminRouter.post('/:id/upload', async (req, _res, next) => {
   } catch (e) { next(e); }
 }, upload.single('file'), async (req, res) => {
   if (!req.file) throw badRequest('FILE_EMPTY', 'Chưa nhận được file');
-  let name = req.file.filename;
-  if (name.endsWith('.srt.tmp')) { // .srt → .vtt
-    const vtt = `${req.episodeBase}.vtt`;
-    fs.writeFileSync(path.join(req.file.destination, vtt), srtToVtt(fs.readFileSync(req.file.path, 'utf8')));
+  const ep = req.episode;
+  const tmpName = req.file.filename;
+  let name;
+  if (tmpName.endsWith('.srt.tmp')) { // .srt → .vtt
+    name = `${req.episodeBase}.vtt`;
+    fs.writeFileSync(path.join(req.file.destination, name), srtToVtt(fs.readFileSync(req.file.path, 'utf8')));
     fs.unlinkSync(req.file.path);
-    name = vtt;
+  } else {
+    name = `${req.episodeBase}${path.extname(tmpName)}`;
+    if (req.uploadKind === 'video') {
+      // Đóng gói HLS mã hóa ngay từ file tạm; lỗi (file hỏng) thì bỏ file tạm, giữ nguyên video cũ.
+      try { await buildHls({ ...ep, video_file: `${req.episodeDir}/${tmpName}` }); }
+      catch (e) { fs.rmSync(req.file.path, { force: true }); throw badRequest('VIDEO_PACKAGE_FAILED', `Không xử lý được video: ${e.message}`); }
+    }
+    fs.renameSync(req.file.path, path.join(req.file.destination, name));
   }
   const rel = `${req.episodeDir}/${name}`;
-  await query(`UPDATE cartoon_episodes SET ${KIND_COL[req.uploadKind]}=$2, updated_by=$3, updated_at=now() WHERE id=$1`, [req.episode.id, rel, req.user.id]);
-  if (req.uploadKind === 'video') await buildHls(await loadEpisode(req.episode.id)); // đóng gói HLS mã hóa ngay
+  const old = ep[KIND_COL[req.uploadKind]];
+  if (old && old !== rel && fileInfo(old)) fs.rmSync(abs(old), { force: true }); // file cũ khác đuôi / khác thư mục
+  await query(`UPDATE cartoon_episodes SET ${KIND_COL[req.uploadKind]}=$2, updated_by=$3, updated_at=now() WHERE id=$1`, [ep.id, rel, req.user.id]);
+  if (req.uploadKind === 'video' && !fileInfo(ep.thumbnail_file)) { // chưa có ảnh bìa: chụp từ video
+    const thumb = `${req.episodeDir}/${req.episodeBase}.jpg`;
+    try {
+      await extractThumbnail(abs(rel), abs(thumb));
+      await query(`UPDATE cartoon_episodes SET thumbnail_file=$2 WHERE id=$1`, [ep.id, thumb]);
+    } catch { /* video quá ngắn / lỗi chụp: bỏ qua, admin tự tải ảnh bìa */ }
+  }
   await audit(null, { userId: req.user.id, action: 'admin.cartoon.upload', entity: 'cartoon_episode', entityId: req.episode.id, data: { kind: req.uploadKind, file: rel, size: req.file.size } });
   res.status(201).json(adminView(await loadEpisode(req.episode.id)));
 });
@@ -312,7 +350,12 @@ export const cartoonStreamRouter = Router();
 async function streamEpisode(req) {
   if (!ID.test(req.params.id) || !verifyToken(req.params.id, req.query.t)) throw notFound('STREAM_LINK_EXPIRED');
   const row = (await query(`SELECT id, status, video_source, hls_dir, hls_key FROM cartoon_episodes WHERE id=$1`, [req.params.id])).rows[0];
-  if (!row || row.status !== 'PUBLISHED' || !hlsReady(row)) throw notFound('EPISODE_NOT_FOUND');
+  if (!row || !hlsReady(row)) throw notFound('EPISODE_NOT_FOUND');
+  if (row.status !== 'PUBLISHED') { // tập chưa đăng: chỉ admin (chủ link ký số) xem trước
+    const uid = String(req.query.t).split('.')[0];
+    const u = ID.test(uid) && (await query(`SELECT is_system_admin FROM users WHERE id=$1`, [uid])).rows[0];
+    if (!u?.is_system_admin) throw notFound('EPISODE_NOT_FOUND');
+  }
   return row;
 }
 cartoonStreamRouter.get('/:id/index.m3u8', async (req, res) => {
