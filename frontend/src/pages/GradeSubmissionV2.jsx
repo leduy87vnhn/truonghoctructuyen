@@ -130,7 +130,7 @@ export default function GradeSubmissionV2() {
               <div className="ai-box small">
                 <b className="row"><Sparkles size={14} /> AI đề xuất {fmtScore(ai.score)}/{fmtScore(q.max_points)}</b>
                 {ai.details?.extracted_answer && <div className="xs">Đọc được: {ai.details.extracted_answer}</div>}
-                {ai.feedback && <div className="xs">{ai.feedback}</div>}
+                {ai.feedback && <MathText as="div" className="xs pre-wrap" text={ai.feedback} />}
               </div>
             )}
             <div className="grid-2">

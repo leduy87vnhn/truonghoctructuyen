@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import MathText from '../components/MathText.jsx';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Download, FileSpreadsheet, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react';
@@ -253,7 +254,7 @@ export default function AIExamGenerator() {
           {drafts.map((q, i) => (
             <div key={i} className="card stack-sm">
               <QuestionView q={q} index={i + 1} points={q.points} />
-              {q.explanation && <div className="xs muted pre-wrap" style={{ paddingLeft: 40 }}>💡 {q.explanation}</div>}
+              {q.explanation && <div className="xs muted pre-wrap" style={{ paddingLeft: 40 }}>💡 <MathText text={q.explanation} /></div>}
               <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
                 <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ index: i, form: fromApi(q) })}><Pencil size={15} /> {t('common.edit')}</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => setDrafts(drafts.filter((_, j) => j !== i))}><Trash2 size={15} color="var(--red)" /></button>

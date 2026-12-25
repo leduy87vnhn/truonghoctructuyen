@@ -159,7 +159,7 @@ export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitEx
                 : '⚠️ Điểm do AI chấm tự động nên chưa phải kết quả chính thức — cần chờ cô giáo duyệt. Khi được duyệt, điểm chính thức sẽ hiện ở đây.'}
             </div>
           )}
-          {a.result.official && a.result.comment && <div className="small pre-wrap">Nhận xét của giáo viên: {a.result.comment}</div>}
+          {a.result.official && a.result.comment && <div className="small pre-wrap">Nhận xét của giáo viên: <MathText text={a.result.comment} /></div>}
           {a.result.ranking && (a.result.ranking.of > 0 || a.result.ranking.pending > 0) && (
             <div className="stack-sm" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
               <div className="small row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -181,13 +181,13 @@ export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitEx
               {a.result.advice.strengths.map((s) => (
                 <div className="small row" key={s.questionId} style={{ gap: 6, alignItems: 'flex-start' }}>
                   <TrendingUp size={14} color="var(--green)" style={{ marginTop: 3, flexShrink: 0 }} />
-                  <span><b>Điểm mạnh — Câu {s.ordinal}</b> ({fmtScore(s.score)}/{fmtScore(s.max_score)}): {s.text}{s.feedback ? <span className="muted"> · {s.feedback}</span> : null}</span>
+                  <span><b>Điểm mạnh — Câu {s.ordinal}</b> ({fmtScore(s.score)}/{fmtScore(s.max_score)}): <MathText text={s.text} />{s.feedback ? <span className="muted"> · <MathText text={s.feedback} /></span> : null}</span>
                 </div>
               ))}
               {a.result.advice.weaknesses.map((s) => (
                 <div className="small row" key={s.questionId} style={{ gap: 6, alignItems: 'flex-start' }}>
                   <TrendingDown size={14} color="var(--red)" style={{ marginTop: 3, flexShrink: 0 }} />
-                  <span><b>Cần cải thiện — Câu {s.ordinal}</b> ({fmtScore(s.score)}/{fmtScore(s.max_score)}): {s.text}{s.feedback ? <span className="muted"> · {s.feedback}</span> : null}</span>
+                  <span><b>Cần cải thiện — Câu {s.ordinal}</b> ({fmtScore(s.score)}/{fmtScore(s.max_score)}): <MathText text={s.text} />{s.feedback ? <span className="muted"> · <MathText text={s.feedback} /></span> : null}</span>
                 </div>
               ))}
             </div>
@@ -213,7 +213,7 @@ export default function LearnerAssignment({ item, submitUrl, uploadUrl, submitEx
             <MathText as="div" className="pre-wrap" text={q.content.text} />
             {q.content.illustration && <QuestionIllustration value={q.content.illustration} />}
             <AnswerInput q={q} value={answers[q.id]} disabled={locked} onChange={(v) => setAnswers((s) => ({ ...s, [q.id]: v }))} />
-            {r?.feedback && <div className="xs muted pre-wrap">💬 {r.feedback}</div>}
+            {r?.feedback && <div className="xs muted pre-wrap">💬 <MathText text={r.feedback} /></div>}
           </div>
         );
       })}

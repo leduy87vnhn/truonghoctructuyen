@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import MathText from '../components/MathText.jsx';
 import { Camera, CheckCircle2, CircleAlert, History, Lightbulb, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { api } from '../api.js';
 import { AsyncButton, Badge, Empty, Field, fmtDateTime, fmtScore, Modal, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
@@ -26,7 +27,7 @@ export function SelfGradeResult({ r }) {
           <div className="row-wrap">{r.subject && <Badge tone="primary">{r.subject}</Badge>}{r.grade_level && <Badge>Lớp {r.grade_level}</Badge>}
             {r.total_score != null && r.max_score ? <Badge tone="orange">{fmtScore(r.total_score)}/{fmtScore(r.max_score)} điểm</Badge> : null}
             {r.readability !== 'good' && <Badge tone="yellow">Ảnh {r.readability === 'poor' ? 'khó đọc' : 'đọc được một phần'}</Badge>}</div>
-          {r.summary && <div className="small">{r.summary}</div>}
+          {r.summary && <MathText as="div" className="small pre-wrap" text={r.summary} />}
         </div>
       </div>
       {r.questions?.length > 0 && (
@@ -37,22 +38,22 @@ export function SelfGradeResult({ r }) {
             return (
               <div key={i} className="card-flat stack-sm">
                 <div className="row between" style={{ alignItems: 'flex-start' }}>
-                  <div className="grow"><b>{q.label || `Câu ${i + 1}`}</b>{q.question && <span className="small muted"> — {q.question}</span>}</div>
+                  <div className="grow"><b>{q.label || `Câu ${i + 1}`}</b>{q.question && <span className="small muted"> — <MathText text={q.question} /></span>}</div>
                   <Badge tone={v.tone}><v.icon size={12} /> {v.text}{q.score != null && q.max_score ? ` · ${fmtScore(q.score)}/${fmtScore(q.max_score)}` : ''}</Badge>
                 </div>
-                <div className="small"><span className="muted">Bài làm:</span> {q.student_answer || '—'}</div>
-                {q.verdict !== 'correct' && <div className="small"><span className="muted">Đáp án đúng:</span> <b>{q.correct_answer || '—'}</b></div>}
-                {q.explanation && <div className="small pre-wrap" style={{ background: 'var(--surface-2, #f6f7fb)', padding: 8, borderRadius: 8 }}>{q.explanation}</div>}
+                <div className="small"><span className="muted">Bài làm:</span> <MathText text={q.student_answer || '—'} /></div>
+                {q.verdict !== 'correct' && <div className="small"><span className="muted">Đáp án đúng:</span> <b><MathText text={q.correct_answer || '—'} /></b></div>}
+                {q.explanation && <MathText as="div" className="small pre-wrap" style={{ background: 'var(--surface-2, #f6f7fb)', padding: 8, borderRadius: 8 }} text={q.explanation} />}
               </div>
             );
           })}
         </div>
       )}
       <div className="grid-2">
-        {r.strengths?.length > 0 && <div className="card stack-sm"><b style={{ color: 'var(--green)' }}>Điểm mạnh</b><ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.strengths.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-        {r.weaknesses?.length > 0 && <div className="card stack-sm"><b style={{ color: 'var(--red)' }}>Cần cải thiện</b><ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.weaknesses.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+        {r.strengths?.length > 0 && <div className="card stack-sm"><b style={{ color: 'var(--green)' }}>Điểm mạnh</b><ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.strengths.map((x) => <li key={x}><MathText text={x} /></li>)}</ul></div>}
+        {r.weaknesses?.length > 0 && <div className="card stack-sm"><b style={{ color: 'var(--red)' }}>Cần cải thiện</b><ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.weaknesses.map((x) => <li key={x}><MathText text={x} /></li>)}</ul></div>}
       </div>
-      {r.advice?.length > 0 && <div className="card stack-sm"><b className="row"><Lightbulb size={16} /> Gợi ý ôn tập</b><ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.advice.map((x) => <li key={x}>{x}</li>)}</ol></div>}
+      {r.advice?.length > 0 && <div className="card stack-sm"><b className="row"><Lightbulb size={16} /> Gợi ý ôn tập</b><ol className="small" style={{ margin: 0, paddingLeft: 18 }}>{r.advice.map((x) => <li key={x}><MathText text={x} /></li>)}</ol></div>}
       <p className="xs muted">Kết quả do AI chấm để tham khảo, có thể sai khi ảnh mờ hoặc chữ khó đọc. Điểm chính thức do giáo viên chấm.</p>
     </div>
   );

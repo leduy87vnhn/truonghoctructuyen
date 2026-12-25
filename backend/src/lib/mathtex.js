@@ -218,3 +218,24 @@ export function latexToPlain(tex) {
 export function plainMathText(text) {
   return splitMath(text).map((p) => (p.type === 'math' ? latexToPlain(p.value) : p.value)).join('');
 }
+
+/**
+ * Sửa lỗi viết công thức hay gặp trong chữ AI sinh ra (nhận xét, lời giải) trước khi lưu/hiển thị:
+ * - "^circ", "^{circ}", "^\circ" thiếu/đủ dấu \ → "^\circ" trong công thức; ngoài công thức → "°"
+ * - dấu $ lẻ (không có cặp) bị bỏ, để không lọt "circ$" hay "$ABCD" ra màn hình
+ */
+export function tidyMath(text) {
+  let s = String(text ?? '');
+  if (!s) return s;
+  s = s.replace(/\^\s*\{?\s*\\{0,2}circ\s*\}?/g, '^\\circ');
+  // bỏ dấu $ đơn không có cặp (đếm sau khi đã bỏ các cặp $$...$$)
+  const marks = [];
+  for (const m of s.matchAll(/(?<!\\)\$\$|(?<!\\)\$/g)) if (m[0] === '$') marks.push(m.index);
+  if (marks.length % 2 === 1) {
+    const i = marks[marks.length - 1];
+    s = s.slice(0, i) + s.slice(i + 1);
+  }
+  // ngoài công thức: "60^\circ" → "60°", "\circ" lẻ → "°"
+  const parts = s.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/);
+  return parts.map((p, k) => (k % 2 ? p : p.replace(/(\d)\s*\^\\circ/g, '$1°').replace(/\\circ\b/g, '°'))).join('');
+}

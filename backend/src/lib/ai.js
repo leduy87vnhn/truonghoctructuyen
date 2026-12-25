@@ -8,6 +8,7 @@ import { HttpError } from './http.js';
 import { round2 } from './util.js';
 import { reserveDailyUsage, releaseDailyUsage } from './dailyLimits.js';
 import { normalizeIllustrationValue } from './figures/index.js';
+import { tidyMath } from './mathtex.js';
 
 const clients = new Map();
 function getClient(route = { provider: 'OPENAI' }) {
@@ -53,6 +54,9 @@ class AiBadResponse extends Error {}
 
 /** Cách viết công thức toán: LaTeX trong $...$ (web dựng bằng KaTeX, PDF/Word dựng thành công thức thật). */
 export const MATH_GUIDE = `MATH: write every formula, expression, variable, unit with exponents, angle and geometric object in LaTeX between single dollar signs, e.g. $x^2-5x+6=0$, $\\frac{3}{4}$, $\\sqrt{2}$, $\\widehat{ABC}=60^\\circ$, $\\triangle ABC \\sim \\triangle DEF$, $AB \\perp CD$, $\\overrightarrow{AB}$, $x \\in \\mathbb{R}$. Use $$...$$ only for a standalone display formula (e.g. a system \\begin{cases}...\\end{cases}). Ordinary words stay outside the dollar signs. In the JSON output every backslash must be escaped (write "\\\\frac" in JSON). No Markdown.`;
+
+/** Quy tắc ngắn cho nhận xét / lời giải (không phải đề): công thức trong $...$, chữ thường để ngoài. */
+export const FEEDBACK_MATH = `When the text contains math (formulas, numbers with units in a formula, angles such as $60^\\circ$, geometric objects such as $ABCD$ or $AB = 5$ cm), write each formula in LaTeX between a PAIR of single dollar signs and keep ordinary words and units outside, e.g. "hình bình hành $ABCD$ có $AB = 5$ cm, $\\widehat{A} = 60^\\circ$". Never leave a lone $ and never write LaTeX commands outside the dollar signs. In JSON escape every backslash ("\\\\circ"). No Markdown.`;
 
 /** Mô tả hình bằng lệnh dựng hình; server tự tính tọa độ chính xác và vẽ (không bao giờ dùng tọa độ pixel). */
 export const FIGURE_GUIDE = `FIGURES: when a question needs a figure (plane or solid geometry, graph of a function, variation/sign table, coordinate plane), set "figure" to a figure script (one string, commands separated by \\n); otherwise "figure": null. Do not add a figure when the student is asked to draw it. NEVER give pixel coordinates: the app computes exact positions from the script, so the figure always matches the given data. Lengths/angles in the script must match the question. Point names: capital letters with optional digit or prime (A, B1, A').
@@ -101,20 +105,21 @@ export async function analyzeClassPerformance({ assignment, statistics }) {
 Không bịa thêm dữ liệu, không chẩn đoán tâm lý, không gắn nhãn tiêu cực cho học sinh. Chỉ nêu tên học sinh có trong dữ liệu điển hình.
 Nhận xét chung cần chỉ ra mức độ phân hóa, phần kiến thức/câu hỏi mạnh và yếu, cùng 3-5 đề xuất dạy học tiếp theo.
 Nhận xét học sinh điển hình phải ngắn gọn, mang tính hỗ trợ, nêu căn cứ từ điểm tổng và điểm từng câu.
+${FEEDBACK_MATH}
 Trả JSON đúng dạng: {"classSummary":"...","strengths":["..."],"weaknesses":["..."],"recommendations":["..."],"typicalStudents":[{"studentId":"...","studentName":"...","category":"Nổi bật|Cần hỗ trợ|Điển hình gần trung bình","comment":"..."}]}`;
   const data = await chatJson([
     { role: 'system', content: system },
     { role: 'user', content: JSON.stringify({ assignment, statistics }) },
   ], { temperature: 0.2, category: 'CLASS_SCORE_ANALYSIS', route });
-  const list = (x, max = 6) => (Array.isArray(x) ? x.map((v) => String(v || '').trim()).filter(Boolean).slice(0, max) : []);
+  const list = (x, max = 6) => (Array.isArray(x) ? x.map((v) => tidyMath(String(v || '').trim())).filter(Boolean).slice(0, max) : []);
   const known = new Map((statistics.typicalCandidates || []).map((x) => [String(x.studentId), x.studentName]));
   return {
-    classSummary: String(data.classSummary || '').slice(0, 4000),
+    classSummary: tidyMath(String(data.classSummary || '').slice(0, 4000)),
     strengths: list(data.strengths), weaknesses: list(data.weaknesses), recommendations: list(data.recommendations),
     typicalStudents: (Array.isArray(data.typicalStudents) ? data.typicalStudents : []).filter((x) => known.has(String(x.studentId))).slice(0, 8).map((x) => ({
       studentId: String(x.studentId), studentName: known.get(String(x.studentId)),
       category: ['Nổi bật','Cần hỗ trợ','Điển hình gần trung bình'].includes(x.category) ? x.category : 'Điển hình gần trung bình',
-      comment: String(x.comment || '').slice(0, 1500),
+      comment: tidyMath(String(x.comment || '').slice(0, 1500)),
     })),
   };
 }
@@ -194,7 +199,8 @@ export async function gradeAnswers({ items, images = [], locale = 'vi', subject,
 Grade each question strictly according to the answer key and rubric. Award partial credit when appropriate (multiples of 0.25).
 If images of handwritten or printed student work are attached, first read (OCR) the student's answer for each question from the images, including math notation.
 Never exceed the max points of a question. If an answer cannot be found or read, give 0 and say so.
-Write feedback for the student in ${langName(locale)}: short, encouraging, pointing out the specific mistake.
+Write feedback for the student in ${langName(locale)}: short, encouraging, pointing out the specific mistake and the correct result. Every feedback must be complete: finish your sentences and never stop in the middle of a calculation.
+${FEEDBACK_MATH}
 Return JSON: {"results":[{"id":"<question id>","extracted_answer":"<what the student answered, as read>","score":<number>,"feedback":"<text>","confidence":<0..1>}]}`;
 
   const text = items.map(describeQuestion).join('\n\n');
@@ -214,8 +220,8 @@ Return JSON: {"results":[{"id":"<question id>","extracted_answer":"<what the stu
       return {
         id: r.id,
         score,
-        feedback: String(r.feedback || ''),
-        extracted_answer: r.extracted_answer ?? null,
+        feedback: tidyMath(r.feedback || ''),
+        extracted_answer: r.extracted_answer == null ? null : tidyMath(r.extracted_answer),
         confidence: typeof r.confidence === 'number' ? r.confidence : null,
       };
     });
@@ -535,25 +541,33 @@ Tasks:
 1. Read (OCR) every question and the student's answer, including math notation.
 2. For each question decide the correct answer. Use the answer key if it appears in the photos or in the user's note; otherwise solve it yourself carefully, step by step.
 3. Grade each answer with partial credit. If the test shows points per question use them; otherwise split 10 points evenly.
-4. Explain each mistake simply and show the correct method, in a way a student of that grade understands.
+4. For EVERY question first write "solution": the full worked solution, step by step, ending with a final sentence that states the result ("Kết quả: ..."). Only after solving fill "correct_answer", "verdict" and "score". Then write "explanation": what the student did right or wrong and how to fix it, in complete sentences a student of that grade understands. Never stop a solution or an explanation in the middle; if a question is too long, shorten the steps but always reach the final result.
 5. Summarise strengths, weaknesses and concrete next study steps. Be honest when a part of the photo is unreadable and do not invent answers you cannot read.
 6. A question you cannot grade (unreadable, or the question itself is missing and cannot be inferred) gets verdict "unreadable", score null and max_score null, and is EXCLUDED from total_score, max_score and score_10 (score_10 = total_score / max_score * 10 over gradable questions only).
 Write all text in ${langName(locale)}.
+${FEEDBACK_MATH}
 Return JSON only:
 {"subject":"<detected subject>","grade_level":"<detected grade or empty>",
- "questions":[{"label":"<e.g. Câu 1a>","question":"<short question text>","student_answer":"<as read>","correct_answer":"<correct answer>","verdict":"correct|partial|wrong|unreadable","score":<number>,"max_score":<number>,"explanation":"<why / how to fix>"}],
+ "questions":[{"label":"<e.g. Câu 1a>","question":"<short question text>","student_answer":"<as read>","solution":"<worked solution, step by step, ending with the result>","correct_answer":"<correct answer>","verdict":"correct|partial|wrong|unreadable","score":<number>,"max_score":<number>,"explanation":"<what is right/wrong and how to fix>"}],
  "total_score":<number>,"max_score":<number>,"score_10":<0..10, 0.25 steps>,
  "summary":"<2-3 sentences overall>","strengths":["..."],"weaknesses":["..."],"advice":["<next study step>"],"readability":"good|partial|poor"}`;
   const content = [{ type: 'text', text: `Please grade this work.${note ? `\nNote from the user (may contain the question or the answer key): ${note}` : ''}` }];
   for (const url of images) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
   const data = await chatJson([{ role: 'system', content: system }, { role: 'user', content }], { category: 'SELF_GRADING', route, temperature: 0.1 });
   const num = (v) => (Number.isFinite(Number(v)) ? round2(Number(v)) : null);
-  const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 80).map((q) => ({
-    label: String(q.label || ''), question: String(q.question || ''), student_answer: String(q.student_answer ?? ''),
-    correct_answer: String(q.correct_answer ?? ''), verdict: ['correct', 'partial', 'wrong', 'unreadable'].includes(q.verdict) ? q.verdict : 'partial',
-    score: num(q.score), max_score: num(q.max_score), explanation: String(q.explanation || ''),
-  }));
-  const list = (v) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 10) : []);
+  const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 80).map((q) => {
+    const expl = tidyMath(q.explanation || '').trim();
+    const sol = tidyMath(q.solution || '').trim();
+    const verdict = ['correct', 'partial', 'wrong', 'unreadable'].includes(q.verdict) ? q.verdict : 'partial';
+    // Lời giải từng bước luôn kèm theo khi bài chưa đúng, để em thấy được kết quả cuối cùng.
+    const explanation = [expl, verdict !== 'correct' && sol && !expl.includes(sol) ? `Lời giải: ${sol}` : ''].filter(Boolean).join('\n');
+    return {
+      label: String(q.label || ''), question: tidyMath(q.question || ''), student_answer: tidyMath(q.student_answer ?? ''),
+      correct_answer: tidyMath(q.correct_answer ?? ''), verdict,
+      score: num(q.score), max_score: num(q.max_score), explanation,
+    };
+  });
+  const list = (v) => (Array.isArray(v) ? v.map((x) => tidyMath(x)).filter(Boolean).slice(0, 10) : []);
   for (const q of questions) if (q.verdict === 'unreadable') { q.score = null; q.max_score = null; }
   // Tự tính lại tổng điểm từ các câu chấm được (không tin hoàn toàn phép cộng của AI).
   const graded = questions.filter((q) => q.score != null && q.max_score > 0);
@@ -567,7 +581,7 @@ Return JSON only:
     subject: String(data.subject || subject || ''), grade_level: String(data.grade_level || gradeLevel || ''),
     questions, total_score: num(data.total_score), max_score: num(data.max_score),
     score_10: score10 == null ? null : Math.min(10, Math.max(0, score10)),
-    summary: String(data.summary || ''), strengths: list(data.strengths), weaknesses: list(data.weaknesses), advice: list(data.advice),
+    summary: tidyMath(data.summary || ''), strengths: list(data.strengths), weaknesses: list(data.weaknesses), advice: list(data.advice),
     readability: ['good', 'partial', 'poor'].includes(data.readability) ? data.readability : 'partial',
   };
 }
@@ -575,9 +589,9 @@ Return JSON only:
 /** Tư vấn sau một lượt tự ôn trực tuyến dựa trên điểm từng câu. */
 export async function adviseSelfStudy({ exam, scores, score, max, route }) {
   const data = await chatJson([
-    { role: 'system', content: `Bạn là gia sư khích lệ và chính xác. Dựa duy nhất trên kết quả từng câu, hãy nhận xét ngắn gọn bằng tiếng Việt, chỉ ra điểm mạnh, phần cần ôn và hành động học tiếp theo. Không bịa dữ liệu. Trả JSON: {"summary":"...","strengths":["..."],"weaknesses":["..."],"advice":["..."]}` },
+    { role: 'system', content: `Bạn là gia sư khích lệ và chính xác. Dựa duy nhất trên kết quả từng câu, hãy nhận xét ngắn gọn bằng tiếng Việt, chỉ ra điểm mạnh, phần cần ôn và hành động học tiếp theo. Không bịa dữ liệu. ${FEEDBACK_MATH} Trả JSON: {"summary":"...","strengths":["..."],"weaknesses":["..."],"advice":["..."]}` },
     { role: 'user', content: JSON.stringify({ title: exam.title, subject: exam.subject, grade: exam.gradeLevel, score, max, scores }) },
   ], { category: 'SELF_STUDY_ADVICE', route, temperature: 0.2 });
-  const list=(x)=>(Array.isArray(x)?x.map(String).filter(Boolean).slice(0,8):[]);
-  return { summary:String(data.summary||''),strengths:list(data.strengths),weaknesses:list(data.weaknesses),advice:list(data.advice) };
+  const list=(x)=>(Array.isArray(x)?x.map((v)=>tidyMath(v)).filter(Boolean).slice(0,8):[]);
+  return { summary:tidyMath(data.summary||''),strengths:list(data.strengths),weaknesses:list(data.weaknesses),advice:list(data.advice) };
 }
