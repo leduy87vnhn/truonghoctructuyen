@@ -8,6 +8,6 @@ Chạy trên `https://lophoctructuyen.com.vn` ngày 26/12/2026 bằng tài kho�
 | AI Tự Động | [Ảnh form](screenshots/ai-01-form.png) | [Ảnh câu hỏi AI](screenshots/ai-02-result.png) | Sinh 1 câu Toán 8, có đáp án và hướng dẫn chấm; bản nháp đánh dấu nguồn AI. |
 | Tải Bài Giao | [Ảnh chọn file](screenshots/upload-01-form.png) | [Ảnh 4 câu đã trích](screenshots/upload-02-result.png) | Tải `templates/BaiTap1.jpg`, AI trích 4 câu và đáp án; đọc lại API có 4 câu. |
 
-Kiểm tra xóa: chạy hàm xóa bài giao trên DB server trong transaction rồi rollback; bản ghi biến mất trong transaction và được giữ lại cho việc review sau rollback.
+Kiểm tra xóa: tạo một học sinh test và công bố bài Thủ Công cho học sinh đó, rồi chạy hàm xóa trong transaction trên DB server. Bài giao và bản ghi bài nộp đều biến mất trong transaction; rollback giữ lại dữ liệu để review. Không thử xóa bài của người dùng thật.
 
 Mật khẩu tài khoản test chỉ nằm trong `.env.test.local` (Git bỏ qua), dùng lại cho các lần test sau. Chạy `node test-assignment-branches.mjs` từ thư mục `tools/user-guide` để thử lại.
