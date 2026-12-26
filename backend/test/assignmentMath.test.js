@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readableAssignmentQuestion, readableDraftQuestion } from '../src/lib/assignmentMath.js';
+import { readableAssignmentQuestion, readableDraftQuestion, readableAssignmentAnswer } from '../src/lib/assignmentMath.js';
 
 test('assignment draft converts math delimiters in questions and answers', () => {
   const source = {
@@ -17,6 +17,13 @@ test('assignment draft converts math delimiters in questions and answers', () =>
   assert.equal(result.explanation, 'Diện tích 3 ha 450 m².');
   assert.equal(result.rubric, 'Tính 1/2 diện tích.');
   assert.match(source.content, /\$/); // Source data remains untouched.
+});
+
+test('legacy answer strings display as teacher-friendly answers', () => {
+  assert.equal(readableAssignmentAnswer('["3,045"]'), '3,045');
+  assert.equal(readableAssignmentAnswer('false'), 'Sai');
+  assert.equal(readableAssignmentAnswer('true'), 'Đúng');
+  assert.equal(readableAssignmentAnswer('A hoặc B'), 'A hoặc B');
 });
 
 test('existing draft is readable without changing stored question', () => {

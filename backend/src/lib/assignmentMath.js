@@ -2,6 +2,22 @@ import { plainMathText, tidyMath } from './mathtex.js';
 
 export const readableAssignmentText = (value) => typeof value === 'string' ? plainMathText(tidyMath(value)) : value;
 
+export function readableAssignmentAnswer(value) {
+  if (typeof value !== 'string') return value;
+  const text = readableAssignmentText(value).trim();
+  if (text === 'true') return 'Đúng';
+  if (text === 'false') return 'Sai';
+  if (/^\[.*\]$/s.test(text)) {
+    try {
+      const items = JSON.parse(text);
+      if (Array.isArray(items) && items.every((item) => typeof item === 'string')) {
+        return items.map(readableAssignmentText).join(' hoặc ');
+      }
+    } catch { /* Keep teacher-entered text unchanged. */ }
+  }
+  return text;
+}
+
 // Assignment drafts use plain text fields, so keep formulas readable while editing.
 export function readableAssignmentQuestion(question) {
   return {
@@ -21,7 +37,7 @@ export function readableDraftQuestion(question) {
     ...question,
     content: { ...question.content, text: readableAssignmentText(question.content?.text) },
     answer_key: question.answer_key?.text === undefined ? question.answer_key
-      : { ...question.answer_key, text: readableAssignmentText(question.answer_key.text) },
+      : { ...question.answer_key, text: readableAssignmentAnswer(question.answer_key.text) },
     rubric: readableAssignmentText(question.rubric),
   };
 }
