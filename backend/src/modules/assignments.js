@@ -2,10 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { query, tx } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
-import { badRequest, conflict, notFound, validate } from '../lib/http.js';
+import { badRequest, conflict, forbidden, notFound, validate } from '../lib/http.js';
 import { assertOwnClass, classScope, getAccessibleAssignment, getAccessibleClass } from '../lib/access.js';
 import { notify } from '../lib/util.js';
 import { publishExamToClass } from '../lib/assignmentPublish.js';
+import { deleteAssignment } from '../lib/deleteAssignment.js';
 
 const router = Router();
 
@@ -135,12 +136,8 @@ router.patch('/:id', requirePerm('assignment.manage'), async (req, res) => {
 
 router.delete('/:id', requirePerm('assignment.manage'), async (req, res) => {
   const { assignment } = await getAccessibleAssignment(req, req.params.id, { manage: true });
-  const { rows } = await query(`SELECT count(*) AS n FROM submissions WHERE assignment_id = $1 AND status <> 'in_progress'`, [assignment.id]);
-  if (rows[0].n > 0) throw conflict('ASSIGNMENT_HAS_SUBMISSIONS');
-  await tx(async (c) => {
-    await c.query('DELETE FROM grade_items WHERE assignment_id = $1', [assignment.id]);
-    await c.query('DELETE FROM assignments WHERE id = $1', [assignment.id]);
-  });
+  if (assignment.created_by !== req.user.id && !req.user.isSystemAdmin) throw forbidden('ASSIGNMENT_NOT_OWNER');
+  await tx((c) => deleteAssignment(c, assignment.id));
   res.json({ ok: true });
 });
 

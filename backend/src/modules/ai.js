@@ -6,7 +6,7 @@ import multer from 'multer';
 import { query } from '../db/pool.js';
 import { requirePerm } from '../middleware/auth.js';
 import { badRequest, validate } from '../lib/http.js';
-import { aiEnabled, generateExam, generateQuestions, importExamDocument, teacherAssistant } from '../lib/ai.js';
+import { aiEnabled, generateAnswerKey, generateExam, generateQuestions, importExamDocument, teacherAssistant } from '../lib/ai.js';
 import { getAccessibleAssignment } from '../lib/access.js';
 import { attachFigures, prepareExamSources } from '../lib/examImport.js';
 import { config } from '../config.js';
@@ -280,7 +280,11 @@ router.post('/import-exam', requirePerm('ai.use', 'exam.manage'), examDocumentUp
   }
 });
 
-async function importExamHandler(req, res) {
+router.post('/import-assignment', requirePerm('ai.use', 'assignment.manage'), examDocumentUpload.array('files', 10), async (req, res) => {
+  await importExamHandler(req, res, { completeAnswers: true });
+});
+
+async function importExamHandler(req, res, { completeAnswers = false } = {}) {
   if (!req.files?.length) throw badRequest('EXAM_FILE_REQUIRED', 'Vui lòng chọn DOCX, PDF hoặc ảnh đề thi');
   // Ảnh: cắt hình vẽ trên CPU (PP-DocLayout); DOCX: lấy ảnh nhúng. AI chỉ ghép hình với câu hỏi.
   const { texts, images, figures } = await prepareExamSources(req.files);
@@ -298,6 +302,18 @@ async function importExamHandler(req, res) {
   }
   await attachFigures(result, figures);
   if (!result.questions.length) throw badRequest('EXAM_IMPORT_NO_QUESTIONS', 'AI không nhận diện được câu hỏi trong đề');
+  if (completeAnswers) {
+    const missing = result.questions.map((q, i) => ({ ...q, id: `q${i + 1}` })).filter((q) => (q.type === 'essay' && !q.rubric) || (q.type !== 'essay' && q.correct_answer == null));
+    if (missing.length) {
+      const keys = await withAiQuota({ query }, { accountId: req.user.id, capability: 'EXAM_GENERATION' },
+        (route) => generateAnswerKey({ items: missing, subject: result.subject, gradeLevel: result.gradeLevel, route }));
+      for (const [index, question] of result.questions.entries()) {
+        const id = `q${index + 1}`;
+        if (question.type === 'essay' && !question.rubric && keys.essays[id]?.length) question.rubric = keys.essays[id].map((step) => `${step.content} (${step.points} điểm)`).join('\n');
+        if (question.type !== 'essay' && question.correct_answer == null && keys.answers[id]) question.correct_answer = keys.answers[id];
+      }
+    }
+  }
   res.json(result);
 }
 

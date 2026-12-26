@@ -337,15 +337,28 @@ export function AssignmentSubmissions({ assignmentId }) {
 
 export default function AssignmentDetail() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const errText = useErrorText();
   const assignment = useApi(`/v1/assignments/${id}`, [id]);
+  const [tab, setTab] = useState('scores');
+  const remove = async () => {
+    if (!(await confirm({ title: 'Xóa bài giao?', message: 'Bài giao và toàn bộ bài làm, kết quả liên quan sẽ bị xóa vĩnh viễn.', confirmText: 'Xóa bài giao', danger: true }))) return;
+    try { await api.del(`/v1/assignments/${id}`); toast.success('Đã xóa bài giao.'); navigate('/assignments'); }
+    catch (error) { toast.error(errText(error)); }
+  };
   if (assignment.loading) return <Spinner />;
   if (assignment.error) return <ErrorBox error={assignment.error} onRetry={assignment.reload} />;
   const a = assignment.data;
   const current = a.versions[0];
   return (
     <div className="stack">
-      <PageHead back title={a.title} sub={`Phiên bản ${current?.version || 1} · ${a.due_at ? `hạn ${fmtDateTime(a.due_at)}` : 'chưa đặt hạn'}`} actions={<Badge tone={a.status === 'PUBLISHED' ? 'green' : 'yellow'}>{a.status === 'PUBLISHED' ? 'Đã công bố' : a.status === 'DRAFT' ? 'Bản nháp' : a.status}</Badge>} />
-      {a.status === 'DRAFT' ? <DraftEditor assignment={assignment} /> : <AssignmentSubmissions assignmentId={id} />}
+      <PageHead back title={a.title} sub={`Phiên bản ${current?.version || 1} · ${a.due_at ? `hạn ${fmtDateTime(a.due_at)}` : 'chưa đặt hạn'}`} actions={<div className="row-wrap"><Badge tone={a.status === 'PUBLISHED' ? 'green' : 'yellow'}>{a.status === 'PUBLISHED' ? 'Đã công bố' : a.status === 'DRAFT' ? 'Bản nháp' : a.status}</Badge>{a.can_delete && <button className="btn btn-ghost" title="Xóa bài giao cùng toàn bộ bài làm và kết quả" onClick={remove}>Xóa bài giao</button>}</div>} />
+      {a.status === 'DRAFT' ? <DraftEditor assignment={assignment} /> : <>
+        <div className="tabs" style={{ alignSelf: 'flex-start' }}><button className={`tab ${tab === 'scores' ? 'active' : ''}`} onClick={() => setTab('scores')}>Phổ Điểm</button><button className={`tab ${tab === 'paper' ? 'active' : ''}`} onClick={() => setTab('paper')}>Đề Bài</button></div>
+        {tab === 'scores' ? <AssignmentSubmissions assignmentId={id} /> : <div className="card stack"><h2>{a.title}</h2>{current?.content?.instructions && <MathText as="p" text={current.content.instructions} />}{(a.questions || []).filter((q) => q.version_id === current?.id).map((q, i) => <div className="card-flat stack-sm" key={q.id}><b>Câu {i + 1} · {fmtScore(q.max_points)} điểm</b><MathText text={q.content?.text || ''} />{q.answer_key?.text && <div className="small"><b>Đáp án:</b> <MathText text={q.answer_key.text} /></div>}{q.rubric && <div className="small"><b>Hướng dẫn chấm:</b> <MathText text={typeof q.rubric === 'string' ? q.rubric : JSON.stringify(q.rubric)} /></div>}</div>)}</div>}
+      </>}
     </div>
   );
 }
