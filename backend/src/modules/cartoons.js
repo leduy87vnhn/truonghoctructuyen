@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { packageHls, playlistDuration, extractThumbnail, KEY_URI_PLACEHOLDER } from '../lib/hls.js';
 import { MEDIA_DIR, parseVideoLink } from './siteMedia.js';
+import { checkScript, normalizeScript, withStatusLine } from '../lib/cartoonScript.js';
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Đường dẫn tương đối an toàn trong MEDIA_DIR, chỉ trong thư mục cartoons/. */
@@ -152,7 +153,8 @@ r.get('/', async (req, res) => {
   const where = `WHERE e.grade_level=$1 AND e.subject_id=$2 ${all ? '' : `AND e.status='PUBLISHED'`}`;
   const total = (await query(`SELECT count(*)::int n FROM cartoon_episodes e ${where}`, [d.grade, d.subjectId])).rows[0].n;
   const { rows } = await query(`${EP_SELECT} ${where} ORDER BY e.episode_no LIMIT $3 OFFSET $4`, [d.grade, d.subjectId, d.limit, d.offset]);
-  res.json({ items: rows.map(cardOf), total });
+  // Admin: kèm trạng thái kịch bản và tập đã có video chưa (để hiện nhãn trên ảnh bìa).
+  res.json({ items: rows.map((row) => (all ? { ...cardOf(row), script_status: row.script_status, playable: !!activeSource(row) } : cardOf(row))), total });
 });
 
 /** Xem một tập: thông tin, cách phát, tập trước / tập sau. */
@@ -181,7 +183,7 @@ export default r;
 export const cartoonsAdminRouter = Router();
 
 function adminView(full) {
-  const { hls_key: _k, ...row } = full; // không gửi khóa giải mã ra ngoài
+  const { hls_key: _k, script_text: _s, ...row } = full; // không gửi khóa giải mã ra ngoài; kịch bản lấy qua /:id/script
   const ytOk = !!youtubeInfo(row.video_url);
   const hls = hlsReady(full);
   const active = activeSource(full);
@@ -333,6 +335,56 @@ cartoonsAdminRouter.post('/:id/upload', async (req, _res, next) => {
   }
   await audit(null, { userId: req.user.id, action: 'admin.cartoon.upload', entity: 'cartoon_episode', entityId: req.episode.id, data: { kind: req.uploadKind, file: rel, size: req.file.size } });
   res.status(201).json(adminView(await loadEpisode(req.episode.id)));
+});
+
+/* ---------- Kịch bản / lời thoại: admin đọc, sửa, phê duyệt ---------- */
+async function scriptView(id) {
+  const row = (await query(
+    `SELECT e.id, e.grade_level, e.episode_no, e.title, e.script_key, e.script_text, e.script_status,
+            e.script_updated_at, e.script_approved_at, s.name AS subject_name,
+            uu.full_name AS script_updated_by_name, ua.full_name AS script_approved_by_name
+       FROM cartoon_episodes e JOIN subjects s ON s.id = e.subject_id
+       LEFT JOIN users uu ON uu.id = e.script_updated_by
+       LEFT JOIN users ua ON ua.id = e.script_approved_by
+      WHERE e.id = $1`, [id])).rows[0];
+  if (!row) throw notFound('EPISODE_NOT_FOUND');
+  return { ...row, check: checkScript(row.script_text || '') };
+}
+
+cartoonsAdminRouter.get('/:id/script', async (req, res) => {
+  const ep = await loadEpisode(req.params.id);
+  res.json(await scriptView(ep.id));
+});
+
+/** Lưu kịch bản. approve=true: lưu và duyệt; approve=false: lưu, trạng thái về "chờ duyệt"
+ * (sửa sau khi đã duyệt thì phải duyệt lại, để video chỉ dựng từ bản đã duyệt). */
+cartoonsAdminRouter.put('/:id/script', async (req, res) => {
+  const ep = await loadEpisode(req.params.id);
+  const d = validate(z.object({ text: z.string().max(100000), approve: z.boolean().default(false) }), req.body);
+  const body = normalizeScript(d.text);
+  if (!body.trim()) throw badRequest('SCRIPT_EMPTY', 'Kịch bản đang trống');
+  const text = withStatusLine(body, d.approve);
+  await query(
+    `UPDATE cartoon_episodes SET script_text=$2, script_status=$3, script_updated_at=now(), script_updated_by=$4,
+            script_approved_at=CASE WHEN $3='APPROVED' THEN now() ELSE NULL END,
+            script_approved_by=CASE WHEN $3='APPROVED' THEN $4::uuid ELSE NULL END, updated_at=now()
+      WHERE id=$1`, [ep.id, text, d.approve ? 'APPROVED' : 'PENDING', req.user.id]);
+  await audit(null, { userId: req.user.id, action: d.approve ? 'admin.cartoon.script.approve' : 'admin.cartoon.script.update', entity: 'cartoon_episode', entityId: ep.id, data: { chars: text.length } });
+  res.json(await scriptView(ep.id));
+});
+
+/** Duyệt / bỏ duyệt mà không sửa nội dung. */
+cartoonsAdminRouter.post('/:id/script/approve', async (req, res) => {
+  const ep = await loadEpisode(req.params.id);
+  const d = validate(z.object({ approved: z.boolean() }), req.body);
+  if (!ep.script_text?.trim()) throw badRequest('SCRIPT_EMPTY', 'Tập này chưa có kịch bản');
+  await query(
+    `UPDATE cartoon_episodes SET script_text=$2, script_status=$3,
+            script_approved_at=CASE WHEN $3='APPROVED' THEN now() ELSE NULL END,
+            script_approved_by=CASE WHEN $3='APPROVED' THEN $4::uuid ELSE NULL END, updated_at=now()
+      WHERE id=$1`, [ep.id, withStatusLine(ep.script_text, d.approved), d.approved ? 'APPROVED' : 'PENDING', req.user.id]);
+  await audit(null, { userId: req.user.id, action: d.approved ? 'admin.cartoon.script.approve' : 'admin.cartoon.script.unapprove', entity: 'cartoon_episode', entityId: ep.id, data: {} });
+  res.json(await scriptView(ep.id));
 });
 
 /** Đóng gói lại HLS cho một tập (vd. sau khi chép video bằng scp). */

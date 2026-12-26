@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clapperboard, Eye, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Clapperboard, Eye, FileText, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import { api } from '../../api.js';
 import { AsyncButton, Empty, ErrorBox, PageHead, Spinner, useApi, useConfirm, useErrorText, useToast } from '../../ui.jsx';
 import CartoonEpisodeEditor, { blankEpisode } from '../../components/CartoonEpisodeEditor.jsx';
+import CartoonScriptEditor, { SCRIPT_STATUS } from '../../components/CartoonScriptEditor.jsx';
 import { fmtDuration } from '../CartoonLessons.jsx';
 
 // Quản trị Bài Giảng Qua Phim: mỗi tập lưu cả file trên server lẫn link YouTube;
@@ -43,6 +44,7 @@ export default function AdminCartoons() {
   const data = useApi(`/admin/cartoons${grade ? `?grade=${grade}` : ''}`, [grade]);
   const [items, setItems] = useState([]);
   const [edit, setEdit] = useState(null);
+  const [scriptEp, setScriptEp] = useState(null);
   useEffect(() => { if (data.data) setItems(data.data.items); }, [data.data]);
   const replace = (row) => setItems((list) => (list.some((x) => x.id === row.id) ? list.map((x) => (x.id === row.id ? row : x)) : [...list, row]));
   const remove = async (ep) => {
@@ -76,6 +78,7 @@ export default function AdminCartoons() {
                     <div className="row-wrap" style={{ gap: 8 }}>
                       <b>Lớp {ep.grade_level} · {ep.subject_name} · Tập {ep.episode_no}: {ep.title}</b>
                       <span className={`badge ${ep.status === 'PUBLISHED' ? 'tone-green' : 'tone-gray'}`}>{STATUS[ep.status]}</span>
+                      <span className={`badge ${ep.script_status === 'APPROVED' ? 'tone-green' : ep.script_status === 'PENDING' ? 'tone-orange' : 'tone-gray'}`}>{SCRIPT_STATUS[ep.script_status || 'NONE'].label}</span>
                       {!ep.playable && <span className="badge tone-red">Chưa có nguồn phát (cần video server hoặc link YouTube)</span>}
                     </div>
                     {ep.summary && <span className="small muted">{ep.summary}</span>}
@@ -98,6 +101,7 @@ export default function AdminCartoons() {
                   <UploadButton ep={ep} kind="subtitle" label="Phụ đề" accept=".vtt,.srt" maxMb={maxMb} onDone={replace} />
                   {ep.files.video && !ep.hls_ready && <AsyncButton className="btn btn-sm" onClick={async () => { try { replace(await api.post(`/admin/cartoons/${ep.id}/hls`)); toast.success('Đã đóng gói HLS.'); } catch (e) { toast.error(errText(e)); } }}>Đóng gói HLS</AsyncButton>}
                   {ep.status === 'PUBLISHED' && <Link className="btn btn-sm" to={`/cartoons/${ep.id}`}><Eye size={14} /> Xem</Link>}
+                  <button className="btn btn-sm" onClick={() => setScriptEp(ep)}><FileText size={14} /> Kịch bản</button>
                   <button className="btn btn-sm" onClick={() => setEdit(ep)}><Pencil size={14} /> Sửa</button>
                   <button className="btn btn-sm" onClick={() => remove(ep)}><Trash2 size={14} /></button>
                 </div>
@@ -105,6 +109,8 @@ export default function AdminCartoons() {
             ))}
           </div>
         )}
+      {scriptEp && <CartoonScriptEditor episodeId={scriptEp.id} title={`Lớp ${scriptEp.grade_level} · Tập ${scriptEp.episode_no}: ${scriptEp.title}`}
+        onClose={() => setScriptEp(null)} onChanged={(r) => replace({ ...scriptEp, script_status: r.script_status })} />}
       {edit && <CartoonEpisodeEditor episodeId={edit.id} initial={edit.id ? undefined : edit} suggestNo={!edit.id} onClose={() => setEdit(null)} onSaved={(r) => { replace(r); setEdit(null); }} />}
     </div>
   );

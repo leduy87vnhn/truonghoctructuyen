@@ -886,7 +886,22 @@ body:has(.sticky-bottom) .wa-fab { bottom: calc(var(--bottomnav-h) + 84px + env(
 .cartoon-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff; opacity: 0; filter: drop-shadow(0 2px 6px rgba(0,0,0,.45)); transition: opacity .2s; }
 .cartoon-card:hover .cartoon-play { opacity: .95; }
 .cartoon-status { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.7); color: #ffe14d; font-size: 11px; font-weight: 800; padding: 1px 8px; border-radius: 6px; }
-.cartoon-edit-btn { position: absolute; right: 8px; top: 8px; z-index: 2; width: 32px; height: 32px; border-radius: 9px; border: 0; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.6); cursor: pointer; }
+.cartoon-admin-btns { position: absolute; right: 8px; top: 8px; z-index: 2; display: flex; gap: 6px; }
+.cartoon-edit-btn { width: 32px; height: 32px; border-radius: 9px; border: 0; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.6); cursor: pointer; }
+.cartoon-badges { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 70px); }
+.cartoon-badges .cartoon-status { position: static; }
+.cartoon-status.ok { color: #7dffb0; }
+.cartoon-status.warn { color: #ffb4a8; }
+/* Kịch bản / lời thoại (admin đọc, sửa, duyệt) */
+.script-read { max-height: 62vh; overflow: auto; border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: 12px 14px; line-height: 1.55; background: var(--surface, #fff); }
+.script-read .sr-head { font-weight: 800; }
+.script-read .sr-scene { margin-top: 14px; font-weight: 800; color: var(--primary, #4f46e5); }
+.script-read .sr-note { color: var(--muted, #6b7280); font-style: italic; font-size: 13px; }
+.script-read .sr-line { margin: 3px 0; }
+.script-read .sr-who { font-weight: 700; }
+.script-read .sr-emo { color: var(--muted, #6b7280); font-size: 12px; }
+.script-read .sr-wait { color: #b45309; font-weight: 700; font-size: 13px; }
+.script-edit { width: 100%; min-height: 58vh; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.5; resize: vertical; }
 .cartoon-edit-btn:hover { background: var(--primary, #4f46e5); }
 .cartoon-body { padding: 10px 12px 12px; }
 .cartoon-title { line-height: 1.3; }

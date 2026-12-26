@@ -62,8 +62,11 @@ export default function CartoonEpisodeEditor({ episodeId, initial, suggestNo, on
   };
 
   const save = async () => {
-    if (server && !video && !hasServerVideo) { toast.error('Hãy chọn file video để tải lên server.'); return; }
-    if (!server && !f.video_url.trim()) { toast.error('Hãy dán link YouTube.'); return; }
+    // Chỉ tập "Đã đăng" bắt buộc có video; tập nháp / đang ẩn được lưu khi chưa có video (vd. mới có kịch bản).
+    const hasSource = video || hasServerVideo || f.video_url.trim();
+    if (f.status === 'PUBLISHED' && !hasSource) { toast.error('Tập "Đã đăng" cần có video: tải file lên server hoặc dán link YouTube (hoặc để trạng thái Bản nháp).'); return; }
+    if (f.status === 'PUBLISHED' && server && !video && !hasServerVideo && !f.video_url.trim()) { toast.error('Hãy chọn file video để tải lên server.'); return; }
+    if (f.status === 'PUBLISHED' && !server && !f.video_url.trim()) { toast.error('Hãy dán link YouTube.'); return; }
     const body = {
       grade_level: Number(f.grade_level), subject_id: f.subject_id, episode_no: Number(f.episode_no), title: f.title,
       summary: f.summary, series_title: f.series_title, duration_sec: f.duration_sec === '' ? null : Number(f.duration_sec),
@@ -130,7 +133,14 @@ export default function CartoonEpisodeEditor({ episodeId, initial, suggestNo, on
           </Field>
         ) : (
           <Field label="Link YouTube" hint="Dạng https://www.youtube.com/watch?v=... hoặc https://youtu.be/...">
-            <input className="input" value={f.video_url} disabled={busy} onChange={set('video_url')} placeholder="https://www.youtube.com/watch?v=..." />
+            <input className="input" value={f.video_url} disabled={busy} placeholder="https://www.youtube.com/watch?v=..."
+              onChange={(e) => {
+                const url = e.target.value;
+                // Tập nháp vừa có link YouTube: chuyển sang "Đã đăng" để người dùng xem được (admin đổi lại được).
+                const publish = f.status === 'DRAFT' && !f.video_url && /youtu\.?be/.test(url);
+                setF({ ...f, video_url: url, ...(publish ? { status: 'PUBLISHED' } : {}) });
+              }} />
+            {f.status === 'DRAFT' && <span className="xs muted">Tập đang là Bản nháp: người dùng thường chưa thấy. Dán link xong, trạng thái tự chuyển sang "Đã đăng".</span>}
           </Field>
         )}
         {server && f.video_url && <span className="xs muted">Link YouTube đã lưu ({f.video_url}) vẫn được giữ làm dự phòng.</span>}

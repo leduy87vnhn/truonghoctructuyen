@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Clapperboard, Maximize, Pencil, PlayCircle, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clapperboard, FileText, Maximize, Pencil, PlayCircle, Plus } from 'lucide-react';
 import { Empty, ErrorBox, PageHead, Spinner, Tabs, useApi } from '../ui.jsx';
 import { useAuth } from '../auth.jsx';
 import CartoonEpisodeEditor, { blankEpisode } from '../components/CartoonEpisodeEditor.jsx';
+import CartoonScriptEditor, { SCRIPT_STATUS } from '../components/CartoonScriptEditor.jsx';
 
 // Bài Giảng Qua Phim (mục con của Giảng dạy): Khối lớp → Bộ môn → danh sách tập phim (ảnh bìa + chú thích).
 // Web: 4 tập một hàng, mobile: 2 tập một hàng (grid-2 grid-4). Xếp theo số tập tăng dần, có phân trang.
@@ -14,7 +15,7 @@ export const fmtDuration = (s) => (s ? `${Math.floor(s / 60)}:${String(s % 60).p
 
 const STATUS_LABEL = { DRAFT: 'Bản nháp', HIDDEN: 'Đang ẩn' };
 
-function EpisodeCard({ ep, onEdit }) {
+function EpisodeCard({ ep, onEdit, onScript }) {
   return (
     <Link to={`/cartoons/${ep.id}`} className="card clickable cartoon-card" style={{ color: 'var(--text)' }}>
       <div className="cartoon-thumb">
@@ -22,12 +23,22 @@ function EpisodeCard({ ep, onEdit }) {
         <span className="cartoon-ep">Tập {ep.episode_no}</span>
         {ep.duration_sec ? <span className="cartoon-dur">{fmtDuration(ep.duration_sec)}</span> : null}
         <PlayCircle className="cartoon-play" size={44} />
-        {STATUS_LABEL[ep.status] && <span className="cartoon-status">{STATUS_LABEL[ep.status]}</span>}
+        <div className="cartoon-badges">
+          {STATUS_LABEL[ep.status] && <span className="cartoon-status">{STATUS_LABEL[ep.status]}</span>}
+          {onEdit && ep.playable === false && <span className="cartoon-status warn">Chưa có video</span>}
+          {onEdit && ep.script_status && <span className={`cartoon-status ${SCRIPT_STATUS[ep.script_status]?.cls || ''}`}>{SCRIPT_STATUS[ep.script_status]?.label}</span>}
+        </div>
         {onEdit && (
-          <button type="button" className="cartoon-edit-btn" title="Sửa tập phim / link video" aria-label="Sửa tập phim"
-            onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(ep); }}>
-            <Pencil size={15} />
-          </button>
+          <div className="cartoon-admin-btns">
+            <button type="button" className="cartoon-edit-btn" title="Kịch bản / lời thoại: đọc, sửa, duyệt" aria-label="Kịch bản"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onScript(ep); }}>
+              <FileText size={15} />
+            </button>
+            <button type="button" className="cartoon-edit-btn" title="Sửa tập phim / link video" aria-label="Sửa tập phim"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(ep); }}>
+              <Pencil size={15} />
+            </button>
+          </div>
         )}
       </div>
       <div className="stack-sm cartoon-body">
@@ -62,6 +73,7 @@ export default function CartoonLessons() {
 
   const { isAdmin } = useAuth();
   const [editor, setEditor] = useState(null); // { id } sửa | { initial } thêm mới
+  const [script, setScript] = useState(null); // tập đang mở kịch bản
   // Admin thấy cả tập nháp / đang ẩn (có nhãn) để sửa ngay tại đây.
   const list = useApi(subjectId ? `/cartoons?grade=${grade}&subjectId=${subjectId}&limit=${PAGE}&offset=${page * PAGE}${isAdmin ? '&all=1' : ''}` : null, [grade, subjectId, page, isAdmin]);
   const total = list.data?.total || 0;
@@ -91,7 +103,8 @@ export default function CartoonLessons() {
         : (
           <>
             <div className="grid-2 grid-4">
-              {list.data.items.map((ep) => <EpisodeCard key={ep.id} ep={ep} onEdit={isAdmin ? (x) => setEditor({ id: x.id }) : null} />)}
+              {list.data.items.map((ep) => <EpisodeCard key={ep.id} ep={ep} onEdit={isAdmin ? (x) => setEditor({ id: x.id }) : null}
+                onScript={(x) => setScript(x)} />)}
             </div>
             {pages > 1 && (
               <div className="row" style={{ justifyContent: 'center' }}>
@@ -106,6 +119,10 @@ export default function CartoonLessons() {
         <CartoonEpisodeEditor episodeId={editor.id} initial={editor.initial} suggestNo={!editor.id}
           onClose={() => setEditor(null)}
           onSaved={() => { setEditor(null); list.reload(); catalog.reload(); }} />
+      )}
+      {script && (
+        <CartoonScriptEditor episodeId={script.id} title={`Tập ${script.episode_no}: ${script.title}`}
+          onClose={() => setScript(null)} onChanged={() => list.reload()} />
       )}
     </div>
   );
