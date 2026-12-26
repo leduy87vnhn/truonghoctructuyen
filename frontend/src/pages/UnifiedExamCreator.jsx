@@ -127,7 +127,7 @@ export default function UnifiedExamCreator() {
   };
 
   return <div className="stack" style={{ maxWidth: 960 }}>
-    <PageHead back="/exams" title={<span className="row"><Wand2 /> Ra đề</span>} sub="Một luồng chung để tải đề có sẵn, tạo đề bằng AI hoặc tạo đề thủ công." />
+    <PageHead back="/" title={<span className="row"><Wand2 /> Ra đề</span>} sub="Một luồng chung để tải đề có sẵn, tạo đề bằng AI hoặc tạo đề thủ công." />
     <div className="card row-wrap between">
       {['Thông tin đề', 'Nội dung kiến thức', mode === 'AI' ? 'Ma trận & barem' : 'Chọn câu hỏi', 'Kiểm tra đề'].map((label, i) => <div key={label} className={`row small ${step === i + 1 ? 'bold' : 'muted'}`}><Badge tone={step === i + 1 ? 'primary' : undefined}>{i + 1}</Badge>{label}</div>)}
     </div>
