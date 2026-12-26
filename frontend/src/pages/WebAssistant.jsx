@@ -91,8 +91,8 @@ export default function WebAssistantWidget() {
       <button
         onClick={() => setOpen(true)}
         className="wa-fab"
-        title="Hỗ trợ sử dụng"
-        aria-label="Web Assistant"
+        title="Mở Hướng dẫn & Tra cứu"
+        aria-label="Mở Hướng dẫn & Tra cứu"
       >
         <span style={{ fontSize: 20 }}>?</span>
       </button>
@@ -103,8 +103,8 @@ export default function WebAssistantWidget() {
     <div className="wa-panel">
       <div className="wa-header">
         <div>
-          <div className="bold small">Trợ lý hướng dẫn</div>
-          <div className="xs muted">Hỏi về cách sử dụng</div>
+          <div className="bold small">Hướng dẫn &amp; Tra cứu</div>
+          <div className="xs muted">Hỏi cách sử dụng và tra cứu tài liệu</div>
         </div>
         <button
           className="btn btn-ghost btn-icon btn-sm"

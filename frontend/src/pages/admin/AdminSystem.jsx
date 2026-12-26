@@ -593,7 +593,7 @@ function ChatSettingsPanel({ onDirtyChange }) {
     catch (e) { toast.error(errText(e)); }
   };
   return <div className="card stack">
-    <h3 className="row"><MessageCircle size={18} /> Tin nhắn</h3>
+    <h3 className="row"><MessageCircle size={18} /> Cộng đồng</h3>
     <div className="small muted">Hiện có {usage.messages.toLocaleString('vi-VN')} tin nhắn · {usage.images} ảnh · {usage.videos} video · file chiếm {fmtSize(usage.bytes || 0)}{usage.oldest ? ` · tin cũ nhất ${fmtDateTime(usage.oldest)}` : ''}.</div>
     <div className="grid-2">
       <div className="card-flat stack-sm" style={{ padding: 12 }}>
@@ -718,7 +718,7 @@ function IntroVideoPanel({ onDirtyChange }) {
   return <div className="stack">
     <div className="card stack">
       <h3 className="row"><Video size={18} /> Video giới thiệu website</h3>
-      <p className="small muted">Video hiện ở đầu trang <b>Tổng quan</b> (cạnh lời chào), trang <b>đăng nhập</b>, <b>đăng ký</b>, tab <b>Hướng dẫn &amp; tra cứu</b> của Trợ lý AI và trang chủ của học sinh, phụ huynh.</p>
+      <p className="small muted">Video hiện ở đầu trang <b>Tổng quan</b> (cạnh lời chào), trang <b>đăng nhập</b>, <b>đăng ký</b>, trang <b>Hướng dẫn &amp; Tra cứu</b> và trang chủ của học sinh, phụ huynh.</p>
       <p className="small muted">Liệt kê các nguồn theo <b>thứ tự ưu tiên</b> (từ cao xuống thấp): khi nguồn đang dùng lỗi — file không còn trên server, link hỏng — hệ thống tự động chuyển sang nguồn kế tiếp; tất cả đều lỗi thì ẩn nút video.</p>
       <div className="small">Đang hiển thị: {current ? <><Badge tone="green">{current.source === 'server' ? 'Video trên server' : 'Link ngoài'}</Badge> {current.fallback_from && <span className="muted xs"> · nguồn ưu tiên cao hơn bị lỗi nên đã tự chuyển nguồn</span>} <button className="btn btn-ghost btn-xs" onClick={() => (current.kind === 'external' ? window.open(current.url, '_blank', 'noopener') : setPreview(current))}>Xem thử</button></> : <Badge tone="gray">Không hiển thị</Badge>}</div>
       <div className="stack-sm">
@@ -975,7 +975,7 @@ export default function AdminSystem() {
         { key: 'notify', label: 'Kênh thông báo', icon: Bell },
         { key: 'screens', label: 'Màn hình', icon: Eye },
         { key: 'visits', label: 'Lượt truy cập', icon: Globe },
-        { key: 'chat', label: 'Tin nhắn', icon: MessageCircle },
+        { key: 'chat', label: 'Cộng đồng', icon: MessageCircle },
         { key: 'intro-video', label: 'Video giới thiệu', icon: Video },
         { key: 'mobile-app', label: 'Ứng dụng di động', icon: MonitorSmartphone },
         { key: 'limits', label: 'Hạn mức', icon: Gauge },

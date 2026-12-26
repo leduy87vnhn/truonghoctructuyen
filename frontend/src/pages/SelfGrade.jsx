@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import MathText from '../components/MathText.jsx';
 import { Camera, CheckCircle2, CircleAlert, History, Lightbulb, Sparkles, Trash2, XCircle } from 'lucide-react';
 import { api } from '../api.js';
-import { AsyncButton, Badge, Empty, Field, fmtDateTime, fmtScore, Modal, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
+import { AsyncButton, Badge, Empty, Field, fmtDateTime, fmtScore, Modal, PageHead, Spinner, useApi, useErrorText, useToast } from '../ui.jsx';
 import SubjectGradeFields from '../components/SubjectGradeFields.jsx';
 import AiScanning from '../components/AiScanning.jsx';
 
@@ -135,4 +135,11 @@ export default function SelfGrade() {
       </Modal>
     </div>
   );
+}
+
+export function SelfGradePage() {
+  return <div className="stack">
+    <PageHead title="AI chấm bài" sub="Tải ảnh bài làm để AI chấm thử, xem giải thích và lịch sử kết quả." />
+    <SelfGrade />
+  </div>;
 }

@@ -479,7 +479,7 @@ export default function ChatPage() {
   const [rooms, setRooms] = useState(null);
   const [roomsError, setRoomsError] = useState(null);
   const [selected, setSelected] = useState(params.get('room'));
-  const [sideTab, setSideTab] = useState(params.get('tab') === 'friends' ? 'friends' : 'rooms');
+  const [sideTab, setSideTab] = useState(params.get('tab') === 'friends' ? 'friends' : params.get('room') ? 'rooms' : 'community');
   const [friendRequests, setFriendRequests] = useState(0);
   const [q, setQ] = useState('');
   const [settings, setSettings] = useState({ imageEnabled: false, videoEnabled: false, maxImageMb: 10, maxVideoMb: 50, retentionDays: 0 });
@@ -605,15 +605,16 @@ export default function ChatPage() {
   }, [selected, rooms, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const room = rooms?.find((r) => r.id === selected) || adminRoom;
-  const shown = (rooms || []).filter((r) => !q.trim() || roomName(r).toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = (rooms || []).filter((r) => (sideTab !== 'community' || r.kind === 'COMMUNITY') && (!q.trim() || roomName(r).toLowerCase().includes(q.trim().toLowerCase())));
   const totalUnread = (rooms || []).reduce((s, r) => s + (r.unread_count || 0), 0);
 
   return <div className={`zc-page ${room ? 'has-room' : ''}`}>
     <aside className="zc-side">
       <div className="zc-side-head">
-        <div className="row between"><h2>Tin nhắn{totalUnread ? <span className="zc-unread-total">{totalUnread > 99 ? '99+' : totalUnread}</span> : null}</h2></div>
+        <div className="row between"><h2>Cộng đồng{totalUnread ? <span className="zc-unread-total">{totalUnread > 99 ? '99+' : totalUnread}</span> : null}</h2></div>
         <div className="zc-search"><Search size={16} /><input placeholder="Tìm hội thoại" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="zc-tabs">
+          <button type="button" className={sideTab === 'community' ? 'active' : ''} onClick={() => setSideTab('community')}>Cộng đồng</button>
           <button type="button" className={sideTab === 'rooms' ? 'active' : ''} onClick={() => setSideTab('rooms')}>Hội thoại</button>
           <button type="button" className={sideTab === 'friends' ? 'active' : ''} onClick={() => setSideTab('friends')}>Bạn bè{friendRequests ? ` (${friendRequests})` : ''}</button>
           {isAdmin && <button type="button" className={sideTab === 'admin' ? 'active' : ''} onClick={() => setSideTab('admin')}>Nhóm (quản trị)</button>}
@@ -624,7 +625,7 @@ export default function ChatPage() {
         <div className="zc-list">
           {rooms === null ? <div className="zc-center"><Spinner /></div>
             : roomsError ? <div className="zc-center muted small"><div>Không thể tải danh sách hội thoại.</div><button type="button" className="btn btn-soft btn-sm" onClick={() => { setRooms(null); loadRooms(); }}>Thử lại</button></div>
-            : !shown.length ? <div className="zc-center muted small">{q ? 'Không tìm thấy hội thoại' : 'Chưa có hội thoại nào'}</div>
+            : !shown.length ? <div className="zc-center muted small">{q ? 'Không tìm thấy hội thoại' : sideTab === 'community' ? 'Chưa có phòng cộng đồng' : 'Chưa có hội thoại nào'}</div>
               : shown.map((r) => {
                 const unread = r.unread_count > 0 && r.id !== selected;
                 return <button type="button" key={r.id} className={`zc-item ${r.id === selected ? 'active' : ''} ${unread ? 'unread' : ''}`} onClick={() => select(r.id)}>
@@ -644,7 +645,7 @@ export default function ChatPage() {
     <main className="zc-main">
       {room ? <RoomView key={room.id} room={room} settings={settings} meId={meId} connected={connected} onBack={() => select(null)}
         onRead={markRead} onLocalMessage={onLocalMessage} registerHandler={registerHandler} />
-        : <div className="zc-center muted zc-welcome"><MessageCircle size={56} /><b>Chào mừng đến với Tin nhắn</b><span className="small">Chọn một hội thoại để bắt đầu trò chuyện</span></div>}
+        : <div className="zc-center muted zc-welcome"><MessageCircle size={56} /><b>Chào mừng đến với Cộng đồng</b><span className="small">Chọn một phòng hoặc hội thoại để bắt đầu trò chuyện</span></div>}
     </main>
   </div>;
 }

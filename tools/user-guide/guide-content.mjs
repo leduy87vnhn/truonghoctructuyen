@@ -3,7 +3,7 @@
 //   - kho tri thức của AI Trợ lý / Hướng dẫn & tra cứu (backend/scripts/sync-user-guide.mjs).
 // Mỗi mục = 1 trang trong PDF; AI trích dẫn "Trang N" và mở đúng trang.
 
-export const GUIDE_VERSION = '2026-12-19';
+export const GUIDE_VERSION = '2026-12-26';
 export const GUIDE_TITLE = 'Hướng dẫn sử dụng Lớp Học Trực Tuyến';
 export const GUIDE_PDF = '/docs/Huong-dan-su-dung-LopHocTrucTuyen.pdf';
 
@@ -39,8 +39,8 @@ export const SHOTS = [
   { file: 'reports', role: 'teacher', route: '/reports' },
   { file: 'notifications', role: 'teacher', route: '/notifications' },
   { file: 'chat', role: 'teacher', route: '/chat' },
-  { file: 'ai-grade', role: 'teacher', route: '/ai' },
-  { file: 'ai-guide', role: 'teacher', route: '/ai', steps: [{ role: ['button', /Hướng dẫn/] }] },
+  { file: 'ai-grade', role: 'teacher', route: '/self-grade' },
+  { file: 'ai-guide', role: 'teacher', route: '/ai' },
   { file: 'settings', role: 'teacher', route: '/settings' },
   { file: 'subscription', role: 'teacher', route: '/subscription' },
   { file: 'workspaces', role: 'teacher', route: '/workspaces' },
@@ -68,7 +68,7 @@ export const SECTIONS = [
     keywords: ['video', 'video giới thiệu', 'xem video', 'giới thiệu website', 'làm quen'],
     bullets: [
       'Video giới thiệu khoảng 2 phút tóm tắt các tính năng chính: quản lý lớp, ra đề bằng AI, chấm bài từ ảnh, sổ điểm và kết nối phụ huynh.',
-      'Nút "Xem video giới thiệu" (biểu tượng nút phát ▶) có ở đầu trang Tổng quan cạnh lời chào, ở trang Đăng nhập, Đăng ký, tab Hướng dẫn & tra cứu của Trợ lý và trang chủ của học sinh, phụ huynh.',
+      'Nút "Xem video giới thiệu" (biểu tượng nút phát ▶) có ở đầu trang Tổng quan cạnh lời chào, ở trang Đăng nhập, Đăng ký, trang Hướng dẫn & Tra cứu và trang chủ của học sinh, phụ huynh.',
       'Bấm nút để mở video ngay trên trang; bấm ra ngoài khung hoặc phím Esc để đóng.',
     ] },
   { slug: 'guide-register', role: 'ALL', route: '/register', group: 'Bắt đầu', title: 'Đăng ký tài khoản', shot: 'register',
@@ -91,7 +91,7 @@ export const SECTIONS = [
     keywords: ['tổng quan', 'trang chủ', 'dashboard', 'thao tác nhanh', 'cần xử lý', 'không gian làm việc'],
     bullets: [
       'Đầu trang là lời chào kèm nút xem video giới thiệu. Bên dưới là số lớp đang dạy, số học sinh, bài chờ chấm và bài đang giao; bấm vào từng ô để mở màn hình tương ứng.',
-      'Thao tác nhanh: Ra đề, Kho đề thi, Chấm bài, Điểm danh. Mục "Cần xử lý" nhắc các việc tồn đọng; "Lớp học của tôi" mở nhanh từng lớp.',
+      'Thao tác nhanh: Ra đề, Kho đề thi, Chấm bài, Điểm danh, AI chấm bài và Cộng đồng. Mục "Cần xử lý" nhắc các việc tồn đọng; "Lớp học của tôi" mở nhanh từng lớp.',
       'Ô chọn ở góc trên bên trái để chuyển không gian làm việc (Cá nhân hoặc trường/trung tâm). Dữ liệu lớp, học sinh, điểm của mỗi không gian tách biệt.',
       'Chuông ở góc trên bên phải hiện thông báo mới; ảnh đại diện mở Cài đặt và Đăng xuất.',
     ] },
@@ -270,10 +270,10 @@ export const SECTIONS = [
       'Bấm "Chọn đề ngẫu nhiên và bắt đầu", làm bài có tính giờ, nộp để nhận điểm và nhận xét ngay.',
       '"Lịch sử làm bài" lưu các lượt đã làm để xem lại tiến bộ.',
     ] },
-  { slug: 'guide-chat', role: 'ALL', route: '/chat', group: 'Công cụ khác', title: 'Tin nhắn và cộng đồng', shot: 'chat',
+  { slug: 'guide-chat', role: 'ALL', route: '/chat', group: 'Công cụ khác', title: 'Cộng đồng', shot: 'chat',
     keywords: ['chat', 'tin nhắn', 'cộng đồng giáo viên', 'cộng đồng phụ huynh', 'nhóm bạn cùng tiến', 'nhắn tin', 'kết bạn', '100 tin', 'emoji', 'gửi ảnh', 'gửi video', 'tag', 'nhắc tên', '@', 'tin chưa đọc', 'tự xóa'],
     bullets: [
-      'Tin nhắn có phòng theo lớp, chat riêng với bạn bè và các phòng cộng đồng: Cộng Đồng Giáo Viên, Cộng Đồng Phụ Huynh (giáo viên và phụ huynh), Nhóm Bạn Cùng Tiến (dành riêng học sinh).',
+      'Vào Cộng đồng từ menu hoặc Thao tác nhanh. Tab Cộng đồng hiện các nhóm theo vai trò; tab Hội thoại hiện phòng lớp, phòng trường và chat riêng với bạn bè. Các nhóm gồm Cộng Đồng Giáo Viên, Cộng Đồng Phụ Huynh (giáo viên và phụ huynh), Nhóm Bạn Cùng Tiến (dành riêng học sinh).',
       'Kết bạn bằng email hoặc số điện thoại. Mỗi tài khoản gửi tối đa 100 tin trong 60 phút trên mọi kênh.',
       'Danh sách hội thoại hiện tin nhắn cuối và số tin chưa xem (chỉ đếm tin của người khác từ lần xem trước; không có tin mới thì không hiện số). Mở hội thoại là đã xem.',
       'Mở một hội thoại hiện 100 tin gần nhất; kéo lên trên cùng để xem các tin cũ hơn.',
@@ -288,12 +288,18 @@ export const SECTIONS = [
       'Bấm "Đọc tất cả" để đánh dấu đã đọc. Mọi thông báo luôn hiện trên web; gửi kèm email/SMS hay không do quản trị hệ thống cấu hình.',
       'Bật "Thông báo trình duyệt" trong Cài đặt để nhận nhắc ngay cả khi không mở trang.',
     ] },
-  { slug: 'guide-assistant', role: 'ALL', route: '/ai', group: 'Công cụ khác', title: 'Trợ lý: chấm bài tự do và hỏi đáp', shot: 'ai-grade',
-    keywords: ['trợ lý', 'ai', 'chấm bài tự do', 'hướng dẫn sử dụng', 'tra cứu', 'hỏi đáp', 'chụp bài làm'],
+  { slug: 'guide-assistant', role: 'ALL', route: '/ai', group: 'Công cụ khác', title: 'Hướng dẫn & Tra cứu', shot: 'ai-guide',
+    keywords: ['hướng dẫn', 'tra cứu', 'trợ lý', 'ai', 'hướng dẫn sử dụng', 'tài liệu', 'hỏi đáp'],
     bullets: [
-      'Tab "Chấm bài tự do": chụp hoặc chọn tối đa 6 ảnh gồm đề và bài làm, chọn khối, môn, ghi chú cho AI rồi bấm "Chấm bài". AI chấm từng câu, chỉ lỗi sai và gợi ý nội dung cần ôn.',
-      'Tab "Hướng dẫn & tra cứu": hỏi cách dùng website hoặc tra cứu tài liệu giáo dục đã công bố; câu trả lời kèm trang tham khảo trong tài liệu hướng dẫn này.',
-      'Nút "?" nổi ở góc màn hình mở nhanh trợ lý từ mọi trang. Tab Hướng dẫn & tra cứu cũng có nút xem video giới thiệu.',
+      'Vào Hướng dẫn & Tra cứu từ menu để hỏi cách dùng website hoặc tra cứu tài liệu giáo dục đã công bố; câu trả lời có nguồn tham khảo khi dựa trên tài liệu.',
+      'Nút "?" nổi ở góc màn hình mở nhanh phần hỏi đáp từ mọi trang. Trang Hướng dẫn & Tra cứu cũng có nút xem video giới thiệu.',
+      'Để chụp bài làm và nhận điểm tham khảo, chọn AI chấm bài trong Thao tác nhanh; đây là trang riêng, không còn là tab của Hướng dẫn & Tra cứu.',
+    ] },
+  { slug: 'guide-self-grade', role: 'ALL', route: '/self-grade', group: 'Công cụ khác', title: 'AI chấm bài từ ảnh', shot: 'ai-grade',
+    keywords: ['ai chấm bài', 'chấm bài tự do', 'chụp bài làm', 'đáp án', 'điểm tham khảo', 'lịch sử chấm'],
+    bullets: [
+      'Chọn AI chấm bài trong Thao tác nhanh ở trang chủ. Chụp hoặc chọn tối đa 6 ảnh gồm đề và bài làm, chọn khối, môn, ghi chú cho AI rồi bấm "Chấm bài".',
+      'AI chấm từng câu, chỉ lỗi sai và gợi ý nội dung cần ôn. Điểm AI là tham khảo; kết quả và ảnh được lưu trong lịch sử để xem lại.',
     ] },
   { slug: 'guide-settings', role: 'ALL', route: '/settings', group: 'Công cụ khác', title: 'Cài đặt tài khoản và gói dịch vụ', shot: 'settings',
     keywords: ['cài đặt', 'ảnh đại diện', 'đổi mật khẩu', 'đổi email', 'gói tài khoản', 'standard', 'plus', 'pro', 'vip', 'nâng cấp', 'đăng xuất'],
@@ -310,7 +316,7 @@ export const SECTIONS = [
       'Trang Bài tập liệt kê bài chưa nộp ở trên, bài đã nộp/đã chấm ở dưới, kèm hạn nộp và điểm.',
       'Mở bài để làm: chọn đáp án trắc nghiệm, gõ câu trả lời, hoặc chụp ảnh bài làm trên giấy (nhiều ảnh). Bấm "Nộp bài"; được nộp lại trước hạn nếu giáo viên chưa chấm và chưa chốt điểm.',
       'Nếu giáo viên đã chốt điểm, bài không nhận thêm bài nộp dù chưa hết hạn.',
-      'Trên điện thoại, thanh dưới cùng có Bài tập, Lớp học, Điểm số, Trợ lý, Tin nhắn.',
+      'Trên điện thoại, thanh dưới cùng có Bài tập, Lớp học, Điểm số, Hướng dẫn và Cộng đồng. Trang chủ có Thao tác nhanh để mở AI chấm bài.',
     ] },
   { slug: 'guide-student-result', role: 'student', route: '/s', group: 'Học sinh', title: 'Học sinh: kết quả, xếp hạng, tư vấn', shot: 'student-assignment',
     keywords: ['kết quả', 'điểm', 'xếp hạng', 'tư vấn học tập', 'điểm mạnh', 'điểm yếu', 'điểm tạm tính'],

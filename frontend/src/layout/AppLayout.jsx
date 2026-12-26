@@ -203,8 +203,8 @@ function TeacherSidebar() {
           </div>
           <L to="/reports" icon={ChartColumn} label={t('nav.reports')} />
           <L to="/notifications" icon={Bell} label={t('nav.interaction')} />
-          <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
-          <L to="/ai" icon={Sparkles} label="Trợ lý" />
+          <L to="/chat" icon={MessageCircle} label="Cộng đồng" />
+          <L to="/ai" icon={Sparkles} label={t('nav.ai')} />
           {showOrg && <L to="/org" icon={Building2} label={t('nav.org')} />}
         </>
       )}
@@ -248,8 +248,8 @@ function StudentSidebar() {
       <L to="/self-study" icon={BookOpenCheck} label="Tự Ôn Tập" />
       <L to="/knowledge-summary" icon={BookMarked} label="Tổng Hợp Kiến Thức" />
       <L to="/cartoons" icon={Clapperboard} label="Bài Giảng Qua Phim" />
-      <L to="/ai" icon={Sparkles} label="Trợ lý" />
-      <L to="/chat" icon={MessageCircle} label="Tin nhắn" />
+      <L to="/ai" icon={Sparkles} label={t('nav.ai')} />
+      <L to="/chat" icon={MessageCircle} label="Cộng đồng" />
       {isParent && workspace && can('exam.manage') && (
         <>
           {/* Phụ huynh tự soạn đề cho con ôn tập — không có giao bài / chấm bài */}
@@ -271,7 +271,7 @@ function BottomNav({ items }) {
   return (
     <nav className="bottom-nav" style={{ '--bottom-nav-count': items.length }}>
       {items.map((i) => (
-        <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => (isActive || i.match?.() ? 'active' : '')}>
+        <NavLink key={i.to} to={i.to} end={i.end} title={i.title || i.label} aria-label={i.title || i.label} className={({ isActive }) => (isActive || i.match?.() ? 'active' : '')}>
           <span className="nav-ic"><i.icon size={21} /></span>
           <span className="nav-label">{i.label}</span>
           {i.badge ? <span className="nav-badge">{i.badge > 99 ? '99+' : i.badge}</span> : null}
@@ -312,7 +312,7 @@ export default function AppLayout({ student }) {
         { to: '/classes', icon: Users, label: t('nav.classes'), match: starts('/classes', '/students') },
         { to: '/assignments', icon: ClipboardList, label: t('nav.exercisesShort'), match: starts('/exams', '/questions', '/assignments', '/self-study') },
         { to: '/grading', icon: ClipboardCheck, label: t('nav.grading') },
-        { to: '/chat', icon: MessageCircle, label: 'Chat' },
+        { to: '/chat', icon: MessageCircle, label: 'Cộng đồng' },
         { to: '/more', icon: Grid2x2, label: t('nav.more'), match: starts('/more', '/reports', '/ai', '/org', '/teaching', '/settings', '/workspaces', '/admin', '/knowledge-summary', '/cartoons') },
       ]
     : [
@@ -326,8 +326,8 @@ export default function AppLayout({ student }) {
     { to: '/s/classes', icon: Users, label: t('student.nav.classes') },
     { to: '/s/grades', icon: Star, label: t('student.nav.grades') },
     ...(isParent && workspace?.permissions?.includes('exam.manage') ? [{ to: '/exams', icon: Library, label: 'Kho đề', match: starts('/exams', '/questions') }] : []),
-    { to: '/ai', icon: Sparkles, label: 'Trợ lý' },
-    { to: '/chat', icon: MessageCircle, label: 'Tin nhắn' },
+    { to: '/ai', icon: Sparkles, label: 'Hướng dẫn', title: t('nav.ai') },
+    { to: '/chat', icon: MessageCircle, label: 'Cộng đồng' },
   ];
   const visibleTeacherItems = teacherItems.filter((item) => item.to === '/more' || screenEnabled(screenKeyForPath(item.to)));
   const visibleStudentItems = studentItems.filter((item) => screenEnabled(screenKeyForPath(item.to)));

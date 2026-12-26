@@ -21,6 +21,7 @@ import GradeSubmissionV2 from './pages/GradeSubmissionV2.jsx';
 import Reports from './pages/Reports.jsx';
 import Notifications from './pages/Notifications.jsx';
 import UserGuideAssistant from './pages/UserGuideAssistant.jsx';
+import { SelfGradePage } from './pages/SelfGrade.jsx';
 import Chat from './pages/Chat.jsx';
 import Org from './pages/Org.jsx';
 import Workspaces from './pages/Workspaces.jsx';
@@ -135,6 +136,7 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/subscription" element={<Subscription />} />
           <Route path="/ai" element={<UserGuideAssistant />} />
+          <Route path="/self-grade" element={<SelfGradePage />} />
           <Route path="/chat" element={<Chat />} />
         </Route>
         <Route path="*" element={<Navigate to="/s" replace />} />
@@ -152,6 +154,7 @@ export default function App() {
       <Route path="/register" element={<Navigate to={home} replace />} />
       <Route element={<AppLayout />}>
         <Route path="/self-study" element={<SelfStudy />} />
+        <Route path="/self-grade" element={<SelfGradePage />} />
         <Route path="/knowledge-summary" element={<KnowledgeSummary />} />
         <Route path="/cartoons" element={<CartoonLessons />} />
         <Route path="/cartoons/:id" element={<CartoonPlayer />} />

@@ -1,8 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  AlarmClock, Building2, CalendarCheck, ChevronRight, ClipboardCheck, ClipboardList, FilePlus2, GraduationCap,
-  Library, PenLine, Send, UserCheck, Users,
+  AlarmClock, Building2, CalendarCheck, Camera, ChevronRight, ClipboardCheck, ClipboardList, FilePlus2, GraduationCap,
+  Library, MessageCircle, PenLine, Send, UserCheck, Users,
 } from 'lucide-react';
 import { useAuth } from '../auth.jsx';
 import { ClassChip, Empty, ErrorBox, fmtDateTime, Spinner, StatCard, useApi } from '../ui.jsx';
@@ -23,6 +23,8 @@ export default function Dashboard() {
     can('exam.manage') && screenEnabled('exam_bank') && { icon: Library, label: 'Kho đề thi', to: '/exams', tone: 'sky' },
     can('grade.update') && screenEnabled('grading') && { icon: PenLine, label: t('dashboard.grade'), to: '/grading', tone: 'orange' },
     can('attendance.manage') && screenEnabled('classes') && { icon: UserCheck, label: t('dashboard.attendance'), to: '/classes?pick=attendance', tone: 'green' },
+    screenEnabled('ai_self_grade') && { icon: Camera, label: 'AI chấm bài', to: '/self-grade', tone: 'pink' },
+    screenEnabled('chat') && { icon: MessageCircle, label: 'Cộng đồng', to: '/chat', tone: 'sky' },
   ].filter(Boolean);
 
   return (

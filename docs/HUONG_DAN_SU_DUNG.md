@@ -18,17 +18,17 @@ Mục Học liệu lưu tài liệu giảng dạy. Ngân hàng câu hỏi cho ph
 
 Vào Bài tập, tạo bài, chọn lớp, hạn nộp và nội dung. Sau khi giao bài, mở chi tiết bài tập để theo dõi bài nộp. Mục Chấm bài hiển thị các bài cần xử lý; giáo viên có thể nhập điểm, nhận xét hoặc dùng gợi ý AI rồi xác nhận. Sổ điểm và Báo cáo tổng hợp kết quả đã được lưu.
 
-## Lịch, thông báo và tin nhắn
+## Lịch, thông báo và cộng đồng
 
-Lịch hiển thị hạn bài và sự kiện. Chuông Thông báo chứa các cập nhật của hệ thống. Trang Tin nhắn có phòng theo lớp hoặc trường; chọn phòng, chờ trạng thái “Đã kết nối”, nhập nội dung và gửi. Khi mạng gián đoạn, trang tự kết nối lại. Tin nhắn không gửi được khi đang mất kết nối.
+Lịch hiển thị hạn bài và sự kiện. Chuông Thông báo chứa các cập nhật của hệ thống. Trang Cộng đồng mở mặc định danh sách nhóm cộng đồng; tab Hội thoại có phòng theo lớp, trường và tin nhắn riêng. Chọn phòng, chờ trạng thái “Đã kết nối”, nhập nội dung và gửi. Khi mạng gián đoạn, trang tự kết nối lại.
 
 ## Học sinh và phụ huynh
 
 Học sinh dùng trang của mình để xem bài được giao, mở chi tiết, nộp bài và xem kết quả khi giáo viên công bố. Phụ huynh chỉ xem dữ liệu của học sinh đã được liên kết, gồm bài tập, tiến độ và kết quả theo quyền được cấp.
 
-## Trợ lý hướng dẫn và an toàn
+## Hướng dẫn & Tra cứu, AI chấm bài và an toàn
 
-Trang Hướng dẫn sử dụng chỉ giải đáp cách dùng website dựa trên tài liệu đã công bố. Trợ lý không thay người dùng tạo hoặc sửa dữ liệu, không cung cấp điểm hay thông tin cá nhân, và sẽ đề nghị liên hệ hỗ trợ nếu tài liệu chưa có câu trả lời. Không nhập mật khẩu, khóa API hoặc dữ liệu nhạy cảm vào câu hỏi.
+Trang Hướng dẫn & Tra cứu giải đáp cách dùng website và tra cứu tài liệu đã công bố. Mục AI chấm bài trong Thao tác nhanh nhận ảnh bài làm, đưa ra điểm và nhận xét để tham khảo; điểm chính thức vẫn do giáo viên xác nhận. Không nhập mật khẩu, khóa API hoặc dữ liệu nhạy cảm vào câu hỏi.
 
 ## Quản trị hệ thống
 

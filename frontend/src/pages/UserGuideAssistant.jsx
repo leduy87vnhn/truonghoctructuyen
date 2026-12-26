@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { BookOpen, Camera, ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { ExternalLink, FileText, Send, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { api, download } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
-import { useAuth } from '../auth.jsx';
-import SelfGrade from './SelfGrade.jsx';
 import IntroVideoButton from '../components/IntroVideo.jsx';
 
 const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
@@ -89,18 +87,12 @@ function GuideChat() {
   </div>;
 }
 
-/** Trang "Trợ lý": chấm bài tự do (chụp ảnh bài làm) và hướng dẫn sử dụng / tra cứu tài liệu. */
+/** Hướng dẫn sử dụng và tra cứu tài liệu đã được công bố. */
 export default function AssistantPage() {
-  const { isStudent, isParent } = useAuth();
-  const [tab, setTab] = useState('grade');
   return (
     <div className="stack">
-      <PageHead title={<span className="row"><Sparkles /> Trợ lý</span>} sub={isStudent || isParent ? 'Chụp bài làm để AI chấm thử và chỉ ra lỗi sai, hoặc hỏi cách sử dụng website.' : 'Chấm thử bài làm bằng ảnh, hỏi cách sử dụng website hoặc tra cứu tài liệu đã được quản trị viên công bố.'} />
-      <div className="tabs" style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}>
-        <button className={`tab ${tab === 'grade' ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setTab('grade')}><Camera size={16} /> Chấm bài tự do</button>
-        <button className={`tab ${tab === 'guide' ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setTab('guide')}><BookOpen size={16} /> Hướng dẫn &amp; tra cứu</button>
-      </div>
-      {tab === 'grade' ? <SelfGrade /> : <GuideChat />}
+      <PageHead title={<span className="row"><Sparkles /> Hướng dẫn &amp; Tra cứu</span>} sub="Hỏi cách sử dụng website, tra cứu tài liệu giáo dục và xem nguồn tham khảo trong câu trả lời." />
+      <GuideChat />
     </div>
   );
 }

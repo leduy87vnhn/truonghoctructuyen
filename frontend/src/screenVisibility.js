@@ -2,6 +2,7 @@ export const SCREEN_PATHS = [
   ['/knowledge-summary', 'knowledge_summary'],
   ['/cartoons', 'cartoon_lessons'], ['/admin/cartoons', 'admin_cartoons'],
   ['/self-study', 'self_study'],
+  ['/self-grade', 'ai_self_grade'],
   ['/admin/users', 'admin_users'], ['/admin/system', 'admin_system'], ['/admin/exams', 'admin_exams'], ['/admin/exam-errors', 'admin_exam_errors'],
   ['/s/assignments', 'student_assignments'], ['/s/classes', 'student_classes'], ['/s/grades', 'student_grades'], ['/s', 'student_home'],
   ['/exams/ai', 'ai_exam'], ['/exams', 'exam_bank'], ['/questions', 'question_bank'],

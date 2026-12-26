@@ -6,7 +6,7 @@ export default {
     retry: 'Retry', save: 'Save', saved: 'Saved', subject: 'Subject', viewAll: 'View all',
   },
   nav: {
-    account: 'Account', ai: 'AI Assistant', aiExam: 'AI exam generator', assigned: 'Assigned work', classList: 'Class list',
+    account: 'Account', ai: 'Guides & Reference', aiExam: 'AI exam generator', assigned: 'Assigned work', classList: 'Class list',
     classes: 'Classes', dashboard: 'Overview', examBank: 'Exam bank', exercises: 'Assignments & Tests', exercisesShort: 'Work',
     grading: 'Grading', home: 'Home', interaction: 'Interaction', more: 'More', notifications: 'Notifications',
     org: 'Organization', questionBank: 'Question bank', reports: 'Assessment & Reports', settings: 'Settings',
