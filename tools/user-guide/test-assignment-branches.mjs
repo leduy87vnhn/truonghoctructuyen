@@ -43,6 +43,28 @@ if (!(await ctx()).length) {
   } }));
 }
 if (!(await ctx()).length) throw new Error('Could not create test subject class');
+if (process.argv.includes('--prepare-delete-check')) {
+  const assignmentId = '5c0ba68e-8e6c-4119-bb5c-f80b275b19e9';
+  const eligibleUrl = `${apiOrigin}/v1/assignments/${assignmentId}/eligible-recipients`;
+  let eligible = await json(await client.get(eligibleUrl, { headers: authHeaders }));
+  if (!eligible.length) {
+    const subjectClass = (await ctx())[0];
+    await json(await client.post(`${apiOrigin}/classes/${subjectClass.physical_class_id}/students`, {
+      headers: authHeaders, data: { fullName: 'Học sinh kiểm thử Codex', studentCode: 'CODEX-001' },
+    }));
+    eligible = await json(await client.get(eligibleUrl, { headers: authHeaders }));
+  }
+  const detail = await json(await client.get(`${apiOrigin}/v1/assignments/${assignmentId}`, { headers: authHeaders }));
+  if (detail.status === 'DRAFT') {
+    await json(await client.post(`${apiOrigin}/v1/assignments/${assignmentId}/publish`, {
+      headers: authHeaders,
+      data: { versionId: detail.versions[0].id, recipientEnrollmentIds: eligible.map((x) => x.enrollment_id), latePolicy: 'BLOCK' },
+    }));
+  }
+  console.log('Dedicated test assignment published with recipients:', eligible.length);
+  await client.dispose();
+  process.exit(0);
+}
 
 const browser = await chromium.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'vi-VN', ignoreHTTPSErrors: true });
@@ -53,6 +75,35 @@ await context.addInitScript(({ token, ws }) => {
 const page = await context.newPage();
 const results = [];
 const screenshot = (name) => page.screenshot({ path: path.join(output, 'screenshots', name), fullPage: true });
+const resumeUpload = process.argv.find((arg) => arg.startsWith('--resume-upload='))?.split('=')[1];
+const resumeManual = process.argv.find((arg) => arg.startsWith('--resume-manual='))?.split('=')[1];
+if (resumeManual) {
+  try {
+    await page.goto(`${origin}/assignments/${resumeManual}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Thêm câu' }).click();
+    await page.locator('.card-flat').first().locator('textarea').fill('Tính 7 + 5.');
+    await page.locator('.card-flat').first().locator('input').nth(1).fill('12');
+    await page.getByRole('button', { name: 'Lưu phiên bản mới' }).click();
+    await page.getByText('Phiên bản 2', { exact: false }).first().waitFor();
+    await screenshot('manual-02-result.png');
+    const detail = await json(await client.get(`${apiOrigin}/v1/assignments/${resumeManual}`, { headers: authHeaders }));
+    if (detail.questions?.[0]?.content?.text !== 'Tính 7 + 5.') throw new Error('Manual question was not saved');
+    await writeFile(path.join(output, 'manual-result.json'), JSON.stringify({ mode: 'manual', url: page.url(), questionCount: 1, status: 'passed' }, null, 2));
+  } finally { await browser.close(); await client.dispose(); }
+  process.exit(0);
+}
+if (resumeUpload) {
+  try {
+    const detail = await json(await client.get(`${apiOrigin}/v1/assignments/${resumeUpload}`, { headers: authHeaders }));
+    if (!detail.questions?.length) throw new Error('Uploaded assignment has no questions');
+    await page.goto(`${origin}/assignments/${resumeUpload}`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('Bản nháp', { exact: true }).first().waitFor({ timeout: 30000 });
+    await screenshot('upload-02-result.png');
+    results.push({ mode: 'upload', url: page.url(), questionCount: detail.questions.length, status: 'passed' });
+    await writeFile(path.join(output, 'upload-result.json'), JSON.stringify(results, null, 2));
+  } finally { await browser.close(); await client.dispose(); }
+  process.exit(0);
+}
 const test = async (mode, label, fill) => {
   await page.goto(`${origin}/assignments`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: mode === 'upload' ? 'Tải Bài Giao' : 'Tạo Bài Giao', exact: true }).first().click();
@@ -62,9 +113,16 @@ const test = async (mode, label, fill) => {
   await screenshot(`${label}-01-form.png`);
   await page.getByRole('button', { name: 'Tạo bản nháp' }).click();
   await page.waitForURL(/\/assignments\/[0-9a-f-]{36}$/, { timeout: 180000 });
+  if (await page.getByText('HTTP_502', { exact: true }).isVisible().catch(() => false)) {
+    await page.getByRole('button', { name: 'Thử lại' }).click();
+  }
   await page.getByText('Bản nháp', { exact: true }).first().waitFor();
+  const id = page.url().split('/').pop();
+  const detail = await json(await client.get(`${apiOrigin}/v1/assignments/${id}`, { headers: authHeaders }));
+  if (mode !== 'manual' && !detail.questions?.length) throw new Error(`${mode} saved no questions`);
+  if (mode === 'ai' && detail.content_origin !== 'AI') throw new Error('AI assignment is not marked as AI');
   await screenshot(`${label}-02-result.png`);
-  results.push({ mode, url: page.url(), status: 'passed' });
+  results.push({ mode, url: page.url(), questionCount: detail.questions.length, status: 'passed' });
 };
 try {
   await test('manual', 'manual', async () => {});

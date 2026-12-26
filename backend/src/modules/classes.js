@@ -9,7 +9,7 @@ import { audit, randomCode, round2 } from '../lib/util.js';
 import { uploadSheet } from '../lib/uploads.js';
 import { ExcelJS, guardianTemplateBuffer, parseGuardianSheet, parseStudentSheet, studentTemplateBuffer } from '../lib/sheets.js';
 import { enrollmentAverages, ensureClassContext, notifyLearners, syncClassChat } from '../lib/learning.js';
-import { registerStudentName } from '../lib/studentNames.js';
+import { findStudentByNameInClass, registerStudentName } from '../lib/studentNames.js';
 import { accountForLink, checkLookupRate, findParentAccount, linkGuardianToStudent, upsertGuardianPerson } from '../lib/guardians.js';
 import { normalizePhone } from '../lib/identity.js';
 import { createNotification } from '../lib/notifyChannels.js';

@@ -45,9 +45,9 @@ export default function Assignments() {
       }
       if (form.mode !== 'manual' && !questions.length) throw new Error('AI chưa tạo được câu hỏi. Vui lòng thử lại.');
       const items = questions.map((q) => ({
-        text: [typeof q.content === 'string' ? q.content : q.content?.text || '', ...(q.options || []).map((option) => `${option.id || option.key}. ${option.text}`)].filter(Boolean).join('\n'),
+        text: [typeof q.content === 'string' ? q.content : q.content?.text || '', ...(q.options || []).map((option, index) => `${option.id || option.key || String.fromCharCode(65 + index)}. ${option.text}`)].filter(Boolean).join('\n'),
         maxPoints: Number(q.points) || 1,
-        answer: q.correct_answer == null ? '' : typeof q.correct_answer === 'string' ? q.correct_answer : JSON.stringify(q.correct_answer),
+        answer: q.correct_answer == null ? '' : Array.isArray(q.correct_answer) ? q.correct_answer.join(' hoặc ') : typeof q.correct_answer === 'boolean' ? (q.correct_answer ? 'Đúng' : 'Sai') : typeof q.correct_answer === 'string' ? q.correct_answer : JSON.stringify(q.correct_answer),
         rubric: q.rubric || q.explanation || '',
       })).filter((q) => q.text);
       const x = await api.post('/v1/assignments', { subjectClassId: form.subjectClassId, termId: form.termId, title: title || form.topic?.slice(0, 150) || 'Bài giao mới', contentOrigin: form.mode === 'ai' ? 'AI' : 'USER', questions: items });
@@ -56,7 +56,7 @@ export default function Assignments() {
   };
   const openCreate = (mode = 'manual') => setForm({ subjectClassId: context.data?.[0]?.subject_class_id || '', termId: context.data?.[0]?.terms?.[0]?.id || '', title: '', mode, files: [], gradeLevel: 8, topic: '', questionType: 'short_answer', count: 5 });
   return <div className="stack">
-    <button className="btn btn-soft" style={{alignSelf:'flex-start'}} onClick={() => nav('/self-study')}><BookOpenCheck size={16} /> Tự Ôn Tập</button>
+    <button className="btn btn-soft" title="Làm đề ôn tập theo lớp và môn học" style={{alignSelf:'flex-start'}} onClick={() => nav('/self-study')}><BookOpenCheck size={16} /> Tự Ôn Tập</button>
     <PageHead title="Giao bài" sub="Tạo bài tập hoặc bài kiểm tra và theo dõi kết quả của lớp." actions={<div className="row-wrap"><button title="Tạo bài giao thủ công hoặc bằng AI" className="btn btn-primary" onClick={() => openCreate()}><Plus size={16} /> Tạo Bài Giao</button><button title="Đọc bài giao từ DOCX, PDF hoặc ảnh" className="btn btn-soft" onClick={() => openCreate('upload')}><FileUp size={16} /> Tải Bài Giao</button><button title="Tìm và chọn đề đã có" className="btn btn-soft" onClick={() => nav('/exams')}><Library size={16} /> Thư Viện Đề</button></div>} />
     <div className="tabs" style={{ alignSelf: 'flex-start' }}>{[['', 'Tất cả'], ['DRAFT', 'Bản nháp'], ['PUBLISHED', 'Đã công bố'], ['CLOSED', 'Đã đóng']].map(([value, label]) => <button key={value} className={`tab ${status === value ? 'active' : ''}`} onClick={() => setStatus(value)}>{label}</button>)}</div>
     {data.loading ? <Spinner /> : data.error ? <ErrorBox error={data.error} onRetry={data.reload} /> : !data.data?.length ? <Empty icon={Send} title="Chưa có bài giao" /> : <div className="card list">{data.data.map((a) => <AssignmentRow key={a.id} a={a} />)}</div>}
