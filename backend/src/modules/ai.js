@@ -13,6 +13,7 @@ import { config } from '../config.js';
 import { withAiQuota } from '../lib/subscriptionPolicy.js';
 import { normalizeGrade, resolveSubject } from '../lib/subjects.js';
 import { logExamGenError, saveMatrixUpload } from './examGenErrors.js';
+import { readableAssignmentQuestion } from '../lib/assignmentMath.js';
 
 const router = Router();
 const localeOf = (req) => (req.headers['accept-language']?.startsWith('en') ? 'en' : 'vi');
@@ -314,6 +315,7 @@ async function importExamHandler(req, res, { completeAnswers = false } = {}) {
       }
     }
   }
+  if (completeAnswers) result.questions = result.questions.map(readableAssignmentQuestion);
   res.json(result);
 }
 
@@ -332,6 +334,7 @@ const genSchema = z.object({
     return total >= 1 && total <= 20;
   }, { message: 'Total question count must be between 1 and 20' }),
   notes: z.string().max(2000).nullish(),
+  plainText: z.boolean().default(false),
 });
 
 // Sinh câu hỏi nháp — giáo viên xem, sửa rồi mới lưu vào ngân hàng
@@ -343,7 +346,7 @@ router.post('/generate-questions', requirePerm('ai.use'), async (req, res) => {
   const questions = await withAiQuota({ query }, { accountId: req.user.id, capability: 'QUESTION_GENERATION' },
     (route) => generateQuestions({ ...d, locale: localeOf(req), route }));
   res.json({
-    questions: questions.map((q) => ({ ...q, subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic })),
+    questions: questions.map((q) => ({ ...(d.plainText ? readableAssignmentQuestion(q) : q), subject: d.subject, gradeLevel: d.gradeLevel, topic: d.topic })),
     requested: Object.values(d.difficultyCounts).reduce((sum, count) => sum + count, 0),
   });
 });

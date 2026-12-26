@@ -40,6 +40,7 @@ export default function Assignments() {
         const result = await api.post('/ai/generate-questions', {
           subject: selected?.subject_name, gradeLevel: String(form.gradeLevel), topic: form.topic,
           type: form.questionType, difficultyCounts: { recognition: Number(form.count), comprehension: 0, application_low: 0, application_high: 0 },
+          plainText: true,
         });
         questions = Array.isArray(result) ? result : result.questions || [];
       }
