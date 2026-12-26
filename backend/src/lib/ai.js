@@ -98,19 +98,32 @@ async function chatJson(messages, { temperature = 0.2, category = 'CHAT', route 
   }
 }
 
-/** Phân tích phổ điểm lớp luôn bằng Local AI; dữ liệu đầu vào đã là thống kê, không gửi bài làm gốc. */
+// Lỗi cho biết Local AI đang tắt/không tới được (máy GPU đang dùng việc khác): được phép chuyển sang OpenAI.
+const LOCAL_DOWN = new Set(['AI_LOCAL_UNREACHABLE', 'AI_TIMEOUT', 'AI_DISABLED']);
+
+/** Ưu tiên Local AI; nếu Local AI tắt hoặc không kết nối được thì tự chuyển sang OpenAI (khi có cấu hình). */
+async function chatJsonLocalFirst(messages, opts) {
+  try {
+    return await chatJson(messages, { ...opts, route: { provider: 'LOCAL', model: config.localAi.model } });
+  } catch (err) {
+    if (!LOCAL_DOWN.has(err?.code) || !config.openai.apiKey) throw err;
+    console.warn(`[AI] ${opts.category}: Local AI unavailable (${err.code}), falling back to OpenAI`);
+    return chatJson(messages, { ...opts, route: { provider: 'OPENAI' } });
+  }
+}
+
+/** Phân tích phổ điểm lớp: ưu tiên Local AI, Local tắt thì dùng OpenAI. Dữ liệu đầu vào đã là thống kê, không gửi bài làm gốc. */
 export async function analyzeClassPerformance({ assignment, statistics }) {
-  const route = { provider: 'LOCAL', model: config.localAi.model };
   const system = `Bạn là chuyên gia phân tích đánh giá giáo dục. Hãy phân tích dữ liệu điểm của một lớp bằng tiếng Việt, khách quan và có tính hành động.
 Không bịa thêm dữ liệu, không chẩn đoán tâm lý, không gắn nhãn tiêu cực cho học sinh. Chỉ nêu tên học sinh có trong dữ liệu điển hình.
 Nhận xét chung cần chỉ ra mức độ phân hóa, phần kiến thức/câu hỏi mạnh và yếu, cùng 3-5 đề xuất dạy học tiếp theo.
 Nhận xét học sinh điển hình phải ngắn gọn, mang tính hỗ trợ, nêu căn cứ từ điểm tổng và điểm từng câu.
 ${FEEDBACK_MATH}
 Trả JSON đúng dạng: {"classSummary":"...","strengths":["..."],"weaknesses":["..."],"recommendations":["..."],"typicalStudents":[{"studentId":"...","studentName":"...","category":"Nổi bật|Cần hỗ trợ|Điển hình gần trung bình","comment":"..."}]}`;
-  const data = await chatJson([
+  const data = await chatJsonLocalFirst([
     { role: 'system', content: system },
     { role: 'user', content: JSON.stringify({ assignment, statistics }) },
-  ], { temperature: 0.2, category: 'CLASS_SCORE_ANALYSIS', route });
+  ], { temperature: 0.2, category: 'CLASS_SCORE_ANALYSIS' });
   const list = (x, max = 6) => (Array.isArray(x) ? x.map((v) => tidyMath(String(v || '').trim())).filter(Boolean).slice(0, max) : []);
   const known = new Map((statistics.typicalCandidates || []).map((x) => [String(x.studentId), x.studentName]));
   return {
