@@ -39,6 +39,8 @@ export default function UnifiedExamCreator() {
 
   const totalQuestions = rows.reduce((n, r) => n + (Number(r.count) || 0), 0);
   const totalPoints = rows.reduce((n, r) => n + (Number(r.totalPoints) || 0), 0);
+  const draftTotalPoints = (drafts || []).reduce((sum, question) => sum + (Number(question.points) || 0), 0);
+  const invalidDraftPoints = (drafts || []).findIndex((question) => !Number.isFinite(Number(question.points)) || Number(question.points) <= 0 || Number(question.points) > 100);
   const updateRow = (index, patch) => setRows(rows.map((r, i) => i === index ? { ...r, ...patch } : r));
   const canLeaveInfo = Boolean(info.subject && info.gradeLevel);
   const canLeaveContent = topic.trim().length >= 2;
@@ -112,6 +114,7 @@ export default function UnifiedExamCreator() {
         await api.put(`/exams/${exam.id}/questions`, { items: manualItems.map((i) => ({ questionId: i.questionId, questionVersionId: i.questionVersionId || null, points: Number(i.points) || 0 })) });
       } else {
         if (editing) return toast.error(`Hãy bấm "Xong" để lưu câu ${editing.index + 1} đang sửa.`);
+        if (invalidDraftPoints >= 0) return toast.error(`Câu ${invalidDraftPoints + 1} cần có điểm lớn hơn 0 và không quá 100.`);
         const forms = (drafts || []).map(fromApi);
         const invalid = forms.findIndex((q) => validateQuestion(q));
         if (invalid >= 0) {
@@ -169,7 +172,8 @@ export default function UnifiedExamCreator() {
     {step === 3 && mode === 'MANUAL' && <div className="card stack"><h2>Bước 3: Chọn hoặc tạo câu hỏi</h2><BankPicker items={manualItems} onAdd={(q) => setManualItems([...manualItems, { questionId: q.id, questionVersionId: q.version_id || q.version?.id || null, points: Number(q.default_points || q.points || 1), q }])} />{manualItems.length > 0 && <Badge tone="green">Đã chọn {manualItems.length} câu</Badge>}</div>}
 
     {step === 4 && <div className="stack">
-      <div className="card row-wrap between"><div><h2>Bước 4: Kiểm tra đề</h2><div className="small muted">Kiểm tra câu hỏi trước khi chuyển sang cấu hình và xuất bản.</div></div><Badge tone="primary">{drafts?.length || manualItems.length} câu</Badge></div>
+      <div className="card row-wrap between"><div><h2>Bước 4: Kiểm tra đề</h2><div className="small muted">Kiểm tra câu hỏi và chỉnh điểm từng câu trước khi chuyển sang cấu hình và xuất bản. Đề tải lên không ghi điểm sẽ tạm tính 1 điểm/câu.</div></div><div className="row-wrap"><Badge tone="primary">{drafts?.length || manualItems.length} câu</Badge>{drafts && <Badge tone={draftTotalPoints > 10 ? 'orange' : 'green'}>{Number(draftTotalPoints.toFixed(2))} điểm</Badge>}</div></div>
+      {drafts && draftTotalPoints > 10 && <div className="form-error">Tổng điểm đang lớn hơn 10. Hãy kiểm tra và chỉnh lại điểm từng câu nếu đề dùng thang điểm 10.</div>}
       {(drafts || []).some((q) => q.answer_by_ai) && <div className="card-flat small">Đề tải lên không ghi đáp án ở một số câu. AI đã tự giải các câu này (gắn nhãn <b>Đáp án do AI xác định</b>). Thầy cô vui lòng kiểm tra lại và bấm <b>Sửa</b> nếu cần.</div>}
       {(drafts || []).map((q, index) => {
         const reason = validateQuestion(fromApi(q));
@@ -178,7 +182,7 @@ export default function UnifiedExamCreator() {
           {isEditing
             ? <><b>Sửa câu {index + 1}</b><QuestionEditor compact value={editing.form} onChange={(form) => setEditing({ index, form })} />
               {validateQuestion(editing.form) && <div className="form-error">Câu này {INVALID_REASON[validateQuestion(editing.form)]}.</div>}</>
-            : <QuestionView q={q} index={index + 1} points={q.points} />}
+            : <><QuestionView q={q} index={index + 1} points={q.points} /><Field label={`Điểm câu ${index + 1}`} hint="Có thể sửa điểm AI tạm tính trước khi lưu đề."><input className="input" type="number" min="0.25" max="100" step="0.25" value={q.points ?? 1} onChange={(event) => setDrafts(drafts.map((draft, i) => i === index ? { ...draft, points: event.target.value } : draft))} /></Field></>}
           {!isEditing && reason && <div className="form-error">Câu {index + 1} {INVALID_REASON[reason]}. Bấm "Sửa" để bổ sung.</div>}
           {!isEditing && q.answer_by_ai && !reason && <div><Badge tone="orange">Đáp án do AI xác định — cần kiểm tra</Badge></div>}
           <div className="row-wrap">
@@ -199,7 +203,7 @@ export default function UnifiedExamCreator() {
       {step === 2 && <button className="btn btn-primary" disabled={!canLeaveContent} onClick={() => setStep(3)}>Tiếp tục <ChevronRight size={17} /></button>}
       {step === 3 && mode === 'AI' && <button className="btn btn-gradient" disabled={busy || totalQuestions < 1 || totalQuestions > 40} onClick={generate}><Sparkles size={17} /> Tạo đề bằng AI</button>}
       {step === 3 && mode === 'MANUAL' && <button className="btn btn-primary" disabled={!manualItems.length} onClick={finish}><Save size={17} /> Cấu hình & xuất bản</button>}
-      {step === 4 && <AsyncButton className="btn btn-primary" onClick={finish} disabled={!drafts?.length}><Save size={17} /> Cấu hình & xuất bản</AsyncButton>}
+      {step === 4 && <AsyncButton className="btn btn-primary" onClick={finish} disabled={!drafts?.length || invalidDraftPoints >= 0}><Save size={17} /> Cấu hình & xuất bản</AsyncButton>}
     </div>
   </div>;
 }
