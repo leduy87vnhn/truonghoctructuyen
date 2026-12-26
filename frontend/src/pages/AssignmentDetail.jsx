@@ -49,7 +49,7 @@ function DraftEditor({ assignment }) {
   return <>
     <div className="card stack">
       <Field label="Hướng dẫn"><textarea className="textarea" value={instructions} onChange={(e) => setInstructions(e.target.value)} /></Field>
-      <div className="row between"><b>Câu hỏi</b><button className="btn btn-sm" onClick={() => setQuestions((v) => [...v, { text: '', maxPoints: 1, answer: '', rubric: '' }])}><Plus size={15} /> Thêm câu</button></div>
+      <div className="row between"><b>Câu hỏi</b><button className="btn btn-sm" title="Thêm câu hỏi thủ công vào bản nháp" onClick={() => setQuestions((v) => [...v, { text: '', maxPoints: 1, answer: '', rubric: '' }])}><Plus size={15} /> Thêm câu</button></div>
       {questions.length === 0 ? <Empty title="Chưa có câu hỏi" /> : questions.map((q, i) => (
         <div className="card-flat stack-sm" key={q.stableKey || i}>
           <Field label={`Câu ${i + 1}`} required><textarea className="textarea" value={q.text} onChange={(e) => setQ(i, 'text', e.target.value)} /></Field>
@@ -60,12 +60,12 @@ function DraftEditor({ assignment }) {
           <Field label="Hướng dẫn chấm (riêng tư, dùng cho AI)"><input className="input" value={q.rubric} onChange={(e) => setQ(i, 'rubric', e.target.value)} /></Field>
         </div>
       ))}
-      <AsyncButton className="btn btn-primary" onClick={save}><Save size={16} /> Lưu phiên bản mới</AsyncButton>
+      <AsyncButton className="btn btn-primary" title="Lưu câu hỏi và đáp án thành phiên bản mới" onClick={save}><Save size={16} /> Lưu phiên bản mới</AsyncButton>
     </div>
     <div className="card stack-sm">
       <b>Công bố cho {(eligible.data || []).length} học sinh</b>
       <Field label="Hạn nộp"><input className="input" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-      <AsyncButton className="btn btn-primary" onClick={publish} disabled={!eligible.data?.length || !questions.length}><Send size={16} /> Xác nhận và công bố</AsyncButton>
+      <AsyncButton className="btn btn-primary" title="Giao phiên bản hiện tại cho học sinh trong lớp" onClick={publish} disabled={!eligible.data?.length || !questions.length}><Send size={16} /> Xác nhận và công bố</AsyncButton>
     </div>
   </>;
 }
@@ -105,8 +105,8 @@ function TeacherUploadModal({ row, onClose, onDone }) {
             </div>
           )}
           <div className="modal-foot">
-            <button className="btn" onClick={onClose}>Huỷ</button>
-            <AsyncButton className="btn btn-primary" onClick={upload} disabled={!files.length}><Upload size={16} /> Nạp {files.length || ''} ảnh</AsyncButton>
+            <button className="btn" title="Đóng biểu mẫu nạp ảnh" onClick={onClose}>Huỷ</button>
+            <AsyncButton className="btn btn-primary" title="Nạp ảnh bài làm của học sinh" onClick={upload} disabled={!files.length}><Upload size={16} /> Nạp {files.length || ''} ảnh</AsyncButton>
           </div>
         </div>
       )}
@@ -133,7 +133,7 @@ function ScoreAnalytics({ assignmentId, revision }) {
   const d=report.data,s=d.statistics,a=d.analysis?.ai_analysis;
   return <div className="stack">
     <div className="card stack-sm">
-      <div className="row between"><div><h3 className="row"><BarChart3 size={19}/> Phổ điểm toàn bài</h3><div className="xs muted">Đã chấm {s.graded}/{s.assigned} học sinh · điểm quy đổi thang 10</div></div><AsyncButton className="btn btn-soft btn-sm" onClick={()=>analyze(false)} disabled={!s.graded||!d.localAiEnabled||running}><RefreshCw size={15}/> {a?'Phân tích lại':'Phân tích'}</AsyncButton></div>
+      <div className="row between"><div><h3 className="row"><BarChart3 size={19}/> Phổ điểm toàn bài</h3><div className="xs muted">Đã chấm {s.graded}/{s.assigned} học sinh · điểm quy đổi thang 10</div></div><AsyncButton className="btn btn-soft btn-sm" title="Dùng AI Local để phân tích kết quả đã chấm" onClick={()=>analyze(false)} disabled={!s.graded||!d.localAiEnabled||running}><RefreshCw size={15}/> {a?'Phân tích lại':'Phân tích'}</AsyncButton></div>
       {s.graded?<><DistributionBars items={s.total.distribution} total={s.graded}/><div className="row-wrap small"><span>Trung bình: <b>{s.total.average}</b></span><span>Thấp nhất: <b>{s.total.min}</b></span><span>Cao nhất: <b>{s.total.max}</b></span></div></>:<p className="muted">Chưa có bài đã chấm.</p>}
       {!d.localAiEnabled&&<p className="form-error">Local AI chưa được bật nên chưa thể tạo nhận xét.</p>}
       {running&&<p className="small muted row"><Spinner small/> Local AI đang phân tích kết quả của lớp…</p>}
@@ -233,15 +233,15 @@ export function AssignmentSubmissions({ assignmentId }) {
               <div className="xs muted">{status === 'CLOSED' ? 'Học sinh, phụ huynh không thể nộp bài nữa. Bạn vẫn chấm và nộp bài thay được.' : 'Chốt điểm để khóa nộp bài ngay, kể cả khi chưa đến hạn.'}</div>
             </div>
           </div>
-          <AsyncButton className={`btn ${status === 'CLOSED' ? 'btn-soft' : 'btn-primary'}`} onClick={toggleLock}>
+          <AsyncButton className={`btn ${status === 'CLOSED' ? 'btn-soft' : 'btn-primary'}`} title={status === 'CLOSED' ? 'Mở lại để tiếp tục nhận bài' : 'Ngừng nhận bài và chốt điểm'} onClick={toggleLock}>
             {status === 'CLOSED' ? <><LockOpen size={16} /> Mở chốt</> : <><Lock size={16} /> Chốt điểm</>}
           </AsyncButton>
         </div>
       )}
       <ScoreAnalytics assignmentId={assignmentId} revision={count('graded')} />
       <div className="row-wrap">
-        <AsyncButton className="btn btn-primary" onClick={gradeSelected} disabled={!selected.size}><CheckCheck size={16} /> Chấm điểm{selected.size ? ` (${selected.size})` : ''}</AsyncButton>
-        <AsyncButton className="btn btn-soft" onClick={aiAll} disabled={!count('submitted')}><Sparkles size={16} /> AI chấm tất cả ({count('submitted')})</AsyncButton>
+        <AsyncButton className="btn btn-primary" title="Ghi điểm cho những bài đã chọn" onClick={gradeSelected} disabled={!selected.size}><CheckCheck size={16} /> Chấm điểm{selected.size ? ` (${selected.size})` : ''}</AsyncButton>
+        <AsyncButton className="btn btn-soft" title="Gửi tất cả bài đang chờ sang AI để đề xuất điểm" onClick={aiAll} disabled={!count('submitted')}><Sparkles size={16} /> AI chấm tất cả ({count('submitted')})</AsyncButton>
         {processing > 0 && <span className="small muted row"><Spinner small /> AI đang chấm {processing} bài…</span>}
       </div>
       <p className="xs muted" style={{ marginTop: -6 }}>
@@ -249,7 +249,7 @@ export function AssignmentSubmissions({ assignmentId }) {
         Học sinh chưa nộp: bấm <b>Nạp bài</b> để chụp bài làm trên giấy.
       </p>
       <div className="tabs" style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}>
-        {[['todo', 'Cần chấm'], ['graded', 'Đã chấm'], ['missing', 'Chưa nộp'], ['all', 'Tất cả']].map(([k, l]) => <button key={k} className={`tab ${filter === k ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setFilter(k)}>{l}</button>)}
+        {[['todo', 'Cần chấm'], ['graded', 'Đã chấm'], ['missing', 'Chưa nộp'], ['all', 'Tất cả']].map(([k, l]) => <button key={k} title={`Lọc học sinh: ${l}`} className={`tab ${filter === k ? 'active' : ''}`} style={{ whiteSpace: 'nowrap' }} onClick={() => setFilter(k)}>{l}</button>)}
       </div>
       {!shown.length ? <Empty title="Không có bài nào" /> : (
         <div className="card list">
@@ -303,7 +303,7 @@ export function AssignmentSubmissions({ assignmentId }) {
         {reassignFor && <div className="stack">
           <p>Bài nộp của <b>{reassignFor.full_name}</b> sẽ được chuyển sang học sinh chính thức. Học sinh đích phải chưa nộp bài này.</p>
           <Field label="Học sinh trong danh sách lớp"><select className="select" value={targetStudentId} onChange={(e) => setTargetStudentId(e.target.value)}><option value="">— Chọn học sinh —</option>{rows.filter((x) => !x.is_guest).map((x) => <option key={x.student_id} value={x.student_id}>{x.full_name} · {x.student_code}</option>)}</select></Field>
-          <div className="modal-foot"><button className="btn" onClick={() => setReassignFor(null)}>Hủy</button><AsyncButton className="btn btn-primary" disabled={!targetStudentId} onClick={reassignGuest}>Xác nhận gán</AsyncButton></div>
+          <div className="modal-foot"><button className="btn" title="Đóng biểu mẫu gán học sinh" onClick={() => setReassignFor(null)}>Hủy</button><AsyncButton className="btn btn-primary" title="Gán bài dự thính vào học sinh đã chọn" disabled={!targetStudentId} onClick={reassignGuest}>Xác nhận gán</AsyncButton></div>
         </div>}
       </Modal>
       <Modal open={!!result} onClose={() => setResult(null)} title="Kết quả chấm điểm">
@@ -327,7 +327,7 @@ export function AssignmentSubmissions({ assignmentId }) {
                 {result.skipped.map((x) => <li key={x.id}><b>{x.name}</b>: {x.reason}</li>)}
               </ul>
             </>}
-            <div className="modal-foot"><button className="btn btn-primary" onClick={() => setResult(null)}>Đóng</button></div>
+            <div className="modal-foot"><button className="btn btn-primary" title="Đóng kết quả chấm điểm" onClick={() => setResult(null)}>Đóng</button></div>
           </div>
         )}
       </Modal>
@@ -356,7 +356,7 @@ export default function AssignmentDetail() {
     <div className="stack">
       <PageHead back title={a.title} sub={`Phiên bản ${current?.version || 1} · ${a.due_at ? `hạn ${fmtDateTime(a.due_at)}` : 'chưa đặt hạn'}`} actions={<div className="row-wrap"><Badge tone={a.status === 'PUBLISHED' ? 'green' : 'yellow'}>{a.status === 'PUBLISHED' ? 'Đã công bố' : a.status === 'DRAFT' ? 'Bản nháp' : a.status}</Badge>{a.can_delete && <button className="btn btn-ghost" title="Xóa bài giao cùng toàn bộ bài làm và kết quả" onClick={remove}>Xóa bài giao</button>}</div>} />
       {a.status === 'DRAFT' ? <DraftEditor assignment={assignment} /> : <>
-        <div className="tabs" style={{ alignSelf: 'flex-start' }}><button className={`tab ${tab === 'scores' ? 'active' : ''}`} onClick={() => setTab('scores')}>Phổ Điểm</button><button className={`tab ${tab === 'paper' ? 'active' : ''}`} onClick={() => setTab('paper')}>Đề Bài</button></div>
+        <div className="tabs" style={{ alignSelf: 'flex-start' }}><button className={`tab ${tab === 'scores' ? 'active' : ''}`} title="Xem phổ điểm và bài nộp của lớp" onClick={() => setTab('scores')}>Phổ Điểm</button><button className={`tab ${tab === 'paper' ? 'active' : ''}`} title="Xem câu hỏi và đáp án dành cho giáo viên" onClick={() => setTab('paper')}>Đề Bài</button></div>
         {tab === 'scores' ? <AssignmentSubmissions assignmentId={id} /> : <div className="card stack"><h2>{a.title}</h2>{current?.content?.instructions && <MathText as="p" text={current.content.instructions} />}{(a.questions || []).filter((q) => q.version_id === current?.id).map((q, i) => <div className="card-flat stack-sm" key={q.id}><b>Câu {i + 1} · {fmtScore(q.max_points)} điểm</b><MathText text={q.content?.text || ''} />{q.answer_key?.text && <div className="small"><b>Đáp án:</b> <MathText text={q.answer_key.text} /></div>}{q.rubric && <div className="small"><b>Hướng dẫn chấm:</b> <MathText text={typeof q.rubric === 'string' ? q.rubric : JSON.stringify(q.rubric)} /></div>}</div>)}</div>}
       </>}
     </div>

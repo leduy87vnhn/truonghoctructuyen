@@ -152,7 +152,7 @@ export function Modal({ open, onClose, title, children, size }) {
         <div className="sheet-handle" />
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="close">
+          <button className="btn btn-ghost btn-icon btn-sm" title="Đóng cửa sổ" onClick={onClose} aria-label="close">
             <X size={20} />
           </button>
         </div>
