@@ -5,7 +5,7 @@ import { api, download } from '../api.js';
 import { PageHead, Spinner, useErrorText, useToast } from '../ui.jsx';
 import IntroVideoButton from '../components/IntroVideo.jsx';
 
-const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách sử dụng phòng chat lớp học?'];
+const SUGGESTIONS = ['Làm thế nào để tạo lớp học?', 'Cách giao bài và xem bài nộp?', 'Làm sao mời học sinh vào lớp?', 'Cách tham gia Cộng đồng?'];
 
 function GuideChat() {
   const [sessionId, setSessionId] = useState(null);
