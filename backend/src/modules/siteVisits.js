@@ -41,6 +41,7 @@ function bucketOf(date = new Date()) {
 const visitSchema = z.object({
   path: z.string().trim().min(1).max(200).default('/'),
 });
+const videoViewSchema = z.object({ path: z.string().trim().min(1).max(200).default('/') });
 
 /**
  * Giải mã JWT nếu request có kèm token để xác định người dùng đã đăng nhập.
@@ -89,6 +90,18 @@ visitsRouter.post('/visit', async (req, res) => {
   res.status(204).end();
 });
 
+/** POST /api/site/video-view — một lần click mở video, không gộp và không tính vào site_visits. */
+visitsRouter.post('/video-view', async (req, res) => {
+  const d = videoViewSchema.safeParse(req.body || {});
+  if (!d.success) throw badRequest('VIDEO_VIEW_INVALID', 'Dữ liệu lượt xem video không hợp lệ');
+  if (isBot(req)) return res.status(204).end();
+  const visitorId = String(req.get('x-visitor-id') || req.body?.visitor_id || '').slice(0, 64) || null;
+  try {
+    await query('INSERT INTO video_views(visitor_id, member_id, path) VALUES($1,$2,$3)', [visitorId, memberFromRequest(req), d.data.path]);
+  } catch { /* thống kê không được làm hỏng trải nghiệm */ }
+  res.status(204).end();
+});
+
 /** Gộp các khung giờ trong cùng một ngày để mỗi thiết bị tối đa 1 lượt/ngày. */
 const DAILY_SQL = `
   SELECT count(DISTINCT visitor_id) FILTER (WHERE bucket >= date_trunc('day', now()))::int AS today,
@@ -114,7 +127,7 @@ export const visitStatsRouter = Router();
 
 visitStatsRouter.get('/stats/visits', async (req, res) => {
   const days = Math.min(Math.max(Number(req.query.days) || DEFAULT_DAYS, 1), VISITS_MAX_DAYS);
-  const [totals, series, topPaths] = await Promise.all([
+  const [totals, series, topPaths, videoViews] = await Promise.all([
     query(`${DAILY_SQL}`),
     query(
       `SELECT to_char(bucket AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS day,
@@ -135,6 +148,9 @@ visitStatsRouter.get('/stats/visits', async (req, res) => {
        GROUP BY path ORDER BY visits DESC LIMIT 10`,
       [days],
     ),
+    query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS today,
+                  count(*) FILTER (WHERE created_at >= now() - ($1::int * interval '1 day'))::int AS period
+           FROM video_views`, [days]),
   ]);
   const summary = totals.rows[0] || {};
   res.json({
@@ -180,5 +196,6 @@ visitStatsRouter.get('/stats/visits', async (req, res) => {
       return out;
     })(),
     topPaths: topPaths.rows.map((r) => ({ path: r.path, visitors: Number(r.visitors), visits: Number(r.visits), members: Number(r.members) })),
+    videoViews: { total: Number(videoViews.rows[0]?.total || 0), today: Number(videoViews.rows[0]?.today || 0), period: Number(videoViews.rows[0]?.period || 0) },
   });
 });

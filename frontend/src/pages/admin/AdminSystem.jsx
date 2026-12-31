@@ -909,6 +909,17 @@ function VisitsPanel() {
           <StatCard icon={Gauge} value={`${s.memberVisits} / ${s.guestVisits}`} label={`Lượt: thành viên / khách (${data.days} ngày)`} tone="primary" />
         </div>
       )}
+      {data?.videoViews && (
+        <div className="card stack">
+          <h3 className="row"><Video size={18} /> Lượt xem video</h3>
+          <div className="grid-2 grid-4">
+            <StatCard icon={Video} value={data.videoViews.today} label="Hôm nay" tone="green" />
+            <StatCard icon={Video} value={data.videoViews.period} label={`Trong ${data.days} ngày`} tone="primary" />
+            <StatCard icon={Video} value={data.videoViews.total} label="Tổng lượt xem" tone="sky" />
+          </div>
+          <p className="small muted">Mỗi lần click mở video được tính một lượt riêng; không cộng vào số lượt truy cập website.</p>
+        </div>
+      )}
       {data && (
         <>
           <div className="card stack">

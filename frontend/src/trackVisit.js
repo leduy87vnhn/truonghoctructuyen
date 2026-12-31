@@ -70,6 +70,17 @@ export function trackVisit(path) {
   }
 }
 
+/** Ghi nhận mỗi lần người dùng click để mở video; độc lập với lượt truy cập. */
+export function trackVideoView(path) {
+  try {
+    const url = `${import.meta.env.VITE_API_URL || '/api'}/site/video-view`;
+    const body = JSON.stringify({ path: path || window.location.pathname, visitor_id: visitorId(), token: token() });
+    const blob = new Blob([body], { type: 'application/json' });
+    if (navigator.sendBeacon?.(url, blob)) return;
+    fetch(url, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+  } catch { /* bỏ qua */ }
+}
+
 /**
  * Hook-like helper: gọi trackVisit 1 lần theo mỗi lần tải trang.
  * Dùng sessionStorage SENT_KEY để StrictMode (double render) không gửi trùng.

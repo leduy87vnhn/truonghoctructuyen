@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ExternalLink, PlayCircle, X } from 'lucide-react';
 import { api } from '../api.js';
+import { trackVideoView } from '../trackVisit.js';
 
 // Video giới thiệu do quản trị cấu hình (file trên server hoặc link ngoài). Tải một lần cho cả phiên.
 let cache = null;
@@ -114,7 +115,7 @@ export default function IntroVideoButton({ variant = 'card', label = 'Xem video 
   const video = useIntroVideo();
   const [open, setOpen] = useState(false);
   if (!video) return null;
-  const play = () => (video.kind === 'external' ? window.open(video.url, '_blank', 'noopener') : setOpen(true));
+  const play = () => { trackVideoView(); return video.kind === 'external' ? window.open(video.url, '_blank', 'noopener') : setOpen(true); };
   return (
     <>
       {variant === 'link' ? (
